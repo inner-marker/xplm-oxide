@@ -1,16 +1,20 @@
 # CI for xplm-oxide. See docs/sub-plans/02-ci.md for the reasoning behind each job.
 #
-# CI never runs X-Plane or the in-sim test bench. It checks the code on every platform, builds and
-# bundles the example plugins, and attaches them to a GitHub Release on `v*` tags.
+# CI never runs X-Plane or the in-sim test bench. To save compute it's kept small (plan 19):
+# - every PR into master: one Linux job (fmt, clippy, tests) and cargo deny;
+# - the plugin bundles (all three platforms) only from the "Run workflow" button or a `v*` tag;
+# - a GitHub Release with the bundles on `v*` tags.
+# The rest of the AGENTS.md checks (docs, --no-default-features tests, macOS) run locally.
 
 name: Rust
 
 on:
-  push:
-    branches: [ "dev", "master" ]
-    tags: [ "v*" ]
   pull_request:
     branches: [ "master" ]
+  push:
+    tags: [ "v*" ]
+  # The "Run workflow" button (Actions tab): the checks plus the plugin bundles, on any branch.
+  workflow_dispatch:
 
 # Cancel superseded runs on the same branch or PR.
 concurrency:
@@ -25,81 +29,16 @@ env:
 
 jobs:
   check:
-    name: Check (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ macos-latest, windows-latest, ubuntu-latest ]
-    runs-on: ${{ matrix.os }}
+    name: Check
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      # bindgen needs libclang. macOS uses the one from Xcode; Windows runners ship LLVM.
-      - name: Install libclang (Linux)
-        if: runner.os == 'Linux'
+      # bindgen (in xplm-oxide-sys) needs libclang.
+      - name: Install libclang
         run: sudo apt-get update && sudo apt-get install -y libclang-dev
-      - name: Point bindgen at LLVM (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> "$GITHUB_ENV"
 
       # Installs the toolchain pinned in rust-toolchain.toml.
-      - name: Install toolchain
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-      # No `--all-targets` or `--doc`: they override `test = false` / `doctest = false` in
-      # xplm-oxide-sys. `--all-features` runs the tests of optional features (e.g. `imgui`).
-      # See the Tests section of docs/sub-plans/02-ci.md.
-      - name: Tests
-        run: cargo test --workspace --all-features
-
-      - name: Docs
-        shell: bash
-        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-
-  # The SDK level features (`xplm410` ... `xplm440`) are on by default, so the `check` job only
-  # sees the crate with every level on. This builds it with them off and at each lower level, so
-  # a wrapper missing its `cfg` gate (or an ungated item using a gated one) fails here. The gates
-  # don't differ by platform, so Linux only. See docs/sub-plans/06-minimum-xplane-version.md.
-  sdk-levels:
-    name: SDK levels
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install libclang
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev
-      - name: Install toolchain
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Clippy at each level
-        run: |
-          cargo clippy --workspace --all-targets --no-default-features -- -D warnings
-          for level in xplm410 xplm420 xplm430; do
-            echo "::group::clippy --features $level"
-            cargo clippy --workspace --all-targets --no-default-features --features "$level" -- -D warnings
-            echo "::endgroup::"
-          done
-
-      - name: Tests without the levels
-        run: cargo test --workspace --no-default-features
-
-      # Catches doc links to gated items from docs that are always built.
-      - name: Docs without the levels
-        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features
-
-  # Platform-independent checks, so Linux only.
-  package:
-    name: Package
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install libclang
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev
       - name: Install toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -108,15 +47,17 @@ jobs:
       - name: Formatting
         run: cargo fmt --all --check
 
-      # Catches regressions in the `include` list and crates.io's 10 MB size limit.
-      - name: Package xplm-oxide-sys
-        run: cargo package -p xplm-oxide-sys
-
-      # xplm-oxide itself can only be dry-run once these two are published.
-      - name: Publish dry run
+      # The SDK level features are on by default; `--no-default-features` checks the cfg gates.
+      - name: Clippy
         run: |
-          cargo publish --dry-run -p xplm-oxide-macro
-          cargo publish --dry-run -p xplm-oxide-sys
+          cargo clippy --workspace --all-targets --all-features -- -D warnings
+          cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+
+      # No `--all-targets` or `--doc`: they override `test = false` / `doctest = false` in
+      # xplm-oxide-sys. `--all-features` runs the tests of optional features (e.g. `imgui`).
+      # See the Tests section of docs/sub-plans/02-ci.md.
+      - name: Tests
+        run: cargo test --workspace --all-features
 
   deny:
     name: cargo deny
@@ -125,8 +66,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  # The plugin bundles: only from the "Run workflow" button or a release tag.
   bundle:
     name: Bundle (${{ matrix.platform }})
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
       matrix:
@@ -180,6 +123,8 @@ jobs:
           name: plugins-${{ matrix.platform }}
           path: dist/
           if-no-files-found: error
+          # Only passed on to the "Assemble plugins" job.
+          retention-days: 1
 
   # Merge the three platform builds into one folder per example and zip each one.
   assemble:
@@ -210,11 +155,13 @@ jobs:
           name: plugins
           path: zips/
           if-no-files-found: error
+          # Long enough to download and try a build; storage is what turned CI off before.
+          retention-days: 7
 
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ check, sdk-levels, package, deny, assemble ]
+    needs: [ check, deny, assemble ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
