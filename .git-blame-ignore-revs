@@ -1,0 +1,8 @@
+# Commits that only reformat code. `git blame` skips them, so it still shows who wrote each line.
+# GitHub uses this file automatically. For local `git blame`, run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# Add one full commit hash per line, with a comment saying what it was.
+
+# Format the whole workspace with rustfmt
+acbf910840a69bea3e09c19f8ebc71feacdc4061

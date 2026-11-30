@@ -1,0 +1,675 @@
+//! Wrappers for the XPLMPlugin.h API.
+
+use core::ffi::{CStr, c_void};
+use std::ffi::CString;
+
+use crate::wrappers::xplmwrap_defs::XPLMPluginID;
+
+/// Get the `XPLMPluginID` of the current plugin.
+#[must_use]
+pub fn get_plugin_id() -> XPLMPluginID {
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMGetMyID() }
+}
+
+/// Count the number of currently loaded plugins.
+///
+/// This function counts the total number of plugins, both enabled and disabled.
+#[must_use]
+pub fn count_plugins() -> i32 {
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMCountPlugins() }
+}
+
+/// Get the n'th plugin by index.
+///
+/// This function returns the `XPLMPluginID` of the plugin at the specified index.
+/// Index 0 corresponds to the first plugin, 1 to the second, and so on. The range of valid indices is from 0 to `count_plugins() - 1`.
+/// Plugins are returned in an arbitrary order.
+#[must_use]
+pub fn get_plugin_by_index(index: i32) -> XPLMPluginID {
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMGetNthPlugin(index) }
+}
+
+/// Get the `XPLMPluginID` of a plugin by its absolute path.
+///
+/// Given an absolute file path as a Rust `&str`, this function returns the `XPLMPluginID` of the plugin located at that path.
+///
+/// If there is no plugin at the specified path, the function returns `XPLM_NO_PLUGIN_ID`.
+///
+/// # Errors
+///
+/// This function returns `XPLM_NO_PLUGIN_ID` if the provided path contains a null byte. Also, if there is any other error
+/// converting the Rust `&str` to a C string, the function will return `XPLM_NO_PLUGIN_ID`.
+#[must_use]
+pub fn find_plugin_by_path(path: &str) -> XPLMPluginID {
+    let Ok(c_path) = CString::new(path) else {
+        return xplm_oxide_sys::xplm_plugin::XPLM_NO_PLUGIN_ID;
+    };
+
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMFindPluginByPath(c_path.as_ptr()) }
+}
+
+/// Get the `XPLMPluginID` of a plugin by its signature.
+///
+/// Given a plugin signature (e.g. "com.example.plugin") as a Rust `&str`, this function returns the `XPLMPluginID` of the plugin with that signature.
+///
+/// If there is no plugin with the specified signature, the function returns `XPLM_NO_PLUGIN_ID`.
+///
+/// # Errors
+///
+/// This function returns `XPLM_NO_PLUGIN_ID` if the provided signature contains a null byte. Also, if there is any other error
+/// converting the Rust `&str` to a C string, the function will return `XPLM_NO_PLUGIN_ID`.
+#[must_use]
+pub fn find_plugin_by_signature(signature: &str) -> XPLMPluginID {
+    let Ok(c_signature) = CString::new(signature) else {
+        return xplm_oxide_sys::xplm_plugin::XPLM_NO_PLUGIN_ID;
+    };
+
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMFindPluginBySignature(c_signature.as_ptr()) }
+}
+
+/// A struct to hold information about a plugin.
+///
+/// # Fields
+///
+/// * `name: String` - Name of the Plugin
+/// * `path: String` - File path of the Plugin
+/// * `signature: String` - Signature of the Plugin (e.g. "com.example.plugin")
+/// * `description: String` - Description of the Plugin
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PluginInfo {
+    /// Name of the Plugin
+    pub name: String,
+
+    /// File path of the Plugin
+    pub path: String,
+
+    /// Signature of the Plugin (e.g. "com.example.plugin")
+    pub signature: String,
+
+    /// Description of the Plugin
+    pub description: String,
+}
+
+impl PluginInfo {
+    /// Create a new `PluginInfo` instance.
+    #[must_use]
+    pub fn new(name: String, path: String, signature: String, description: String) -> Self {
+        Self {
+            name,
+            path,
+            signature,
+            description,
+        }
+    }
+}
+
+// Impl Default
+impl core::default::Default for PluginInfo {
+    /// Default with empty fields.
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            path: String::new(),
+            signature: String::new(),
+            description: String::new(),
+        }
+    }
+}
+
+// implimenting Display
+impl std::fmt::Display for PluginInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "PluginInfo {{ name: {}, path: {}, signature: {}, description: {} }}",
+            self.name, self.path, self.signature, self.description
+        )
+    }
+}
+
+/// Errors that might arise when retrieving plugin information.
+#[derive(Debug)]
+pub enum PluginError {
+    /// The plugin information is unavailable.
+    PluginInfoUnavailable(&'static str),
+
+    /// Feature enumeration failed.
+    FeatureEnumerationError(&'static str),
+}
+
+/// The buffer size for a plugin's path. The header asks for at least 256 bytes; a full path can
+/// be longer, so this allows more.
+const PLUGIN_PATH_LEN: usize = 1024;
+
+/// The full path to a plugin's file (the `.xpl`), from `XPLMGetPluginInfo`, asking for the path
+/// only. `None` if X-Plane has no path for that plugin ID.
+///
+/// Use it to find a plugin's own files, e.g. an `assets/` folder next to its platform folder:
+/// `plugin_path(get_plugin_id())`. Unlike [`get_plugin_info`], it doesn't need the plugin's name,
+/// signature and description, which X-Plane only has once `XPluginStart` has returned.
+#[must_use]
+pub fn plugin_path(plugin_id: XPLMPluginID) -> Option<std::path::PathBuf> {
+    let mut path: [core::ffi::c_char; PLUGIN_PATH_LEN] = [0; PLUGIN_PATH_LEN];
+    // SAFETY: one writable buffer of `PLUGIN_PATH_LEN` bytes (more than the 256 the header asks
+    // for); the other fields are null, which the header allows ("Can be NULL").
+    unsafe {
+        xplm_oxide_sys::xplm_plugin::XPLMGetPluginInfo(
+            plugin_id,
+            core::ptr::null_mut(),
+            path.as_mut_ptr(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        );
+    }
+    let path = crate::utils::c_buf_to_string(&path);
+    (!path.is_empty()).then(|| std::path::PathBuf::from(path))
+}
+
+/// Get the `PluginInfo` of a plugin given its `XPLMPluginID`.
+///
+/// **During `plugin_start`, this fails for the plugin itself:** X-Plane only has its name,
+/// signature and description once `XPluginStart` has returned. To find the plugin's own files
+/// then, use [`plugin_path`].
+///
+/// This function returns an `Result<PluginInfo, PluginInfoError>` struct containing the name, path, signature, and description of the plugin.
+///
+/// # Errors
+///
+/// This function returns `PluginInfoError::PluginInfoUnavailable` if the plugin information is unavailable.
+pub fn get_plugin_info(plugin_id: XPLMPluginID) -> Result<PluginInfo, PluginError> {
+    let mut name = [0i8; 512];
+    let mut path = [0i8; 1024];
+    let mut signature = [0i8; 512];
+    let mut description = [0i8; 2048];
+
+    unsafe {
+        // we pass in pointers to i8 arrays filled with zeros, X-Plane will fill them with bytes of plugin information
+        xplm_oxide_sys::xplm_plugin::XPLMGetPluginInfo(
+            plugin_id,
+            name.as_mut_ptr(),
+            path.as_mut_ptr(),
+            signature.as_mut_ptr(),
+            description.as_mut_ptr(),
+        );
+    };
+
+    // check each variable to see if it is still all zeros
+    if name.iter().all(|&c| c == 0)
+        || path.iter().all(|&c| c == 0)
+        || signature.iter().all(|&c| c == 0)
+        || description.iter().all(|&c| c == 0)
+    {
+        return Err(PluginError::PluginInfoUnavailable(
+            "information for at least one field is unavailable",
+        ));
+    }
+
+    // Convert the `Cstr` to Rust `String`s
+    let name = unsafe { CStr::from_ptr(name.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    let path = unsafe { CStr::from_ptr(path.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    let signature = unsafe { CStr::from_ptr(signature.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+    let description = unsafe { CStr::from_ptr(description.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
+
+    Ok(PluginInfo {
+        name,
+        path,
+        signature,
+        description,
+    })
+}
+
+/// Is the plugin currently enabled?
+///
+/// # Arguments
+///
+/// * `plugin_id` - The ID of the plugin to check.
+///
+/// # Returns
+///
+/// `true` if the plugin is enabled, `false` otherwise.
+#[must_use]
+pub fn is_plugin_enabled(plugin_id: XPLMPluginID) -> bool {
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMIsPluginEnabled(plugin_id) != 0 }
+}
+
+/// Enable a plugin.
+///
+/// Enable a plugin given its `XPLMPluginID`, but only if it is not already enabled.
+///
+/// # Return
+///
+/// * `Ok(())` if the plugin was successfully enabled.
+/// * `Err(PluginError::PluginInfoUnavailable)` if the plugin could not be enabled.
+///
+/// Note that a plugin may not be able to be enabled for a variety of reasons including that the plugin retuned
+/// a `0` value in its `XPluginEnable` callback. One reason that might occur is that the plugin could not acquire
+/// necessary resources or encountered an internal error.
+///
+/// # Errors
+///
+/// Returns [`PluginError::PluginInfoUnavailable`] if X-Plane could not enable the plugin, e.g. because its `XPluginEnable` callback returned false.
+pub fn enable_plugin(plugin_id: XPLMPluginID) -> Result<(), PluginError> {
+    let result = unsafe { xplm_oxide_sys::xplm_plugin::XPLMEnablePlugin(plugin_id) };
+
+    match result {
+        0 => Err(PluginError::PluginInfoUnavailable(
+            "failed to enable plugin",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Disables a plugin.
+///
+/// Disable a plugin given its `XPLMPluginID`.
+///
+/// There is no return value or error handling for this function because the underlying
+/// X-Plane API does not provide a way to determine if the plugin was successfully disabled.
+pub fn disable_plugin(plugin_id: XPLMPluginID) {
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMDisablePlugin(plugin_id) };
+}
+
+/// Reload all plugins.
+///
+/// Once this function is called and the callback from which the function was called completes, X-Plane will call
+/// the `XPluginDisable` (`plugin_disable()`) and `XPluginStop` (`plugin_stop()`) callbacks for each plugin. Then, X-Plane will reload, and call the
+/// `XPluginStart` (`plugin_start()`) and `XPluginEnable` (`plugin_enable()`) callbacks for each plugin as if the sim were just starting up.
+pub fn reload_all_plugins() {
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMReloadPlugins() };
+}
+
+/// Reload only this plugin.
+///
+/// Once this function is called and the callback from which it was called returns, X-Plane calls this
+/// plugin's `XPluginDisable` (`plugin_disable()`) and `XPluginStop` (`plugin_stop()`) callbacks and unloads it.
+/// It is then loaded again and started as if the sim were starting up: `XPluginStart` (`plugin_start()`),
+/// then `XPluginEnable` (`plugin_enable()`). Other plugins are not affected.
+///
+/// If `for_replacement` is `true`, X-Plane shows a dialog after the plugin has been unloaded, so you can
+/// replace the `.xpl` file with a newer build before it is loaded again.
+///
+/// Requires X-Plane 12.4.4 or newer (XPLM SDK 4.4.0).
+///
+/// Must be called from the main thread, inside a callback (e.g. a menu or command handler).
+///
+/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+#[cfg(feature = "xplm440")]
+pub fn reload_this_plugin(for_replacement: bool) {
+    unsafe { xplm_oxide_sys::xplm_plugin::XPLMReloadThisPlugin(i32::from(for_replacement)) };
+}
+
+// ====================================================================================================
+// Features
+
+struct FeatureEnumerationState {
+    features: Vec<String>,
+    error: Option<&'static str>,
+}
+
+/// Enumerate all features supported by the running X-Plane version.
+///
+/// The feature order is defined by X-Plane and should be treated as unspecified.
+///
+/// Note: this function should only be called in `plugin_start()`, `plugin_enable()`, or only one time during the plugin's lifecycle.
+///
+/// # Returns
+///
+/// Returns a Result containing a vector of feature names supported by the running X-Plane version.
+///
+/// # Errors
+///
+/// Returns `PluginError::FeatureEnumerationError` if any callback-reported
+/// feature pointer is null, or any feature string is not valid UTF-8.
+///
+/// # Example
+///
+/// ```ignore
+/// // Some features we might expect based on the current API documentation:
+/// let available_features_expected = vec![
+///     "XPLM_WANTS_REFLECTIONS".to_string(),
+///     "XPLM_USE_NATIVE_PATHS".to_string(),
+///     "XPLM_USE_NATIVE_WIDGET_WINDOWS".to_string(),
+///     "XPLM_USE_NATIVE_WIDGET_CONTROLS".to_string(),
+/// ];
+///
+/// let features = enumerate_features();
+/// assert_eq!(features.unwrap(), available_features_expected);
+/// ```
+pub fn enumerate_features() -> Result<Vec<String>, PluginError> {
+    let mut state = FeatureEnumerationState {
+        features: Vec::new(),
+        error: None,
+    };
+
+    unsafe {
+        xplm_oxide_sys::xplm_plugin::XPLMEnumerateFeatures(
+            Some(feature_enumerator_trampoline),
+            (&raw mut state).cast::<c_void>(),
+        );
+    }
+
+    if let Some(error) = state.error {
+        return Err(PluginError::FeatureEnumerationError(error));
+    }
+
+    Ok(state.features)
+}
+
+/// Trampoline function for the `XPLMEnumerateFeatures` callback.
+///
+/// # Arguments
+///
+/// * `in_feature` - A pointer to a C string representing the feature name.
+/// * `in_ref` - A pointer to the user-defined reference data (in this case, a `FeatureEnumerationState`). We will use this to track the enumeration state and any errors that occur.
+unsafe extern "C" fn feature_enumerator_trampoline(in_feature: *const i8, in_ref: *mut c_void) {
+    // if the reference pointer is null, we cannot proceed
+    if in_ref.is_null() {
+        return;
+    }
+
+    // retrieve the state from the reference pointer we passed in
+    let state = unsafe { &mut *in_ref.cast::<FeatureEnumerationState>() };
+
+    // if an error has already been recorded, we should not proceed
+    if state.error.is_some() {
+        return;
+    }
+
+    // if the feature pointer is null, record an error
+    if in_feature.is_null() {
+        state.error = Some("XPLMEnumerateFeatures callback returned a null feature pointer");
+        return;
+    }
+
+    // convert the feature pointer to a Rust `CStr`
+    let feature = unsafe { CStr::from_ptr(in_feature) };
+
+    // try to convert the C string to a Rust String. If it fails, record an error
+    match feature.to_str() {
+        Ok(value) => state.features.push(value.to_owned()),
+        Err(_) => {
+            state.error = Some("XPLMEnumerateFeatures returned a feature name with invalid UTF-8");
+        }
+    }
+}
+
+// ====================================================================================================
+// Inter-plugin Messaging
+
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_CRASHED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPORT_LOADED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_SCENERY_LOADED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPLANE_COUNT_CHANGED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_UNLOADED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_WILL_WRITE_PREFS;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_LIVERY_LOADED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_ENTERED_VR;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_EXITING_VR;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_RELEASE_PLANES;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_LOADED;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING;
+// pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED;
+
+/// Enum of the pre-programmed messages that the XPLM API provides.
+#[repr(u32)]
+pub enum XPLMMessage {
+    /// The user's plane crashed.
+    PlaneCrashed = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_CRASHED,
+
+    /// A plane has loaded. The index of the airplane is provided as the associated u32 value.
+    ///
+    /// A `0` value indicates the user's airplane.
+    PlaneLoaded(u32) = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED,
+
+    /// The user's plane was placed at a new airport.
+    AirportLoaded = xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPORT_LOADED,
+    /// New scenery was loaded. Use datarefs to find which files.
+    SceneryLoaded = xplm_oxide_sys::xplm_plugin::XPLM_MSG_SCENERY_LOADED,
+    /// The user changed the number of aircraft. Use `count_aircraft` for the new count.
+    AirplaneCountChanged = xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPLANE_COUNT_CHANGED,
+
+    /// An airplane was unloaded. The index of the airplane is provided as the associated u32 value.
+    PlaneUnloaded(u32) = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_UNLOADED,
+
+    /// X-Plane is about to write its preferences file: write your own, or put temporarily changed
+    /// datarefs back so the change isn't saved.
+    WillWritePrefs = xplm_oxide_sys::xplm_plugin::XPLM_MSG_WILL_WRITE_PREFS,
+
+    /// A livery was loaded. The index of the airplane whose livery changed is provided as the associated u32 value.
+    LiveryLoaded(u32) = xplm_oxide_sys::xplm_plugin::XPLM_MSG_LIVERY_LOADED,
+
+    /// X-Plane is about to enter VR. Windows not positioned for VR won't be visible.
+    EnteredVR = xplm_oxide_sys::xplm_plugin::XPLM_MSG_ENTERED_VR,
+    /// X-Plane is about to leave VR.
+    ExitingVR = xplm_oxide_sys::xplm_plugin::XPLM_MSG_EXITING_VR,
+    /// Another plugin wants to control the AI planes (`XPLMAcquirePlanes`). Synthetic traffic
+    /// should yield; the sender is the plugin asking.
+    ReleasePlanes = xplm_oxide_sys::xplm_plugin::XPLM_MSG_RELEASE_PLANES,
+    /// FMOD sound banks were loaded.
+    FmodBankLoaded = xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_LOADED,
+    /// FMOD sound banks are about to be unloaded: release anything that uses them.
+    FmodBankUnloading = xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING,
+
+    /// A dataref was added. The new count of datarefs is provided as the associated u32 value.
+    ///
+    /// **Note:** This message is only ever sent when the `XPLM_WANTS_DATAREF_NOTIFICATIONS` feature is enabled.
+    DatarefsAdded(u32) = xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
+}
+
+impl XPLMMessage {
+    /// Turn a raw u32 message value into an `XPLMMessage` enum variant, if it matches a known message.
+    ///
+    /// Returns `None` if the message does not match any known pre-programmed message.
+    pub fn from_raw(message: u32, parameter: *mut ::core::ffi::c_void) -> Option<Self> {
+        // For these messages X-Plane stores a small number (a plane index or a count) in the
+        // pointer value itself, rather than pointing at data.
+        let number = u32::try_from(parameter.addr()).unwrap_or(u32::MAX);
+
+        match message {
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_CRASHED => Some(Self::PlaneCrashed),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED => Some(Self::PlaneLoaded(number)),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPORT_LOADED => Some(Self::AirportLoaded),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_SCENERY_LOADED => Some(Self::SceneryLoaded),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPLANE_COUNT_CHANGED => {
+                Some(Self::AirplaneCountChanged)
+            }
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_UNLOADED => {
+                Some(Self::PlaneUnloaded(number))
+            }
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_WILL_WRITE_PREFS => Some(Self::WillWritePrefs),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_LIVERY_LOADED => Some(Self::LiveryLoaded(number)),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_ENTERED_VR => Some(Self::EnteredVR),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_EXITING_VR => Some(Self::ExitingVR),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_RELEASE_PLANES => Some(Self::ReleasePlanes),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_LOADED => Some(Self::FmodBankLoaded),
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING => {
+                Some(Self::FmodBankUnloading)
+            }
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED => {
+                Some(Self::DatarefsAdded(number))
+            }
+            _ => None,
+        }
+    }
+
+    /// Get the u32 value of the message, ignoring the parameter if applicable.
+    #[must_use]
+    pub fn as_raw(&self) -> u32 {
+        match self {
+            Self::PlaneCrashed => xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_CRASHED,
+            Self::PlaneLoaded(_) => xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED,
+            Self::AirportLoaded => xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPORT_LOADED,
+            Self::SceneryLoaded => xplm_oxide_sys::xplm_plugin::XPLM_MSG_SCENERY_LOADED,
+            Self::AirplaneCountChanged => {
+                xplm_oxide_sys::xplm_plugin::XPLM_MSG_AIRPLANE_COUNT_CHANGED
+            }
+            Self::PlaneUnloaded(_) => xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_UNLOADED,
+            Self::WillWritePrefs => xplm_oxide_sys::xplm_plugin::XPLM_MSG_WILL_WRITE_PREFS,
+            Self::LiveryLoaded(_) => xplm_oxide_sys::xplm_plugin::XPLM_MSG_LIVERY_LOADED,
+            Self::EnteredVR => xplm_oxide_sys::xplm_plugin::XPLM_MSG_ENTERED_VR,
+            Self::ExitingVR => xplm_oxide_sys::xplm_plugin::XPLM_MSG_EXITING_VR,
+            Self::ReleasePlanes => xplm_oxide_sys::xplm_plugin::XPLM_MSG_RELEASE_PLANES,
+            Self::FmodBankLoaded => xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_LOADED,
+            Self::FmodBankUnloading => xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING,
+            Self::DatarefsAdded(_) => xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
+        }
+    }
+}
+
+/// Send a message to another plugin, or to every plugin.
+///
+/// X-Plane passes `message` and `parameter` to the receiver's `XPluginReceiveMessage`
+/// (`Plugin::plugin_receive_message`, as [`PluginMessage`](crate::plugin::PluginMessage)).
+///
+/// - `plugin_id`: the receiver, or `XPLM_NO_PLUGIN_ID` to send to every enabled plugin with a
+///   message handler.
+/// - `message`: plugin-defined messages must be above `0x00FF_FFFF`; lower values are reserved
+///   for X-Plane's own messages.
+/// - `parameter`: lent to the receivers for the call. They get a pointer to the caller's `T` (or
+///   null for `None`) and must cast it back to the type the two plugins agreed on. Delivery is
+///   synchronous: every receiver has run before this returns (checked by the test bench), so the
+///   pointer is valid while they run, and only then. Nothing is copied or allocated.
+///
+/// Sending to this plugin from inside one of its own callbacks reaches `plugin_receive_message`
+/// while the plugin struct is in use, so that message is logged and dropped
+/// (`StateError::Busy`).
+///
+/// Main thread only.
+///
+/// # Examples
+///
+/// ```no_run
+/// use xplm_oxide::prelude::*;
+///
+/// // A message the two plugins agreed on: "add your count to this".
+/// const ADD_YOUR_COUNT: u32 = 0x0100_0001;
+///
+/// let receiver = find_plugin_by_signature("com.example.counter");
+/// let mut total: i32 = 0;
+/// send_plugin_message(receiver, ADD_YOUR_COUNT, Some(&mut total));
+/// // The receiver has run, and may have changed `total`.
+/// ```
+pub fn send_plugin_message<T>(plugin_id: XPLMPluginID, message: u32, parameter: Option<&mut T>) {
+    let param = parameter.map_or(::core::ptr::null_mut(), |value| {
+        ::core::ptr::from_mut(value).cast::<::core::ffi::c_void>()
+    });
+
+    // SAFETY: `param` is null or points to the caller's `T`, borrowed mutably for this call, so
+    // it stays valid while X-Plane delivers the message (synchronously, before returning).
+    unsafe {
+        // Message IDs are bit patterns (the SDK reserves ranges by high bits), so reinterpret
+        // rather than range-check them.
+        xplm_oxide_sys::xplm_plugin::XPLMSendMessageToPlugin(
+            plugin_id,
+            message.cast_signed(),
+            param,
+        );
+    };
+}
+
+// ====================================================================================================
+// Features API
+
+/// Feature Flags for the X-Plane Plugin System
+///
+/// See [XPLMPlugin API Reference](https://developer.x-plane.com/sdk/XPLMPlugin/) for more
+/// details on the exact behavior and usage of each feature flag.
+pub enum XPLMFeature {
+    /// `XPLM_WANTS_REFLECTIONS`: draw callbacks are also called for the reflection and shadow
+    /// passes.
+    WantsReflections,
+    /// `XPLM_USE_NATIVE_PATHS`: file paths use the OS's native format (on by default, see
+    /// `x_plugin_start!`).
+    UseNativePaths,
+    /// `XPLM_USE_NATIVE_WIDGET_WINDOWS`: widget trees use modern X-Plane windows (UI scaling,
+    /// VR) instead of legacy ones.
+    UseNativeWidgetWindows,
+    /// `XPLM_WANTS_DATAREF_NOTIFICATIONS`: receive `DatarefsAdded` messages.
+    WantsDatarefNotifications,
+}
+
+impl XPLMFeature {
+    /// Returns the `&str` representation of the feature flag.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            XPLMFeature::WantsReflections => "XPLM_WANTS_REFLECTIONS",
+            XPLMFeature::UseNativePaths => "XPLM_USE_NATIVE_PATHS",
+            XPLMFeature::UseNativeWidgetWindows => "XPLM_USE_NATIVE_WIDGET_WINDOWS",
+            XPLMFeature::WantsDatarefNotifications => "XPLM_WANTS_DATAREF_NOTIFICATIONS",
+        }
+    }
+
+    /// Returns the C string representation of the feature flag.
+    fn as_c_str(&self) -> *const ::core::ffi::c_char {
+        let c_string = ::std::ffi::CString::new(self.as_str()).unwrap_or_default();
+        c_string.into_raw()
+    }
+
+    /// Does this version of X-Plane's XPLM support a given feature flag.
+    ///
+    /// # Return
+    /// `true` if the feature is supported, `false` otherwise.
+    #[must_use]
+    pub fn is_supported(&self) -> bool {
+        let is_supported = unsafe { xplm_oxide_sys::xplm_plugin::XPLMHasFeature(self.as_c_str()) };
+        is_supported != 0
+    }
+
+    /// Checks if a feature is enabled.
+    ///
+    /// # Return
+    /// `Ok(true)` if the feature is enabled, `Ok(false)` otherwise.
+    /// `Err("Feature not supported")` if the feature is not supported.
+    ///
+    /// # Note
+    /// It is an error to call this on a feature that is not supported. Therefore, this function calls `is_supported()`
+    /// internally to ensure the feature is supported before checking if it is enabled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the running X-Plane does not support this feature (see [`XPLMFeature::is_supported`]).
+    pub fn is_enabled(&self) -> Result<bool, &'static str> {
+        if !self.is_supported() {
+            return Err("Feature not supported");
+        }
+        let is_enabled =
+            unsafe { xplm_oxide_sys::xplm_plugin::XPLMIsFeatureEnabled(self.as_c_str()) };
+        Ok(is_enabled != 0)
+    }
+
+    /// Enable or disable a feature.
+    ///
+    /// # Arguments
+    /// * `enable` - `true` to enable the feature, `false` to disable it.
+    ///
+    /// # Return
+    /// `Ok(())` if the operation was successful.
+    /// `Err("Feature not supported")` if the feature is not supported.
+    ///
+    /// # Note
+    /// It is an error to call this on a feature that is not supported. Therefore, this function calls `is_supported()`
+    /// internally to ensure the feature is supported before attempting to enable or disable it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the running X-Plane does not support this feature (see [`XPLMFeature::is_supported`]).
+    pub fn set_enabled(&self, enable: bool) -> Result<(), &'static str> {
+        if !self.is_supported() {
+            return Err("Feature not supported");
+        }
+        unsafe {
+            xplm_oxide_sys::xplm_plugin::XPLMEnableFeature(self.as_c_str(), i32::from(enable));
+        }
+        Ok(())
+    }
+}

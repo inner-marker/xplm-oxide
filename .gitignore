@@ -1,0 +1,3 @@
+/target
+.DS_Store# Python byte-code, written when check_xplane_version.py imports check_exports.py
+__pycache__/
