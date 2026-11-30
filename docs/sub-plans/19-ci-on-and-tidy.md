@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Turn CI back on", "Tidy `xplmwrap_data_access`", "Tidy `xplmwrap_graphics`"). Widgets come after this, with their own plan.
 
-**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run. Part B: chunks 2–3 done; chunk 4 (graphics) next.**
+**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run. Part B (chunks 2–4) done. Waiting for CI's first run and a test bench run.**
 
 ## Part A: CI
 
@@ -83,6 +83,24 @@ Chunk 3 (`xplmwrap_data_access` fixes):
 - **The two `#[allow(clippy::as_conversions, …)]`** (`DataRef::as_float`'s f64 → f32, `DataRefInt::as_float`'s i32 → f32) are `#[expect]`s with reasons; std has no lossy float conversion without `as`.
 - `AGENTS.md` no longer names `src/main_thread.rs`. `PROGRESS.md` names the wrappers for `XPLMDataRefInfo_t` and `XPLMGetDataRefInfo`.
 - **Lint overrides:** the two `#[allow]`s became `#[expect]`s; none new.
+
+Chunk 4 (`xplmwrap_graphics`):
+
+- **SAFETY comments** on all 7 `unsafe` blocks.
+- **Module docs** list what's wrapped and what's left out on purpose (raw OpenGL; the deprecated texture ID and fonts), instead of `(TODO)`s. `draw_translucent_box` says the header doesn't say where its coordinates are measured from.
+- **`draw_string` and `measure_string` take `&str`** (breaking).
+- **`FontID` is a `raw_enum!`** (`Copy`, `Debug`, `PartialEq`, `Hash`, `ALL`, `from_raw`); same variants, so `as_raw` callers are unaffected.
+- **`ColorError`** derives `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`, and implements `Display` and `Error`. `ColorRGB` already derived what it needs.
+- **`draw_number`:** `#[expect(clippy::too_many_arguments)]` with a reason, replacing the `#[allow]`.
+- **Bug fixed, found while writing the SAFETY comments:** `measure_string` passed X-Plane the original text's byte length, but text containing a NUL became an *empty* C string (`unwrap_or_default`), so X-Plane read past the end of the buffer. Text is now cut at its first NUL (`text_to_c`), for drawing too, and the length passed is the C string's. Unit test: `text_with_a_nul_is_measured_only_to_the_nul`. (There was no pure function to test before the fix, so the test was written with it.)
+- The colour passed to `XPLMDrawString` / `XPLMDrawNumber` is now a local `[f32; 3]` rather than a temporary `Vec`.
+- Unit tests (4): `font_ids_round_trip`, `text_with_a_nul_is_measured_only_to_the_nul`, `text_without_a_nul_is_passed_whole`, `colour_out_of_range_is_refused`.
+- **Lint overrides:** `draw_number`'s `#[allow]` became an `#[expect]`; none new.
+
+### Still to do before the plan is done
+
+- **CI's first run** (part A, step 2), on the next PR into `master`.
+- **A plain test bench run** (Run all tests), to check nothing regressed. Nothing in the repository calls the changed graphics functions, so there's nothing new to check by hand.
 
 ## Decisions (2026-11-30)
 

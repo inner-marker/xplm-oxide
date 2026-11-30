@@ -1,32 +1,31 @@
-//! Wrappers for the `XPLMGraphics.h` header file.
+//! Wrappers for the `XPLMGraphics.h` header file: coordinate conversion, and X-Plane's legacy
+//! text and box drawing.
 //!
-//! # Progress
+//! # Coverage
 //!
-//! X-PLANE GRAPHICS
+//! Wrapped:
 //!
-//! - [ ] ~`XPLMTextureID`~ (depricated)
-//! - [ ] `XPLMSetGraphicsState`(…) (TODO)
-//! - [ ] `XPLMBindTexture2d`(…) (TODO)
-//! - [ ] `XPLMGenerateTextureNumbers`(…)  (TODO)
-//! - [ ] `XPLMGetTexture`(…) (TODO)
-//! - [x] `XPLMWorldToLocal`(…)
-//! - [x] `XPLMLocalToWorld`(…)
-//! - [x] `XPLMDrawTranslucentDarkBox`
+//! - `XPLMWorldToLocal`, `XPLMLocalToWorld`: [`world_to_local_coordinates`],
+//!   [`local_to_world_coordinates`].
+//! - `XPLMDrawTranslucentDarkBox`: [`draw_translucent_box`].
+//! - `XPLMFontID`, `XPLMDrawString`, `XPLMDrawNumber`, `XPLMGetFontDimensions`,
+//!   `XPLMMeasureString`: [`FontID`], [`draw_string`], [`draw_number`], [`get_font_dimensions`],
+//!   [`measure_string`].
 //!
-//! X-PLANE TEXT
+//! Left out on purpose (see "Notes on Drawing" in `PROGRESS.md`):
 //!
-//! - [x] `XPLMFontID` (enum)
-//! - [x] `XPLMDrawString`(..)
-//! - [x] `XPLMDrawNumber`(…)
-//! - [x] `XPLMGetFontDimensions`(…)
-//! - [x] `XPLMMeasureString`(…)
+//! - `XPLMSetGraphicsState`, `XPLMBindTexture2d`, `XPLMGenerateTextureNumbers`, `XPLMGetTexture`:
+//!   raw OpenGL, which this crate doesn't wrap. Draw with Panel Graphics (`xplmwrap_panel_graphics`)
+//!   instead.
+//! - `XPLMTextureID` and the fonts other than `Basic` and `Proportional`: deprecated in the SDK.
+
+use std::ffi::{CString, c_int};
+use std::fmt;
 
 use xplm_oxide_sys::xplm_graphics::{
     XPLMDrawNumber, XPLMDrawString, XPLMFontID, XPLMGetFontDimensions, XPLMMeasureString,
     xplmFont_Basic, xplmFont_Proportional,
 };
-
-use std::ffi::CString;
 
 use crate::utils::len_to_c_int;
 
@@ -50,6 +49,7 @@ pub fn local_to_world_coordinates(x: f64, y: f64, z: f64) -> (f64, f64, f64) {
     let mut lon: f64 = 0.0;
     let mut alt: f64 = 0.0;
 
+    // SAFETY: the three out-pointers point at live locals that X-Plane writes once each.
     unsafe {
         xplm_oxide_sys::xplm_graphics::XPLMLocalToWorld(
             x,
@@ -61,7 +61,7 @@ pub fn local_to_world_coordinates(x: f64, y: f64, z: f64) -> (f64, f64, f64) {
         );
     }
 
-    (lat, lon, alt) // catch-all placeholder
+    (lat, lon, alt)
 }
 
 /// Converts world to local OpenGL Coordinates
@@ -82,59 +82,61 @@ pub fn world_to_local_coordinates(lat_dd: f64, lon_dd: f64, alt_m: f64) -> (f64,
     let mut y: f64 = 0.0;
     let mut z: f64 = 0.0;
 
+    // SAFETY: the three out-pointers point at live locals that X-Plane writes once each.
     unsafe {
         xplm_oxide_sys::xplm_graphics::XPLMWorldToLocal(
             lat_dd, lon_dd, alt_m, &raw mut x, &raw mut y, &raw mut z,
         );
     }
 
-    (x, y, z) // placeholder
+    (x, y, z)
 }
 
-/// Draw a translucent box
+/// Draw a translucent dark box.
 ///
 /// From the XPLM API Documentation:
-/// > "This routine draws a translucent dark box, partially obscuring parts of the screen but making text easy to read. This is the same graphics primitive used by X-Plane to show text files.""
+/// > "This routine draws a translucent dark box, partially obscuring parts of the screen but making text easy to read. This is the same graphics primitive used by X-Plane to show text files."
 ///
-/// The boundries are in pixles.
-///
-/// TODO: find out from where are the coordinates measured.
+/// The boundaries are in pixels. The SDK header doesn't say where they're measured from.
 ///
 /// # Arguements
-/// - `left: i32` - Left boundry of the box
-/// - `top: i32` - Top boundry of the box
-/// - `right: i32` - Right boundry of the box
-/// - `bottom: i32` - Bottom boundry of the box
+/// - `left: i32` - Left boundary of the box
+/// - `top: i32` - Top boundary of the box
+/// - `right: i32` - Right boundary of the box
+/// - `bottom: i32` - Bottom boundary of the box
 pub fn draw_translucent_box(left: i32, top: i32, right: i32, bottom: i32) {
+    // SAFETY: plain integer arguments; nothing is passed by pointer.
     unsafe {
         xplm_oxide_sys::xplm_graphics::XPLMDrawTranslucentDarkBox(left, top, right, bottom);
     }
 }
 
-/// Fonts available for text drawing.
-pub enum FontID {
-    /// X-Plane's fixed-width font.
-    Basic,
-    /// X-Plane's proportional font.
-    Proportional,
-}
-
-impl FontID {
-    /// Convert from Rust `FontID` to C API type
-    #[must_use]
-    pub fn as_raw(self) -> XPLMFontID {
-        match self {
-            Self::Basic => xplmFont_Basic.cast_signed(),
-            Self::Proportional => xplmFont_Proportional.cast_signed(),
-        }
+raw_enum! {
+    /// Fonts available for text drawing (`XPLMFontID`). The SDK's other fonts are deprecated.
+    pub enum FontID: XPLMFontID {
+        /// X-Plane's fixed-width font.
+        Basic = xplmFont_Basic.cast_signed(),
+        /// X-Plane's proportional font.
+        Proportional = xplmFont_Proportional.cast_signed(),
     }
 }
 
-/// Errors relating to `ColorRGB` enums
+/// Errors relating to [`ColorRGB`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorError {
     /// The value given was out of bounds (0.0 to 1.0)
     OutOfBounds,
 }
+
+impl fmt::Display for ColorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OutOfBounds => f.write_str("colour component outside 0.0..=1.0"),
+        }
+    }
+}
+
+impl std::error::Error for ColorError {}
 
 /// An RGB Color
 ///
@@ -173,29 +175,51 @@ impl ColorRGB {
     pub fn as_vec(&self) -> Vec<f32> {
         vec![self.r, self.g, self.b]
     }
+
+    /// The three components as the `float[3]` the SDK's drawing functions take.
+    fn as_array(self) -> [f32; 3] {
+        [self.r, self.g, self.b]
+    }
 }
 
-/// Draw a `String` on screen
+/// `text` as a C string, cut at its first NUL byte (C strings can't hold one), with its length
+/// in bytes.
+fn text_to_c(text: &str) -> (CString, c_int) {
+    let bytes = text.as_bytes();
+    let end = bytes
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(bytes.len());
+    // There's no NUL left in `bytes[..end]`, so this can't fail.
+    let c_text = CString::new(bytes.get(..end).unwrap_or_default()).unwrap_or_default();
+    let len = len_to_c_int(c_text.as_bytes().len());
+    (c_text, len)
+}
+
+/// Draw text on screen.
+///
+/// Text after a NUL byte isn't drawn: C strings end at the first one.
 ///
 /// # Arguements
 /// - `color: ColorRGB` - RGB vlaues for the color of the text
 /// - `x: i32` - lower left corner to start
 /// - `y: i32` - lower left corner to start
-/// - `text: String` - Stirng to draw
+/// - `text: &str` - the text to draw
 /// - `wrap_width: i32` - width to wrap from line to line
 /// - `font: FontID` - font to draw
-pub fn draw_string(color: ColorRGB, x: i32, y: i32, text: String, wrap_width: i32, font: FontID) {
-    // convert test to CString for passing through the FFI
-    let text_cstring = CString::new(text).unwrap_or_default();
-
+pub fn draw_string(color: ColorRGB, x: i32, y: i32, text: &str, wrap_width: i32, font: FontID) {
+    let (c_text, _) = text_to_c(text);
+    let mut rgb = color.as_array();
     let mut wrap = wrap_width;
 
+    // SAFETY: `rgb` is a live `float[3]`, `c_text` a NUL-terminated C string, and `wrap` a live
+    // int; all outlive the call, which only reads them.
     unsafe {
         XPLMDrawString(
-            color.as_vec().as_mut_ptr(),
+            rgb.as_mut_ptr(),
             x,
             y,
-            text_cstring.as_ptr(),
+            c_text.as_ptr(),
             &raw mut wrap,
             font.as_raw(),
         );
@@ -213,7 +237,11 @@ pub fn draw_string(color: ColorRGB, x: i32, y: i32, text: String, wrap_width: i3
 /// - `decimals: usize` - digits to the right of the decimal point to display
 /// - `show_sign: bool` - whether to show the nevative sign
 /// - `font: FontID` - the font
-#[allow(clippy::too_many_arguments)]
+// The arguments mirror `XPLMDrawNumber`'s, one for one; grouping them would only rename them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors XPLMDrawNumber's arguments (plan 19 decision)"
+)]
 pub fn draw_number(
     color: ColorRGB,
     x: i32,
@@ -224,9 +252,13 @@ pub fn draw_number(
     show_sign: bool,
     font: FontID,
 ) {
+    let mut rgb = color.as_array();
+
+    // SAFETY: `rgb` is a live `float[3]` that outlives the call, which only reads it; the other
+    // arguments are plain values.
     unsafe {
         XPLMDrawNumber(
-            color.as_vec().as_mut_ptr(),
+            rgb.as_mut_ptr(),
             x,
             y,
             value,
@@ -254,6 +286,7 @@ pub fn get_font_dimensions(font: FontID) -> (i32, i32, bool) {
     let mut height: i32 = 0;
     let mut digs_only_int: i32 = 0;
 
+    // SAFETY: the three out-pointers point at live locals that X-Plane writes once each.
     unsafe {
         XPLMGetFontDimensions(
             font.as_raw(),
@@ -268,17 +301,54 @@ pub fn get_font_dimensions(font: FontID) -> (i32, i32, bool) {
     (width, height, digs_only_out)
 }
 
-/// Measure the width it takes to draw a `String` in pixles
+/// Measure the width, in pixels, that drawing `text` takes.
 ///
-/// Takes a `String` and measures the width in pixles needed to draw the `String`.
+/// Like [`draw_string`], text after a NUL byte isn't measured.
 #[must_use]
-pub fn measure_string(text: String, font: FontID) -> f32 {
-    // get the length. We will not impliment the substring functionality of the XPLM API.
-    let len = &text.len();
+pub fn measure_string(text: &str, font: FontID) -> f32 {
+    // X-Plane measures exactly `len` bytes, so `len` must be the C string's length, not the
+    // original text's: they differ when the text holds a NUL.
+    let (c_text, len) = text_to_c(text);
 
-    // convert text to CString
-    let t_cstring = CString::new(text).unwrap_or_default();
+    // SAFETY: `c_text` holds `len` bytes (plus its NUL) and outlives the call, which only reads it.
+    unsafe { XPLMMeasureString(font.as_raw(), c_text.as_ptr(), len) }
+}
 
-    // get the length
-    unsafe { XPLMMeasureString(font.as_raw(), t_cstring.as_ptr(), len_to_c_int(*len)) }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_ids_round_trip() {
+        for &font in FontID::ALL {
+            assert_eq!(FontID::from_raw(font.as_raw()), Some(font));
+        }
+        // 1 is a deprecated font (`xplmFont_Menus`), which isn't wrapped.
+        assert_eq!(FontID::from_raw(1), None);
+    }
+
+    #[test]
+    fn text_with_a_nul_is_measured_only_to_the_nul() {
+        // Before the fix, `measure_string` passed the whole text's length (3) with an empty C
+        // string, so X-Plane read past the end of the buffer.
+        let (c_text, len) = text_to_c("a\0b");
+        assert_eq!(c_text.as_bytes(), b"a");
+        assert_eq!(len, 1);
+    }
+
+    #[test]
+    fn text_without_a_nul_is_passed_whole() {
+        let (c_text, len) = text_to_c("héllo");
+        assert_eq!(c_text.as_bytes(), "héllo".as_bytes());
+        assert_eq!(len, 6);
+    }
+
+    #[test]
+    fn colour_out_of_range_is_refused() {
+        assert_eq!(ColorRGB::new(1.5, 0.0, 0.0), Err(ColorError::OutOfBounds));
+        assert_eq!(
+            ColorRGB::new(0.25, 0.5, 1.0).map(ColorRGB::as_array),
+            Ok([0.25, 0.5, 1.0])
+        );
+    }
 }

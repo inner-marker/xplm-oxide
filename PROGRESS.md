@@ -369,12 +369,12 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ❌ | XPLMGetTexture | raw OpenGL. See [Notes on Drawing](#notes-on-drawing) |
 | ✅ | XPLMWorldToLocal | |
 | ✅ | XPLMLocalToWorld | |
-| ✅ | XPLMDrawTranslucentDarkBox | |
-| ✅ | XPLMFontID | |
-| ✅ | XPLMDrawString | |
-| ✅ | XPLMDrawNumber | |
-| ✅ | XPLMGetFontDimensions | |
-| ✅ | XPLMMeasureString | |
+| ✅ | XPLMDrawTranslucentDarkBox | `draw_translucent_box` |
+| ✅ | XPLMFontID | `FontID` (`Basic`, `Proportional`; the rest are deprecated) |
+| ✅ | XPLMDrawString | `draw_string` |
+| ✅ | XPLMDrawNumber | `draw_number` |
+| ✅ | XPLMGetFontDimensions | `get_font_dimensions` |
+| ✅ | XPLMMeasureString | `measure_string` |
 
 ---
 
