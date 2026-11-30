@@ -1,0 +1,70 @@
+# CI back on; tidy `xplmwrap_data_access` and `xplmwrap_graphics`
+
+From the task list in [TODO.md](../TODO.md) ("Turn CI back on", "Tidy `xplmwrap_data_access`", "Tidy `xplmwrap_graphics`"). Widgets come after this, with their own plan.
+
+**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run; part B next.**
+
+## Part A: CI
+
+### Where it stands
+
+- CI was switched off on the old repository (`gh workflow disable "Rust"`) when it ran out of artifact storage. That setting belonged to that repository; the public one starts with it on.
+- It ran nine machines on every push to `dev` or `master` and every PR (a merge ran it twice): checks on three platforms, five SDK-level clippy runs, packaging, `cargo deny`, and release builds of every example on three platforms.
+
+### Decision (2026-11-30): much less, just basic checks
+
+- **Triggers:** PRs into `master` only, plus the manual "Run workflow" button; `v*` tags for releases.
+- **Platforms:** Linux only.
+- **Checks:** `cargo fmt --all --check`; clippy with all features and with none (`-D warnings`); tests with all features; `cargo deny` (kept: fast, no compiling).
+- **Plugin bundles:** only from the button or a `v*` tag; per-platform artifacts kept 1 day, the merged zip 7 days.
+
+### Steps
+
+1. **Me:** rewrite `.github/workflows/rust.yml` as above; update [02-ci.md](02-ci.md). **Done.**
+2. **You:** open the PR into `master` that carries this, and check its run is green (or paste the failing job's last lines).
+3. **You, once green:** make `Check` and `cargo deny` required checks in the `master` ruleset (Settings → Rules → Rulesets → `master` → Require status checks to pass).
+4. **Optional, you:** press **Run workflow** once, to check the bundle jobs still work with the new action versions.
+
+## Part B: tidy-up
+
+Code quality and our own rules (`AGENTS.md`), with no new features. Nothing here changes what X-Plane sees, except where noted.
+
+### `xplmwrap_data_access` (2 273 lines)
+
+1. **`// SAFETY:` comments** on the 65 `unsafe` blocks that don't have one (8 of 73 do). If writing one shows a block is *not* safe, it's fixed and listed in the as-built notes (with a test where one is possible), not just commented.
+2. **`DataRef::create(name, DataRefType::Unknown)`** returns `Ok(DataRef::Unknown)` and creates nothing. It becomes an error: a new `DataRefCreateError` variant, checked before X-Plane is called. Unit test: `creating_an_unknown_type_dataref_is_refused`.
+3. **`DataRefInfo::as_xplm_raw`** leaks its name (`CString::into_raw`, never freed), takes `&mut self` for no reason, and nothing calls it. **Remove it** (breaking; see the open questions).
+4. **Dead public items:** `RegisteredIntDataRef` (an alias of `DataRefInt`) and `DataRefReference` (no way to create one). **Remove them** (breaking).
+5. **The commented-out `get_dataref_info`** (a dead copy; the private one in use stays): delete.
+6. The two `#[allow(clippy::as_conversions, …)]`: fix the conversion if a helper fits, otherwise `#[expect]` with a reason and a comment.
+7. `PROGRESS.md` and the module docs: match.
+
+### `xplmwrap_graphics` (284 lines)
+
+1. **`// SAFETY:` comments** on all 7 `unsafe` blocks.
+2. **Module docs:** the `(TODO)` list names functions we decided not to wrap (raw OpenGL: `XPLMSetGraphicsState`, `XPLMBindTexture2d`, `XPLMGenerateTextureNumbers`, `XPLMGetTexture`). Say they're left out and why, as `PROGRESS.md` does. The `TODO: find out from where are the coordinates measured` on `draw_translucent_box` gets an answer from the header, or says plainly it's unknown.
+3. **`draw_string` and `measure_string` take `&str`,** not `String` (breaking: callers add `&`). Nothing in the repository calls them; the test bench and examples use Panel Graphics' `Font`.
+4. **`FontID`:** `raw_enum!` (as the other SDK enums), so it's `Copy`, `Debug`, `PartialEq`, and has `ALL`, `as_raw`, `from_raw` (breaking only if the variant names change; they won't). Unit test: the round trip, as the other enums have.
+5. **`ColorRGB` and `ColorError`:** derive `Debug`, `Clone`, `Copy`, `PartialEq` (and `Display` + `Error` for `ColorError`, if it lacks them).
+6. **`draw_number`'s `#[allow(clippy::too_many_arguments)]`:** the arguments follow `XPLMDrawNumber`'s. **Decided:** keep them; `#[expect]` with a reason and a comment.
+
+### Chunks
+
+1. CI (part A).
+2. `data_access` SAFETY comments only (no behaviour change; easy to review on its own).
+3. `data_access` fixes (items 2–7).
+4. `graphics` (all items); `PROGRESS.md`, `TODO.md`.
+
+Each chunk: the full checks from `AGENTS.md`.
+
+### Testing
+
+- Unit tests for the new error and `FontID`'s round trip.
+- **No in-sim checklist:** the SAFETY comments change nothing, the removed items have no callers, and the graphics functions that change aren't used by any example or test. A plain test bench run at the end, to be sure nothing regressed.
+
+## Decisions (2026-11-30)
+
+- **CI:** much less, just basic checks (part A).
+- **Breaking changes in part B, all approved:** removing `DataRefInfo::as_xplm_raw`, `RegisteredIntDataRef` and `DataRefReference`; `&str` in `draw_string` / `measure_string`; a new `DataRefCreateError` variant.
+- **`draw_number`:** keep its arguments, with `#[expect]`.
+- **Retention:** the merged plugins zip 7 days, the per-platform bundles 1 day.

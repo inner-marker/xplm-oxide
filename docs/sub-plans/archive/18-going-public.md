@@ -1,8 +1,8 @@
 # Going public
 
-From the task list in [TODO.md](../TODO.md) ("Make the repository public").
+From the task list in [TODO.md](../../TODO.md) ("Make the repository public").
 
-**Status: approved 2026-11-30; steps 1–6 done, waiting for the new repository (steps 7–14).**
+**Status: done** (2026-11-30). The public repository has one commit; this repository's history is kept privately as `xplm-oxide-archive`. CI stays off until the billing page confirms it's free (a TODO).
 
 ## Why
 
@@ -74,3 +74,9 @@ The repository is private. Making it public opens it to users and contributors, 
 ## In-sim checklist
 
 None: nothing here changes the code.
+
+## The new repository (2026-11-30)
+
+- Steps 7–14 done.
+- **Slip, fixed:** `master` was exported before the plan 18 commit had reached it, so the first public commit included `DataRefs.txt` and `Commands.txt` and lacked steps 1–6. The commit was amended (the two files untracked, the plan 18 files added) and force-pushed to both branches, with the rulesets disabled for the push and then re-enabled. The replaced commit isn't on any branch.
+- **Lesson:** check that `origin/master` has every commit you mean to publish (`git log origin/master`) before `git archive`.
