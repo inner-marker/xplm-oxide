@@ -1,0 +1,189 @@
+# SDK discrepancies
+
+Places where X-Plane behaves differently from what the XPLM 4.4.0 headers (`crates/xplm-oxide-sys/SDK/CHeaders/`) say, or where the headers don't say and we had to find out. Each entry gives the header text, what we saw, and where we saw it, so it can become a bug report to Laminar Research.
+
+Nothing here has been reported yet.
+
+**Adding an entry:** quote the header exactly, say what was observed and on which X-Plane version and platform, and link the plan, test or example that showed it. Mark it **confirmed** only once an in-sim run has shown it; otherwise **suspected**. When one is reported, record the date and any reply under **Reported**.
+
+All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry says otherwise. Windows and Linux are untested.
+
+## Summary
+
+| # | API | Kind | Status | Worth reporting |
+|---|---|---|---|---|
+| 1 | `XPLMDrawCalls` | Header wrong | Confirmed | Yes: [full report written](laminar-report-xplmdrawcalls.md) |
+| 2 | `XPLMGetVersions` on 12.4.0 | Wrong value | Confirmed | Yes (fixed in 12.4.1; an erratum note would help) |
+| 3 | `XPLMUnshareData` | Header wrong | Confirmed | Yes |
+| 4 | `XPLMShareData` / `XPLMDataChanged_f` | Header contradicts itself | Confirmed | Yes |
+| 5 | `XPLMShareData` array size | Undocumented | Confirmed | Yes (docs) |
+| 6 | `XPLMReloadPlugins` | Undocumented | Confirmed | Yes (docs) |
+| 7 | `XPLMGetPluginInfo` during `XPluginStart` | Undocumented | Confirmed | Yes (docs) |
+| 8 | `XPLMMapExists` / map lifetime | Undocumented, misleading | Confirmed | Yes |
+| 9 | `xplm_ControlFlag` on macOS | Header wrong | Confirmed | Yes |
+| 10 | `XPLMSendMessageToPlugin` | Undocumented | Confirmed | Maybe (docs) |
+| 11 | `XPLMAppendMenuSeparator` | Undocumented | Confirmed | Yes (docs) |
+| 12 | Mouse wheel and modifiers in windows | Missing events | Confirmed | Yes |
+| 13 | Panel Graphics origin in a window | Undocumented | Confirmed | Yes (docs) |
+| 14 | `XPLMWeatherInfo_t` fields | Ambiguous | Open | Yes (docs) |
+| 15 | `XPLMAcquirePlanes` slot order | Unclear | Suspected | After checking |
+
+## 1. `XPLMDrawCalls` coordinates
+
+**Header** (`XPLMPanelGraphics.h`, "IMGUI HELPERS"): "positions are in window-LOCAL pixels with TOP-LEFT origin … The host translates these against the current panel-graphics origin and flips Y for you."
+
+**Observed:** positions are Y-up, relative to the current panel-graphics transform; no flip happens. With no transform they're relative to the bottom-left of the global desktop.
+
+**Found by:** [plan 03](sub-plans/archive/03-imgui-drawing.md), the `ImguiWindow` renderer.
+
+**Status:** confirmed. Written up, with a C reproduction, in [laminar-report-xplmdrawcalls.md](laminar-report-xplmdrawcalls.md).
+
+## 2. X-Plane 12.4.0 reports XPLM 4.2.1
+
+**Header** (`XPLMUtilities.h`, `XPLMGetVersions`): returns "the revision of both X-Plane and the XPLM DLL". 12.4.0 ships the 4.3 API (`XPLMInitFlight`, `XPLMUpdateFlight`).
+
+**Observed:** 12.4.0 reports XPLM version 421, though every 4.3 function is there. 12.4.1 and later report 430. A plugin that checks the version before using 4.3 refuses to run on 12.4.0.
+
+**Found by:** [plan 06](sub-plans/archive/06-minimum-xplane-version.md) (minimum X-Plane version).
+
+**Status:** confirmed; fixed in 12.4.1. Worth asking Laminar to note it in the SDK release notes.
+
+## 3. `XPLMUnshareData` returns false without a callback
+
+**Header** (`XPLMDataAccess.h`): "This routine removes your notification function for shared data. … This will return true if data was unshared, false otherwise."
+
+**Observed:** unsharing data that was shared with a null `inNotificationFunc` returns false, though the share is removed. With a callback it returns true. So the result says whether a callback was removed, not whether the data was unshared.
+
+**Found by:** [plan 08](sub-plans/archive/08-shared-data.md): every unshare without a callback logged a failure in the test bench run.
+
+**Status:** confirmed. `SharedData`'s `Drop` only logs a false result when it shared with a callback.
+
+## 4. Who is notified of a shared-data change
+
+**Header** (`XPLMDataAccess.h`): the overview says "every plugin that is sharing the data is notified"; `XPLMDataChanged_f` says it's called "whenever any other plug-in modifies shared data".
+
+**Observed:** a plugin's own write notifies it too, and the notification runs synchronously, inside the write call. That matches the overview, not the callback's comment.
+
+**Found by:** [plan 08](sub-plans/archive/08-shared-data.md), test bench group `data_access` (shared data).
+
+**Status:** confirmed. The synchronous call matters: a callback that needs state the writer is holding finds it busy.
+
+## 5. Shared array size
+
+**Header:** says nothing about the size of a shared array dataref.
+
+**Observed:** a shared float array has one element when first shared, and grows to fit a write past its end.
+
+**Found by:** [plan 08](sub-plans/archive/08-shared-data.md), test bench group `data_access` (shared data).
+
+**Status:** confirmed.
+
+## 6. `XPLMReloadPlugins` shows a dialog
+
+**Header** (`XPLMPlugin.h`): "This routine reloads all plug-ins. Once this routine is called and you return from the callback … your DLL will be unloaded, then the start process happens as if the sim was starting up."
+
+**Observed:** X-Plane first shows a modal dialog, "Please place your new plugin in the plugins folder. I will then reload all plugins.", and reloads when it's dismissed. A plugin can't reload silently.
+
+**Found by:** [plan 08](sub-plans/archive/08-shared-data.md), the test bench's Reload Plugins menu item.
+
+**Status:** confirmed. (Separately, the reload hung while a third-party plugin was installed; not an SDK issue.)
+
+## 7. `XPLMGetPluginInfo` for yourself during `XPluginStart`
+
+**Header** (`XPLMPlugin.h`): returns the name, file path, signature and description; it doesn't say when they're available.
+
+**Observed:** called for the calling plugin during `XPluginStart`, the name, signature and description are empty: `XPluginStart` is what hands them to X-Plane, so they aren't known until it returns. Asking for the path only is the way to find the plugin's folder that early.
+
+**Found by:** [plan 16](sub-plans/archive/16-sound.md): `ex17_jumping_giant` couldn't find its sound file from `plugin_start`.
+
+**Status:** confirmed for the name, signature and description. Whether the path is filled in during `XPluginStart` was logged by `ex17` but not yet recorded here.
+
+## 8. A map exists while its window is closed
+
+**Header** (`XPLMMap.h`): `XPLMMapExists` "Returns true if the map with the specified identifier already exists"; `XPLMCreateMapLayer` fails "most frequently because the map … doesn't exist", and `XPLMRegisterMapCreationHook` gives "a notification each time a new map is opened". This reads as though maps come and go with their window. The header doesn't say when a map is created or destroyed.
+
+**Observed:** `XPLMMapExists(XPLM_MAP_USER_INTERFACE)` is true while the map window is closed, so a layer can be created in it then (it draws once the window opens). The instructor station's map (`XPLM_MAP_IOS`) didn't exist while it was closed. When X-Plane destroys the map window's map is still unknown.
+
+**Found by:** [plan 17](sub-plans/archive/17-map.md), test bench group `map`: the first version of `layer_draws_when_the_map_opens` used `map_exists` to tell whether the window was open.
+
+**Status:** confirmed. Worth asking Laminar to document each map's lifetime.
+
+## 9. `xplm_ControlFlag` is the Command key on macOS
+
+**Header** (`XPLMDefs.h`, `XPLMKeyFlags`): "The control flag is mapped to the control flag on Macintosh and PC. Generally X-Plane uses the control key and not the command key on Macintosh."
+
+**Observed:** in a plugin window's key callback, holding Command sets `xplm_ControlFlag`.
+
+**Found by:** [plan 12](sub-plans/archive/12-defs.md): Cmd+A/C/V/X/Z in the test bench's search box.
+
+**Status:** confirmed. Whether the physical Control key also sets it wasn't checked.
+
+## 10. `XPLMSendMessageToPlugin` delivery
+
+**Header** (`XPLMPlugin.h`): "This function sends a message to another plug-in or X-Plane." It doesn't say whether delivery is synchronous, or what happens if a plugin sends to itself.
+
+**Observed:** delivery is synchronous (the receiver has run before the call returns), and a plugin can send a message to itself.
+
+**Found by:** [plan 09](sub-plans/archive/09-menu-indexes-and-plugin-messages.md), test bench test `plugin::message_lends_data_to_the_receiver`.
+
+**Status:** confirmed. Synchronous delivery is widely relied on, so documenting it would help.
+
+## 11. Menu separators take an item index
+
+**Header** (`XPLMMenus.h`, `XPLMAppendMenuSeparator`): "This routine adds a separator to the end of a menu." It returns nothing.
+
+**Observed:** a separator takes an item index, like an item: the items after it are numbered one higher in the menu handler, `XPLMSetMenuItemName`, `XPLMCheckMenuItem` and `XPLMRemoveMenuItem`. Since the function doesn't return the index, a plugin has to count separators itself.
+
+**Found by:** [plan 09](sub-plans/archive/09-menu-indexes-and-plugin-messages.md), test bench group `menus` and the test bench's own menu.
+
+**Status:** confirmed.
+
+## 12. Mouse wheel and modifiers in plugin windows
+
+**Header** (`XPLMDisplay.h`, `XPLMHandleMouseWheel_f`): "The wheel is 0 for the vertical axis or 1 for the horizontal axis".
+
+**Observed:**
+
+- no horizontal wheel events reach a plugin window: a sideways two-finger trackpad swipe never arrives with `wheel = 1`;
+- mouse events don't carry the modifier keys, so a plugin has to poll `XPLMGetModifierKeys` to see Shift-click or Ctrl-click.
+
+**Found by:** [plan 01](sub-plans/archive/01-testbench.md), phase 4 (input in `ImguiWindow`); still open in [TODO](TODO.md#bugs) (horizontal scrolling).
+
+**Status:** confirmed for a trackpad. A mouse with a real horizontal wheel wasn't tried.
+
+## 13. Panel Graphics origin in a window's draw callback
+
+**Header** (`XPLMPanelGraphics.h`): "All drawing is expressed in panel coordinates: X increases to the right and Y increases upward." It doesn't say where the origin is in a window's draw callback.
+
+**Observed:** the origin is the bottom-left of the global desktop, not of the window, until a window-local transform is pushed. The first test bench run drew its window's content at the bottom-left of the screen, apart from its frame.
+
+**Found by:** [plan 01](sub-plans/archive/01-testbench.md), phase 3.
+
+**Status:** confirmed. Related to entry 1.
+
+## 14. `XPLMWeatherInfo_t` fields
+
+**Header** (`XPLMWeather.h`):
+
+- `snow_coverage_pct`: "Snow coverage, percent (0-1)." Percent or a ratio?
+- `cloud_type`: "Cloud type, float enum". The values aren't listed.
+
+**Observed:** not checked yet. The wrapper treats snow coverage as a ratio from 0 to 1, and passes the cloud type on as X-Plane's number.
+
+**Found by:** [plan 15](sub-plans/archive/15-weather.md).
+
+**Status:** open: worth asking Laminar for the meaning and the values.
+
+## 15. `XPLMAcquirePlanes` slot order
+
+**Header** (`XPLMPlanes.h`): `inAircraft` is a list of models to load; "The user's aircraft is always index 0." Which slot the first model in the list goes to isn't said.
+
+**Observed:** the first model in the list didn't reach slot 1. It may go to slot 0 and be skipped.
+
+**Found by:** [plan 14](sub-plans/archive/14-planes.md), `ex15`; still open in [TODO](TODO.md).
+
+**Status:** suspected. Check with `[None, Some(path)]` before reporting.
+
+## Reported
+
+Nothing yet.

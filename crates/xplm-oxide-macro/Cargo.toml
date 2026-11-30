@@ -1,0 +1,15 @@
+[package]
+name = "xplm-oxide-macro"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+quote = "1.0.47"
+syn = { version = "3.0.3", features = ["full"] }
+
+[lints]
+workspace = true

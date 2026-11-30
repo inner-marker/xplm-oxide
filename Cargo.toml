@@ -1,0 +1,185 @@
+[workspace]
+members = [".", "crates/xplm-oxide-macro", "crates/xplm-oxide-sys"]
+
+[package]
+name = "xplm-oxide"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+xplm-oxide-sys = { path = "./crates/xplm-oxide-sys", version = "0.6.0"}
+xplm-oxide-macro = { path = "./crates/xplm-oxide-macro", version = "0.1.0" }
+bitflags = "2.13.2"
+jiff = "1.0.3"
+uom = "0.38.0"
+# Optional Dear ImGui integration (`imgui` feature). Pinned exactly: pre-1.0 with frequent breaking
+# releases. `build-from-source` always compiles the bundled Dear ImGui (no prebuilt library).
+dear-imgui-rs = { version = "=0.23.0", features = ["build-from-source"], optional = true }
+# Flight descriptions for `init_flight` / `update_flight` (XPLM 4.3), serialized to Laminar's JSON
+# format. Optional: only the `xplm430` feature (and above) uses them.
+serde = { version = "1.0.229", features = ["derive"], optional = true }
+serde_json = { version = "1.0.154", optional = true }
+
+[features]
+# SDK levels: each turns on the wrappers new in that XPLM version, and the levels below it. A plugin
+# needs the X-Plane version of the newest wrapper it calls; with none of these, X-Plane 12.04
+# (XPLM 4.0). See "X-Plane versions and Cargo features" in the README.
+default = ["xplm440"]
+xplm410 = []                    # XPLM 4.1, X-Plane 12.1.0
+xplm420 = ["xplm410"]           # XPLM 4.2, X-Plane 12.3.0
+xplm430 = ["xplm420", "dep:serde", "dep:serde_json"]  # XPLM 4.3, X-Plane 12.4.0 (flights from JSON)
+xplm440 = ["xplm430"]           # XPLM 4.4, X-Plane 12.4.4
+# Dear ImGui windows (`xplm_oxide::imgui`), drawn with the SDK's IMGUI helpers (XPLM 4.4).
+imgui = ["dep:dear-imgui-rs", "xplm440"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.dev]
+opt-level = 1
+debug-assertions = true
+
+[profile.release]
+opt-level = 3
+strip = "symbols"
+overflow-checks = true
+lto = "fat"
+
+[lints]
+workspace = true
+
+# Shared by the root package (and its examples) and xplm-oxide-macro, with `[lints] workspace = true`.
+# xplm-oxide-sys has no lints: its bindings are generated.
+[workspace.lints.clippy]
+pedantic = { level = "deny", priority = -1 }   # UM, ACTUALLY
+# nursery = { level = "deny", priority = -1 }    # BETA LINTS
+# DENY PANICS
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+arithmetic_side_effects = "deny"
+unreachable = "deny"
+unimplemented = "deny"
+unchecked_time_subtraction = "deny"
+todo = "deny"
+string_slice = "deny"
+panic_in_result_fn = "deny"
+panic = "deny"
+exit = "deny"
+as_conversions = "deny"
+# --- Readability / anti-spaghetti ---
+# (missing_errors_doc, missing_panics_doc, doc_markdown and too_many_lines are in pedantic, so
+# they're already deny; listing them here as warn would lower them.)
+cognitive_complexity = "warn"       # threshold set in clippy.toml
+redundant_clone = "warn"            # avoid needless allocations
+clone_on_ref_ptr = "warn"           # write Arc::clone(&x), not x.clone(), for clarity
+str_to_string = "warn"              # consistent: use .to_owned()
+large_enum_variant = "warn"         # keeps command/event enums lean
+wildcard_enum_match_arm = "warn"    # `_ =>` hides new enum variants (matters for commands)
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unused_results = "deny"
+# Not `unused_crate_dependencies`: each example is a crate that gets all of the root package's
+# dependencies but uses only xplm_oxide, and Cargo can't set lints per target.
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+
+
+[[example]]
+name = "ex0_testbench"
+path = "examples/ex0_testbench/main.rs"
+crate-type = ["cdylib"]
+# The test bench tests and uses the Dear ImGui windows. Build it with `--features imgui`
+# (`scripts/install_plugin.py` does this automatically).
+required-features = ["imgui"]
+
+[[example]]
+name = "ex1_bare_bones"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex2_flight_loop"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex3_flight_loop_with_datarefs"
+crate-type = ["cdylib"]
+
+
+[[example]]
+name = "ex4_commands"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex5_three_position_switch"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex6_file_path_utilities"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex7_menus"
+crate-type = ["cdylib"]
+# Its "Reload this plugin" item uses `XPLMReloadThisPlugin` (XPLM 4.4).
+required-features = ["xplm440"]
+
+[[example]]
+name = "ex8_utilities"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex9_camera_control"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex10_navigation"
+crate-type = ["cdylib"]
+# Uses the FMS flight plan functions (XPLM 4.1).
+required-features = ["xplm410"]
+
+[[example]]
+name = "ex11_imgui"
+crate-type = ["cdylib"]
+required-features = ["imgui"]
+
+[[example]]
+name = "ex12_panel_graphics"
+crate-type = ["cdylib"]
+# Panel Graphics and windows (XPLM 4.4).
+required-features = ["xplm440"]
+
+[[example]]
+name = "ex13_instances"
+crate-type = ["cdylib"]
+# Multi-object instances and coordinate spaces (XPLM 4.4).
+required-features = ["xplm440"]
+
+[[example]]
+name = "ex14_shared_data"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ex15_planes"
+crate-type = ["cdylib"]
+# Starting and changing flights needs XPLM 4.3.
+required-features = ["xplm430"]
+
+[[example]]
+name = "ex16_weather"
+crate-type = ["cdylib"]
+# Setting weather needs XPLM 4.2.
+required-features = ["xplm420"]
+
+[[example]]
+name = "ex17_jumping_giant"
+crate-type = ["cdylib"]
+# Double-precision instance positions (XPLM 4.2).
+required-features = ["xplm420"]
+
+[[example]]
+name = "ex18_map_trail"
+crate-type = ["cdylib"]

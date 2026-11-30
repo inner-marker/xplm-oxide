@@ -1,0 +1,10 @@
+/target
+.DS_Store
+
+# Python byte-code, written when check_xplane_version.py imports check_exports.py
+__pycache__/
+
+# X-Plane's own reference files, copied in from Resources/plugins/ (see CONTRIBUTING.md). They're
+# Laminar's, so they aren't published.
+DataRefs.txt
+Commands.txt

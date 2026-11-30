@@ -1,0 +1,245 @@
+# CI for xplm-oxide. See docs/sub-plans/02-ci.md for the reasoning behind each job.
+#
+# CI never runs X-Plane or the in-sim test bench. It checks the code on every platform, builds and
+# bundles the example plugins, and attaches them to a GitHub Release on `v*` tags.
+
+name: Rust
+
+on:
+  push:
+    branches: [ "dev", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "master" ]
+
+# Cancel superseded runs on the same branch or PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-latest, windows-latest, ubuntu-latest ]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # bindgen needs libclang. macOS uses the one from Xcode; Windows runners ship LLVM.
+      - name: Install libclang (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+      - name: Point bindgen at LLVM (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> "$GITHUB_ENV"
+
+      # Installs the toolchain pinned in rust-toolchain.toml.
+      - name: Install toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      # No `--all-targets` or `--doc`: they override `test = false` / `doctest = false` in
+      # xplm-oxide-sys. `--all-features` runs the tests of optional features (e.g. `imgui`).
+      # See the Tests section of docs/sub-plans/02-ci.md.
+      - name: Tests
+        run: cargo test --workspace --all-features
+
+      - name: Docs
+        shell: bash
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+
+  # The SDK level features (`xplm410` ... `xplm440`) are on by default, so the `check` job only
+  # sees the crate with every level on. This builds it with them off and at each lower level, so
+  # a wrapper missing its `cfg` gate (or an ungated item using a gated one) fails here. The gates
+  # don't differ by platform, so Linux only. See docs/sub-plans/06-minimum-xplane-version.md.
+  sdk-levels:
+    name: SDK levels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install libclang
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+      - name: Install toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy at each level
+        run: |
+          cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+          for level in xplm410 xplm420 xplm430; do
+            echo "::group::clippy --features $level"
+            cargo clippy --workspace --all-targets --no-default-features --features "$level" -- -D warnings
+            echo "::endgroup::"
+          done
+
+      - name: Tests without the levels
+        run: cargo test --workspace --no-default-features
+
+      # Catches doc links to gated items from docs that are always built.
+      - name: Docs without the levels
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --no-default-features
+
+  # Platform-independent checks, so Linux only.
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install libclang
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+      - name: Install toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+
+      # Settings are in rustfmt.toml. Run `cargo fmt --all` locally to fix a failure.
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      # Catches regressions in the `include` list and crates.io's 10 MB size limit.
+      - name: Package xplm-oxide-sys
+        run: cargo package -p xplm-oxide-sys
+
+      # xplm-oxide itself can only be dry-run once these two are published.
+      - name: Publish dry run
+        run: |
+          cargo publish --dry-run -p xplm-oxide-macro
+          cargo publish --dry-run -p xplm-oxide-sys
+
+  deny:
+    name: cargo deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  bundle:
+    name: Bundle (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac_x64
+            python: python3
+            args: --universal
+          - os: windows-latest
+            platform: win_x64
+            python: python
+            args: ""
+          # The oldest supported Ubuntu, so the plugins don't need a newer glibc than X-Plane users have.
+          - os: ubuntu-22.04
+            platform: lin_x64
+            python: python3
+            args: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install libclang (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
+      - name: Point bindgen at LLVM (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> "$GITHUB_ENV"
+
+      - name: Install toolchain
+        run: rustup toolchain install
+      - name: Add x86_64 target for the universal build (macOS)
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build every example
+        run: ${{ matrix.python }} scripts/install_plugin.py --all --release ${{ matrix.args }} --out-dir dist
+
+      # X-Plane won't load a plugin that is missing any of the five XPlugin* entry points.
+      - name: Check exports
+        run: ${{ matrix.python }} scripts/check_exports.py dist
+
+      # Lists each plugin's imported SDK functions newer than XPLM 4.0 and the X-Plane version it
+      # needs. Informational: the examples use the default features, so some need 12.4.4.
+      - name: Check X-Plane versions
+        run: ${{ matrix.python }} scripts/check_xplane_version.py dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugins-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  # Merge the three platform builds into one folder per example and zip each one.
+  assemble:
+    name: Assemble plugins
+    needs: [ bundle ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: plugins-*
+          path: dist
+          merge-multiple: true
+
+      - name: Zip each plugin
+        working-directory: dist
+        run: |
+          mkdir ../zips
+          for plugin in */; do
+            plugin="${plugin%/}"
+            for platform in mac_x64 win_x64 lin_x64; do
+              test -f "$plugin/$platform/$plugin.xpl" || { echo "missing $plugin/$platform/$plugin.xpl"; exit 1; }
+            done
+            zip -r "../zips/$plugin.zip" "$plugin"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugins
+          path: zips/
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ check, sdk-levels, package, deny, assemble ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: plugins
+          path: zips
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Each zip is an X-Plane plugin folder with macOS, Windows and Linux builds.
+          Unzip it into `X-Plane 12/Resources/plugins/`.
+
+          **macOS:** the plugins aren't signed or notarized yet, so Gatekeeper quarantines them.
+          Clear the quarantine flag after unzipping:
+
+          ```sh
+          xattr -dr com.apple.quarantine "X-Plane 12/Resources/plugins/<plugin folder>"
+          ```
+          EOF
+          gh release create "$GITHUB_REF_NAME" zips/*.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md

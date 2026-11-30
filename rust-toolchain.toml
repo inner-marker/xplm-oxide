@@ -1,0 +1,5 @@
+# Pinned so a new Clippy release can't break CI on code nobody touched (pedantic is set to deny).
+# Bump deliberately, and fix any new lints in the same commit.
+[toolchain]
+channel = "1.95.0"
+components = ["clippy", "rustfmt"]

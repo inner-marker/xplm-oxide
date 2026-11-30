@@ -1,0 +1,16 @@
+# rustfmt settings for the whole workspace. Run `cargo fmt --all` before committing; CI checks it
+# with `cargo fmt --all --check`.
+#
+# These are rustfmt's defaults, written out so the style is recorded in one place. Only stable
+# options: the pinned toolchain (rust-toolchain.toml) is stable, and nightly-only options are
+# ignored there with a warning.
+
+# Every crate in the workspace is edition 2024, so use the 2024 style.
+style_edition = "2024"
+
+# Indent with four spaces, never tabs.
+hard_tabs = false
+tab_spaces = 4
+
+# Wrap code at 100 columns. Comments aren't rewrapped (`wrap_comments` is nightly-only).
+max_width = 100

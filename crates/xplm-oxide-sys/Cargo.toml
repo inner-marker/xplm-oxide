@@ -1,0 +1,42 @@
+[package]
+name = "xplm-oxide-sys"
+version = "0.6.0"
+description = "Low-level bindings for the X-Plane plugin SDK"
+repository = "https://github.com/inner-marker/xplm-oxide"
+readme = "README.md"
+keywords = ["X-Plane", "plugin"]
+categories = ["external-ffi-bindings"]
+license = "MIT OR Apache-2.0"
+edition = "2024"
+
+build = "build.rs"
+
+# Only package what the build needs. The full SDK is over crates.io's 10 MB limit:
+# - Linux links nothing (X-Plane provides the symbols), so `SDK/Libraries/Lin` is left out.
+# - `build.rs` skips the C++ `Wrappers` headers.
+# - The Delphi headers and SDK documentation aren't used.
+include = [
+    "/src/lib.rs",
+    "/build.rs",
+    "/SDK/CHeaders/XPLM/**/*.h",
+    "/SDK/CHeaders/Widgets/**/*.h",
+    "/SDK/Libraries/Mac/*.framework/**",
+    "/SDK/Libraries/Win/*.lib",
+    "/SDK/license.txt",
+    "/SDK/README.txt",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
+
+# No unit tests or doc tests. bindgen layout tests are off, so the test binary would be empty and
+# only fail to start outside X-Plane (it links XPLM). The doc comments are copied from the C headers,
+# and rustdoc would try to compile their indented text as Rust doc tests.
+[lib]
+test = false
+doctest = false
+
+[build-dependencies]
+bindgen = "0.73.2"
+

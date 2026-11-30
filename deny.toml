@@ -1,0 +1,29 @@
+# cargo-deny configuration, run by the `deny` job in .github/workflows/rust.yml.
+# See https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# Fail on security advisories, unmaintained and yanked crates.
+yanked = "deny"
+
+[licenses]
+# Every license currently in the dependency tree. Adding one here is a deliberate decision.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
