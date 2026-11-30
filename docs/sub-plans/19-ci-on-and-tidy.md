@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Turn CI back on", "Tidy `xplmwrap_data_access`", "Tidy `xplmwrap_graphics`"). Widgets come after this, with their own plan.
 
-**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run. Part B: chunk 2 done.**
+**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run. Part B: chunks 2–3 done; chunk 4 (graphics) next.**
 
 ## Part A: CI
 
@@ -73,6 +73,16 @@ Chunk 2 (`xplmwrap_data_access` SAFETY comments; no code changes):
   - **`DataRefInfo::from_xplm_raw` is unsound:** a safe `pub fn` that reads `raw.name` with `CStr::from_ptr`, so a caller can pass any pointer. Its SAFETY comment says so.
   - **The accessor callbacks** (`read_int_accessor` and the rest) aren't wrapped in `catch_panic`, as `AGENTS.md` requires. Nothing in them can panic today.
   - **`AGENTS.md`** names `src/main_thread.rs`, which doesn't exist.
+
+Chunk 3 (`xplmwrap_data_access` fixes):
+
+- **`DataRef::create(name, DataRefType::Unknown)`** returns the new `DataRefCreateError::UnknownType`, before X-Plane is called. Unit test: `creating_an_unknown_type_dataref_is_refused`.
+- **Removed** (breaking): `DataRefInfo::as_xplm_raw` (leaked its name), `RegisteredIntDataRef`, `DataRefReference`, and the commented-out `get_dataref_info` (so every `unsafe` block, 72 now, has a SAFETY comment).
+- **`DataRefInfo::from_xplm_raw` is `pub(crate)`** (breaking): only `DataRef::info` calls it, with the struct X-Plane filled in.
+- **The 12 accessor callbacks run inside `catch_panic`**, with 0 (reads) or nothing (writes) as the fallback.
+- **The two `#[allow(clippy::as_conversions, …)]`** (`DataRef::as_float`'s f64 → f32, `DataRefInt::as_float`'s i32 → f32) are `#[expect]`s with reasons; std has no lossy float conversion without `as`.
+- `AGENTS.md` no longer names `src/main_thread.rs`. `PROGRESS.md` names the wrappers for `XPLMDataRefInfo_t` and `XPLMGetDataRefInfo`.
+- **Lint overrides:** the two `#[allow]`s became `#[expect]`s; none new.
 
 ## Decisions (2026-11-30)
 

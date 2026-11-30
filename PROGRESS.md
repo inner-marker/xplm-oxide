@@ -124,8 +124,8 @@ New struct fields are listed as `Struct.field`, since an existing wrapper has to
 | ✳️ | XPLMDataTypeID | |
 | ✅| XPLMCountDataRefs | |
 | ✅ | XPLMGetDataRefsByIndex | |
-| ✅ | XPLMDataRefInfo_t | |
-| ✅ | XPLMGetDataRefInfo | |
+| ✅ | XPLMDataRefInfo_t | `DataRefInfo` (read only; filled in by `DataRef::info`) |
+| ✅ | XPLMGetDataRefInfo | `DataRef::info` |
 | ✳️ | XPLMFindDataRef | method of `DataRef` struct |
 | ✅ | XPLMCanWriteDataRef | |
 | ✅ | XPLMIsDataRefGood | |
