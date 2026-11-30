@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Turn CI back on", "Tidy `xplmwrap_data_access`", "Tidy `xplmwrap_graphics`"). Widgets come after this, with their own plan.
 
-**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run; part B next.**
+**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run. Part B: chunk 2 done.**
 
 ## Part A: CI
 
@@ -62,9 +62,22 @@ Each chunk: the full checks from `AGENTS.md`.
 - Unit tests for the new error and `FontID`'s round trip.
 - **No in-sim checklist:** the SAFETY comments change nothing, the removed items have no callers, and the graphics functions that change aren't used by any example or test. A plain test bench run at the end, to be sure nothing regressed.
 
+## As built
+
+Chunk 2 (`xplmwrap_data_access` SAFETY comments; no code changes):
+
+- A block after the imports names the two invariants the comments rely on: **HANDLE** (a wrapper's handle is non-null, from `XPLMFindDataRef` or `XPLMRegisterDataAccessor`, never destroyed during a run, and the wrappers aren't `Send`) and **OWNED VALUE** (a created dataref's boxed value is the accessors' refcon, freed only in `Drop`, after unregistering).
+- 64 new `// SAFETY:` comments; 72 of the 73 `unsafe` blocks now have one (the 73rd is in the commented-out `get_dataref_info`, deleted in chunk 3). The private `unsafe fn get_dataref_info` has a `# Safety` section.
+- The header doesn't say whether `XPLMRegisterDataAccessor` copies the name, so the comments claim only that `c_name` is valid for the call.
+- **Found while writing them (for chunk 3):**
+  - **`DataRefInfo::from_xplm_raw` is unsound:** a safe `pub fn` that reads `raw.name` with `CStr::from_ptr`, so a caller can pass any pointer. Its SAFETY comment says so.
+  - **The accessor callbacks** (`read_int_accessor` and the rest) aren't wrapped in `catch_panic`, as `AGENTS.md` requires. Nothing in them can panic today.
+  - **`AGENTS.md`** names `src/main_thread.rs`, which doesn't exist.
+
 ## Decisions (2026-11-30)
 
 - **CI:** much less, just basic checks (part A).
 - **Breaking changes in part B, all approved:** removing `DataRefInfo::as_xplm_raw`, `RegisteredIntDataRef` and `DataRefReference`; `&str` in `draw_string` / `measure_string`; a new `DataRefCreateError` variant.
 - **`draw_number`:** keep its arguments, with `#[expect]`.
 - **Retention:** the merged plugins zip 7 days, the per-platform bundles 1 day.
+- **Found in chunk 2, for chunk 3:** `DataRefInfo::from_xplm_raw` becomes `pub(crate)` (it's unsound as a safe `pub fn`; breaking); the accessor callbacks get `catch_panic`; `AGENTS.md` stops naming `src/main_thread.rs`.
