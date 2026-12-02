@@ -419,7 +419,8 @@ impl TextField {
         self
     }
 
-    /// The most characters the user can type; 0 for no limit.
+    /// The most characters the user can type; 0 (the default) for no limit, in which case the
+    /// property isn't set at all.
     #[must_use]
     pub fn max_characters(mut self, max_characters: usize) -> Self {
         self.max_characters = max_characters;
@@ -434,12 +435,18 @@ impl TextField {
     /// - [`WidgetError::ContainsNul`] if the text contains a NUL byte.
     /// - [`WidgetError::CreateFailed`] if X-Plane doesn't create it.
     pub fn create(&self, parent: &WidgetRef) -> Result<WidgetRef, WidgetError> {
-        let field = parent.create_child(WidgetClass::TextField, self.geometry, &self.text, true)?;
+        let field = parent.create_child(WidgetClass::TextField, self.geometry, "", true)?;
         field.set_property_raw(TEXT_FIELD_TYPE, property_value(self.style.as_raw()))?;
         field.set_property_raw(PASSWORD_MODE, isize::from(self.password))?;
-        // A limit too big for `isize` is no limit in practice.
-        let max = isize::try_from(self.max_characters).unwrap_or(isize::MAX);
-        field.set_property_raw(MAX_CHARACTERS, max)?;
+        if self.max_characters > 0 {
+            // A limit too big for `isize` is no limit in practice.
+            let max = isize::try_from(self.max_characters).unwrap_or(isize::MAX);
+            field.set_property_raw(MAX_CHARACTERS, max)?;
+        }
+        // The text goes in last: in X-Plane 12.4.4 a field created with text read back empty once
+        // its properties were set (seen in the test bench, plan 20), so no property change may
+        // follow it.
+        field.set_descriptor(&self.text)?;
         Ok(field)
     }
 }

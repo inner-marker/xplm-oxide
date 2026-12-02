@@ -162,6 +162,14 @@ Run once, after chunk 4. It also covers chunk 3's test bench group.
    9. Disable and re-enable the plugin in **Plugin Admin** (or **Reload plugins** from the test bench). Expected: no crash; the dialog is gone until **Show flight notes**.
 4. **If a step fails, capture:** `Log.txt` (search for `widgets:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and a screenshot of the dialog.
 
+## In-sim run 1 (2026-12-02)
+
+- **Test bench: 163 passed, 1 failed.** Every `widgets` test passed but `descriptor_round_trips`: a text field created with `"first"` read back `""`. The window's own descriptor read back fine in the same test.
+  - Passed, and worth noting: `closure_can_drop_its_own_window` (X-Plane copes with a window destroyed from inside its own callback); `children_keep_their_place_when_the_window_moves` (`XPUFixedLayout` moves the children straight away); `underlying_window_exists_with_native_widget_windows`; one `panic in widget message callback`, as expected.
+- **Cause (most likely):** `TextField::create` set its properties after creating the field with its text, including `xpProperty_MaxCharacters = 0` (the builder's default, "unlimited" in the header). X-Plane's text field seems to trim its text to the new limit when the property changes.
+- **Fix:** `TextField::create` creates the field empty, sets its properties, sets the text **last**, and doesn't set the limit at all when it's 0. New test bench test `text_field_keeps_its_text_with_a_limit` (text `"short"`, limit 10, password mode): if it passes and `descriptor_round_trips` passes too, the fix holds; the cause (limit 0 vs. another property) is then confirmed only if a later check isolates it, so it isn't added to `sdk-discrepancies.md` yet.
+- `ex19`: `widgets: created the dialog` and `widgets: popped out` in the log. The rest of the manual steps: see the user's report.
+
 ## Decisions (2026-12-01)
 
 1. **Handles:** checked. An owning `Widget` for roots, and a `Copy` `WidgetRef` whose every call checks the registry (ID and generation) and returns `Destroyed` rather than crash.

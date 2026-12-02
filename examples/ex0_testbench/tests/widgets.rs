@@ -23,6 +23,7 @@ pub fn cases() -> Vec<TestCase> {
         dropping_the_window_destroys_its_children,
         descriptor_round_trips,
         descriptor_with_nul_is_refused,
+        text_field_keeps_its_text_with_a_limit,
         geometry_round_trips,
         move_by_moves_the_widget,
         properties_round_trip,
@@ -109,6 +110,20 @@ fn descriptor_round_trips() -> TestResult {
     );
     check_ok!(field.set_descriptor(""));
     check_eq!(check_ok!(field.descriptor()), "");
+    Ok(())
+}
+
+/// A text field's text survives a character limit (the builder sets it after the properties).
+fn text_field_keeps_its_text_with_a_limit() -> TestResult {
+    let window = hidden_window()?;
+    let field = check_ok!(
+        TextField::new(row(0))
+            .text("short")
+            .max_characters(10)
+            .password(true)
+            .create(&window)
+    );
+    check_eq!(check_ok!(field.descriptor()), "short");
     Ok(())
 }
 
