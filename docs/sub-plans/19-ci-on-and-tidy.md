@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Turn CI back on", "Tidy `xplmwrap_data_access`", "Tidy `xplmwrap_graphics`"). Widgets come after this, with their own plan.
 
-**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run. Part B (chunks 2–4) done. Waiting for CI's first run and a test bench run.**
+**Status: approved 2026-11-30 (see [Decisions](#decisions-2026-11-30)). Part A (chunk 1) done, waiting for its first run. Part B (chunks 2–4) done. Test bench passed 2026-12-01; waiting for CI's first run.**
 
 ## Part A: CI
 
@@ -100,7 +100,7 @@ Chunk 4 (`xplmwrap_graphics`):
 ### Still to do before the plan is done
 
 - **CI's first run** (part A, step 2), on the next PR into `master`.
-- **A plain test bench run** (Run all tests), to check nothing regressed. Nothing in the repository calls the changed graphics functions, so there's nothing new to check by hand.
+- ~~A plain test bench run~~ **Passed 2026-12-01:** every test.
 
 ## Decisions (2026-11-30)
 

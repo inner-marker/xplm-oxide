@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../../TODO.md) ("Do `xplmwrap_sound` API").
 
-**Status: done.** Approved 2026-11-28 (see [Decisions](#decisions)); in-sim checklist passed 2026-11-28 on the second run (the thud seemed slightly late on Bluetooth headphones; traced to not the code, left as an open bug: see [Thud timing](#thud-timing)).
+**Status: done.** Approved 2026-11-28 (see [Decisions](#decisions)); in-sim checklist passed 2026-11-28 on the second run (the thud seemed slightly late on Bluetooth headphones; on the speakers, 2026-12-01, it's in time with the landing: see [Thud timing](#thud-timing)).
 
 ## What `XPLMSound.h` has (all XPLM 4.0)
 
@@ -160,7 +160,7 @@ Traced in the code, from the frame the feet touch down to the first audible samp
 - **The file: 1–5 ms.** Measured: `thud.wav` reaches 10 % of its peak at 1.2 ms, half at 3.9 ms, the peak at 5.3 ms (the 5 ms fade-in that stops it clicking).
 - **Total from the code and the file: about 20 ms**, below the roughly 45–100 ms at which a sound starts to seem late. X-Plane's own output buffering may add a little; **Bluetooth headphones typically add 100–300 ms**, which matches "a fraction of a second".
 
-Left as an open bug in `docs/TODO.md` (end of Bugs): re-check on wired headphones or the speakers; if it's still late, play the thud one frame early.
+**Resolved (2026-12-01):** heard without headphones, the thud lands exactly when the feet hit the ground. The delay was the Bluetooth headphones, not the code.
 
 ## In-sim checklist
 
