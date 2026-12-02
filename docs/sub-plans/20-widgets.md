@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Do `xplmwrap_widgets` API").
 
-**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunks 1–2 done, chunk 3 (test bench) next.**
+**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunks 1–3 done; chunk 3's test bench run, then chunk 4 (`ex19_widgets`), next.**
 
 ## Why wrap widgets when we have Dear ImGui
 
@@ -113,6 +113,19 @@ Chunk 2 (`xplmwrap_standard_widgets`, `xplmwrap_widget_utils`):
 - **Unit tests (5 more, 20 in all):** the style enums' round trips; the button shortcuts' look and behaviour; standard messages decode to events; an unknown widget's event stays raw; core messages are `Other`.
 - `PROGRESS.md`: tables for `XPStandardWidgets` and `XPWidgetUtils`.
 - **Lint overrides:** none.
+
+Chunk 3 (test bench group `widgets`, `examples/ex0_testbench/tests/widgets.rs`; 19 tests, all synchronous):
+
+- Every window is created hidden, except in `visibility_follows_show_and_hide` (shown for a moment).
+- **Structure:** a window and children (children, parent, root); dropping the window makes the window's and a child's handles `Destroyed`, refused without calling X-Plane.
+- **Round trips:** descriptor (and a NUL refused), geometry, `move_by` (children move too), properties (a plugin's own, `Hilited`), enabled, visibility, the standard classes' properties (check box, slider range and position, progress bar, text selection).
+- **Tree changes:** `place_within` moves a caption between sub-windows and out of the tree (and back, so it's destroyed with the window); a root is refused (`IsRoot`).
+- **Messages and events, without clicks:** a user message reaches `on_message` (handled, and a second one not); `xpMsg_PushButtonPressed` and `xpMsg_ButtonStateChanged` sent up the chain from a button, as the widgets do, reach the window's `on_event` as `PushButtonPressed` / `ButtonStateChanged { checked: true }`.
+- **Safety:** a panicking closure is caught (the message reported not handled; the closure works again afterwards); a "Close" closure drops its own window from inside X-Plane's dispatch, and both handles are then dead.
+- **Utilities:** `keep_children_in_place` (`XPUFixedLayout`): the window moved 10 right and 20 down, and its caption followed. `underlying_window` returns a window with `XPLM_USE_NATIVE_WIDGET_WINDOWS` turned on for the test (restored in `Drop`).
+- **Unknown until the run:** whether X-Plane copes with a window destroyed from inside its own callback (`closure_can_drop_its_own_window`), and whether `XPUFixedLayout` moves the children straight away.
+- **Lint overrides:** one, test bench: `#[expect(clippy::panic_in_result_fn, reason = "the test checks a panicking widget closure is caught")]` on `panicking_widget_closure_is_caught` (an `assert!` in its closure panics on purpose).
+- `docs/testbench.md`: the `widgets` row.
 
 ## Decisions (2026-12-01)
 
