@@ -142,6 +142,15 @@ pub enum MessageHandled {
 }
 
 impl MessageHandled {
+    /// From the `int` a widget callback (or `XPSendMessageToWidget`) returns: non-zero is handled.
+    pub(crate) const fn from_raw(raw: std::os::raw::c_int) -> Self {
+        if raw == 0 {
+            Self::NotHandled
+        } else {
+            Self::Handled
+        }
+    }
+
     /// As the `int` a widget callback returns.
     pub(crate) const fn as_raw(self) -> std::os::raw::c_int {
         match self {

@@ -80,6 +80,7 @@ pub mod xplmwrap_standard_widgets;
 pub mod xplmwrap_utilities;
 pub mod xplmwrap_weather;
 pub mod xplmwrap_widget_defs;
+pub mod xplmwrap_widget_utils;
 pub mod xplmwrap_widgets;
 
 pub use xplmwrap_camera::*;

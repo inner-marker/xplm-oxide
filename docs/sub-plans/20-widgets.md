@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Do `xplmwrap_widgets` API").
 
-**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunk 1 done, chunk 2 next.**
+**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunks 1–2 done, chunk 3 (test bench) next.**
 
 ## Why wrap widgets when we have Dear ImGui
 
@@ -100,6 +100,18 @@ Chunk 1 (`xplmwrap_widget_defs`, the core of `xplmwrap_widgets`, and `WidgetClas
 - **Unit tests (15):** the four enums' round trips, `known()`, `MessageHandled`; and with fake IDs (no X-Plane calls): alive until destroyed, a destroyed handle refuses before calling X-Plane, a reused address doesn't revive an old handle, messages reach the closure, the closure sees `Destroy` but never claims it, destroying frees the closure, a message from inside the closure is passed on, a root can't be placed in a parent, an unknown widget isn't handled.
 - `PROGRESS.md`: tables for `XPWidgetDefs` and `XPWidgets`; the header list updated.
 - **Not yet checked in X-Plane:** everything that calls it (chunk 3's test bench), including whether destroying a window from inside its own callback is safe.
+- **Lint overrides:** none.
+
+Chunk 2 (`xplmwrap_standard_widgets`, `xplmwrap_widget_utils`):
+
+- **Style enums** (`raw_enum!`): `MainWindowStyle`, `SubWindowStyle`, `ButtonType` (`CheckOrRadio` for the shared check box / radio look), `ButtonBehavior`, `TextFieldStyle`, `ScrollBarStyle`.
+- **Builders:** `MainWindow` (`style`, `close_box`, `hidden`; `create()` → owning `Widget`), and `SubWindow`, `Button` (`push`, `check_box`, `radio`, `new`; `checked`), `TextField` (`text`, `style`, `password`, `max_characters`), `ScrollBar` (`slider`, `position`, `page_amount`), `Caption` (`lit`), `ProgressBar` (`position`), each with `create(&parent)` → `WidgetRef`. `&Widget` coerces to `&WidgetRef`, so `create(&window)` works.
+- **Class operations on `WidgetRef`:** `is_checked`/`set_checked`, `scroll_position`/`set_scroll_position`, `scroll_range`/`set_scroll_range`, `progress_position`/`set_progress_position`, `progress_range`/`set_progress_range`, `text_selection`/`set_text_selection`. Property values are `i32` (`isize` is 64-bit on every X-Plane platform).
+- **Events:** `WidgetEvent` (`PushButtonPressed`, `ButtonStateChanged { checked }`, `TextFieldChanged`, `ScrollBarMoved`, `CloseButtonPushed`, `Other(raw)`), decoded from parameter 1 by looking the widget up in the registry (an unknown or destroyed widget stays `Other`). `WidgetRef::on_event` shares the widget's one closure with `on_message` (setting either replaces the other). `on_event_plugin_fn::<T>` reaches the plugin struct, passing the event on as not handled if the plugin is busy, and logging that unless it's an `Other` (drawing and mouse-over messages come many times a second).
+- **`xplmwrap_widget_utils`:** `WidgetRef::move_by` (`XPUMoveWidgetBy`), `keep_children_in_place` (adds `XPUFixedLayout` as a widget callback), `defocus_keyboard_on_click(Option<bool>)` (a flag in the registry; the crate's trampoline calls `XPUDefocusKeyboard` first, as the SDK says it must be called from the widget's own function). Plus `give_keyboard_focus_to_xplane()` in `xplmwrap_widgets`. The module has only methods, so it isn't glob re-exported.
+- The fake-ID test helper moved to `xplmwrap_widgets::test_support`, shared by both modules' tests.
+- **Unit tests (5 more, 20 in all):** the style enums' round trips; the button shortcuts' look and behaviour; standard messages decode to events; an unknown widget's event stays raw; core messages are `Other`.
+- `PROGRESS.md`: tables for `XPStandardWidgets` and `XPWidgetUtils`.
 - **Lint overrides:** none.
 
 ## Decisions (2026-12-01)

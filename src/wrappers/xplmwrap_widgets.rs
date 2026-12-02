@@ -90,6 +90,9 @@ struct Entry {
     generation: u64,
     /// Created as a root (`XPCreateWidget`'s `inIsRoot`), so it can't be placed in a parent.
     is_root: bool,
+    /// `Some(eat_click)` to run `XPUDefocusKeyboard` on each message (`defocus_keyboard_on_click`
+    /// in `xplmwrap_widget_utils`).
+    defocus_keyboard: Option<bool>,
     /// The plugin's closure, if it set one. Shared so a running closure stays alive if the
     /// widget is destroyed (or the closure replaced) while it runs.
     on_message: Option<Rc<RefCell<MessageCallback>>>,
@@ -114,7 +117,7 @@ fn key(id: NonNull<c_void>) -> usize {
 
 /// Record a newly created widget and return its handle. Replaces any entry left at the same
 /// address (X-Plane reuses addresses after a destroy).
-fn register(id: NonNull<c_void>, is_root: bool) -> WidgetRef {
+pub(crate) fn register(id: NonNull<c_void>, is_root: bool) -> WidgetRef {
     let (generation, stale) = REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
         let generation = registry.next_generation;
@@ -124,6 +127,7 @@ fn register(id: NonNull<c_void>, is_root: bool) -> WidgetRef {
             Entry {
                 generation,
                 is_root,
+                defocus_keyboard: None,
                 on_message: None,
             },
         );
@@ -157,6 +161,22 @@ fn forget(id: NonNull<c_void>) {
     drop(removed);
 }
 
+/// Set (or clear, with `None`) whether a widget runs `XPUDefocusKeyboard`.
+pub(crate) fn set_defocus_keyboard(
+    widget: WidgetRef,
+    eat_click: Option<bool>,
+) -> Result<(), WidgetError> {
+    REGISTRY.with(
+        |registry| match registry.borrow_mut().widgets.get_mut(&key(widget.id)) {
+            Some(entry) if entry.generation == widget.generation => {
+                entry.defocus_keyboard = eat_click;
+                Ok(())
+            }
+            _ => Err(WidgetError::Destroyed),
+        },
+    )
+}
+
 // ----------------------------------------------------------------------------
 // The callback X-Plane calls
 
@@ -184,19 +204,28 @@ fn dispatch(widget: xpw::XPWidgetID, raw: RawWidgetMessage) -> MessageHandled {
         return MessageHandled::NotHandled;
     };
     // Look up and clone the closure without holding the registry borrow while it runs.
-    let Some((widget_ref, callback)) = REGISTRY.with(|registry| {
+    let Some((widget_ref, defocus_keyboard, callback)) = REGISTRY.with(|registry| {
         registry.borrow().widgets.get(&key(id)).map(|entry| {
             (
                 WidgetRef {
                     id,
                     generation: entry.generation,
                 },
+                entry.defocus_keyboard,
                 entry.on_message.clone(),
             )
         })
     }) else {
         return MessageHandled::NotHandled;
     };
+
+    // The SDK's "defocus" behaviour has to be called from the widget's own callback, first.
+    if let Some(eat_click) = defocus_keyboard
+        && crate::wrappers::xplmwrap_widget_utils::defocus_keyboard(id, raw, eat_click)
+            == MessageHandled::Handled
+    {
+        return MessageHandled::Handled;
+    }
 
     let handled = callback.map_or(MessageHandled::NotHandled, |callback| {
         // Busy: X-Plane sent this message from inside the same closure (e.g. it set the
@@ -335,7 +364,7 @@ pub struct WidgetRef {
 
 impl WidgetRef {
     /// The widget's ID, if it's still alive.
-    fn live_id(&self) -> Result<xpw::XPWidgetID, WidgetError> {
+    pub(crate) fn live_id(&self) -> Result<xpw::XPWidgetID, WidgetError> {
         match lookup(self.id) {
             Some(current) if current.generation == self.generation => Ok(self.id.as_ptr()),
             _ => Err(WidgetError::Destroyed),
@@ -343,7 +372,7 @@ impl WidgetRef {
     }
 
     /// The handle for a widget ID X-Plane returned, if this plugin created it and it's alive.
-    fn from_raw_id(id: xpw::XPWidgetID) -> Option<Self> {
+    pub(crate) fn from_raw_id(id: xpw::XPWidgetID) -> Option<Self> {
         NonNull::new(id).and_then(lookup)
     }
 
@@ -760,11 +789,7 @@ impl WidgetRef {
                 message.param2,
             )
         };
-        Ok(if handled == 0 {
-            MessageHandled::NotHandled
-        } else {
-            MessageHandled::Handled
-        })
+        Ok(MessageHandled::from_raw(handled))
     }
 
     /// The X-Plane window behind the widget's tree, to pop it out into its own OS window or move
@@ -788,6 +813,13 @@ impl WidgetRef {
     }
 }
 
+/// Give keyboard focus back to X-Plane, from whichever widget has it. Typing then goes to the sim
+/// again rather than a text field.
+pub fn give_keyboard_focus_to_xplane() {
+    // SAFETY: a null widget is the SDK's way of saying "X-Plane".
+    let _focused = unsafe { xpw::XPSetKeyboardFocus(ptr::null_mut()) };
+}
+
 /// The widget with keyboard focus, if it's one this plugin created; `None` if X-Plane (or another
 /// plugin's window) has focus.
 #[must_use]
@@ -796,23 +828,30 @@ pub fn widget_with_keyboard_focus() -> Option<WidgetRef> {
     WidgetRef::from_raw_id(unsafe { xpw::XPGetWidgetWithFocus() })
 }
 
+/// Fake widget IDs for unit tests, which can't call X-Plane.
 #[cfg(test)]
-mod tests {
-    use std::cell::Cell;
+pub(crate) mod test_support {
+    use std::ffi::c_void;
+    use std::ptr::NonNull;
 
-    use super::*;
+    use super::{WidgetRef, register};
 
-    /// A fake widget ID: a real heap address, freed by the guard, so each test has distinct
-    /// IDs. Nothing here is passed to X-Plane.
-    struct FakeId(NonNull<u8>);
+    /// A fake widget ID: a real heap address, freed on drop, so each test has distinct IDs.
+    /// Nothing here is passed to X-Plane.
+    pub(crate) struct FakeId(NonNull<u8>);
 
     impl FakeId {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self(NonNull::from(Box::leak(Box::new(0_u8))))
         }
 
-        fn id(&self) -> NonNull<c_void> {
+        pub(crate) fn id(&self) -> NonNull<c_void> {
             self.0.cast()
+        }
+
+        /// Register it as a widget X-Plane just created, as `create` does.
+        pub(crate) fn register(&self, is_root: bool) -> WidgetRef {
+            register(self.id(), is_root)
         }
     }
 
@@ -822,6 +861,14 @@ mod tests {
             drop(unsafe { Box::from_raw(self.0.as_ptr()) });
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::test_support::FakeId;
+    use super::*;
 
     fn message(message: WidgetMessage) -> RawWidgetMessage {
         RawWidgetMessage {
