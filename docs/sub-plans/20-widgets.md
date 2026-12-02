@@ -1,0 +1,92 @@
+# Widgets: X-Plane's native UI toolkit
+
+From the task list in [TODO.md](../TODO.md) ("Do `xplmwrap_widgets` API").
+
+**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunk 1 next.**
+
+## Why wrap widgets when we have Dear ImGui
+
+- **Every X-Plane 12 can show widgets.** Our `imgui` feature needs X-Plane 12.4.4 (its renderer uses the 4.4 draw calls), so a plugin with a UI on 12.0–12.4.3 has only widgets.
+- **They come with X-Plane:** no C++ toolchain, nothing added to the binary. Dear ImGui is compiled from C++ source and makes plugins much bigger.
+- **They look like X-Plane's own dialogs,** and many existing plugins use them, so people porting a plugin to Rust will look for them.
+- **They can pop out and go into VR:** `XPGetWidgetUnderlyingWindow` hands a widget window to the modern window API (our `WindowRef`).
+
+Against: about 50 functions in 5 headers, dozens of message and property numbers, and behaviour driven by C callbacks that get raw widget IDs. So this plan wraps a **useful subset**, safely, and leaves the rest.
+
+## What the SDK has (all XPLM 2.x or older, so no feature gates)
+
+| Header | Contents | This plan |
+|---|---|---|
+| `XPWidgetDefs.h` | Message numbers (`xpMsg_*`), property numbers (`xpProperty_*`), dispatch modes, the callback type `XPWidgetFunc_t` | The ones the wrapped widgets use, as `raw_enum!`s |
+| `XPWidgets.h` | 28 functions: create and destroy, parent and children, show and hide, geometry, descriptor (the text), properties, keyboard focus, sending messages, adding callbacks, the underlying window | All but `XPCreateCustomWidget`, `XPGetWidgetClassFunc` and `XPGetWidgetForLocation` |
+| `XPStandardWidgets.h` | 8 classes: main window, sub-window, button (push, check box, radio), text field, scroll bar (and slider), caption, general graphics, progress bar; their properties and messages | All but general graphics |
+| `XPWidgetUtils.h` | 6 helpers: bulk creation from a table, fixed layout, dragging, select-if-needed, defocus | `XPUFixedLayout`, `XPUMoveWidgetBy`, `XPUDefocusKeyboard` |
+| `XPUIGraphics.h` | 7 functions that draw X-Plane's UI elements (for custom widgets) | Left out |
+
+Left out, with the reason recorded in `PROGRESS.md`: custom widget classes and `XPUIGraphics` (they need raw drawing; Panel Graphics or Dear ImGui do it better), `XPUCreateWidgets` (the builders replace it), `XPUSelectIfNeeded` and `XPUDragWidget` (niche), and the general graphics class (a fixed set of icons; static decoration). Any can be added later.
+
+Included from `XPWidgetUtils.h`: `XPUFixedLayout` (a window keeps its children in place when resized, which matters once it's popped out), `XPUMoveWidgetBy`, and `XPUDefocusKeyboard` (give keyboard focus back to X-Plane), as methods on `WidgetRef` / builder options. They're in `xplmwrap_widget_utils.rs`, one module per header.
+
+## Design
+
+### Modules
+
+One per header, as `AGENTS.md` asks: `xplmwrap_widget_defs.rs` (messages, properties), `xplmwrap_widgets.rs` (the core: handles, geometry, properties, callbacks), `xplmwrap_standard_widgets.rs` (the classes, builders and typed events), `xplmwrap_widget_utils.rs` (the three utilities). All re-exported at the crate root and in `prelude`.
+
+### Handles (decision 1)
+
+A widget ID is a raw pointer, and X-Plane destroys a widget's children when it destroys the widget, so a handle can outlive its widget. Using a destroyed widget's ID crashes X-Plane. The proposal:
+
+- **`Widget`** owns a **root** widget (one created without a parent, e.g. a main window). Dropping it destroys the widget and all its children (`XPDestroyWidget(id, 1)`).
+- **`WidgetRef`** is a `Copy` handle to any widget, root or child, for the plugin to keep. **Every call checks the widget is still alive first** and returns `WidgetError::Destroyed` (or `None`) if it isn't, rather than passing X-Plane a dead ID.
+- The check: the crate adds its own callback to every widget it creates (`XPAddWidgetCallback`), which sees `xpMsg_Destroy`. A thread-local registry maps each live ID to a generation number; a `WidgetRef` holds both, so an ID X-Plane reuses after a destroy doesn't make an old handle valid again.
+- Not `Send` (main thread only), like the other handles.
+
+### Building widgets
+
+Builders, one per class, so a widget is created with its class's properties in one expression:
+
+```rust
+let window = MainWindow::new("Fuel planner", Rect::new(100, 600, 400, 300))
+    .close_box(true)
+    .create()?;                       // Widget (owning, a root)
+let name = TextField::new(window.as_ref(), Rect::new(…)).max_chars(20).create()?;   // WidgetRef
+let go = Button::push(window.as_ref(), Rect::new(…), "Plan").create()?;             // WidgetRef
+```
+
+Geometry uses the crate's existing `Rect` (global boxels, as the widget API does). Common operations on `WidgetRef`: `show`/`hide`/`is_visible`, `geometry`/`set_geometry`, `descriptor`/`set_descriptor` (the text), `is_enabled`/`set_enabled`, `parent`, `children`, `bring_to_front`, `take_keyboard_focus`, and `underlying_window()` (for pop-out and VR). Class-specific ones on typed wrappers or via properties: a button's state, a text field's selection and password mode, a scroll bar's range and position, a progress bar's range and position, a caption's lit state.
+
+### Events (decision 2)
+
+The standard widgets report what happened by sending a message **up the widget tree** (a button press goes to its parent window), so plugins handle events on the window. The proposal:
+
+- **Typed events:** `window.on_event(|event, window| …)` with `WidgetEvent::PushButtonPressed(button)`, `ButtonStateChanged { button, on }`, `TextFieldChanged(field)`, `ScrollBarMoved(bar)`, `CloseBoxPushed`, and `Other(message)`. The closure returns whether it handled the event (`Handled` / `NotHandled`), as X-Plane needs.
+- **Raw access** for anything else: `on_message(|message, param1, param2, widget| …)`, with the message as a `raw_enum!` and the params as X-Plane sends them.
+- Closures live in the same thread-local registry, freed when the widget is destroyed. Each call runs in `catch_panic`. A closure that destroys its own widget (e.g. "Close" dropping the window) is handled: the state is freed after the closure returns, the way `free_callback_state` does it.
+- `with_state` callers: a plugin-method helper (`on_event_plugin_fn::<MyPlugin>`) like the other modules' `*_plugin_*` helpers, with the same `StateError::Busy` rules.
+
+### Example: `ex19_widgets` (decision 3)
+
+A small "flight notes" dialog from a menu item, showing each wrapped class once: a main window with a close box, a caption, a text field, a check box, two radio buttons, a slider driving a progress bar, a push button that logs the form's values, and a **Pop out** button that moves it into its own OS window (the underlying window's positioning mode). Teaching comments, as the other examples.
+
+### Testing
+
+- **Unit tests:** the registry (generations, a reused ID doesn't revive a handle, state freed on destroy), message and property round trips, event decoding from raw messages.
+- **Test bench** (group `widgets`): create and destroy a window with children; geometry, descriptor, property and visibility round trips; a child's `WidgetRef` reports `Destroyed` after its root is dropped; **events without clicks**, by sending the standard messages with `XPSendMessageToWidget` (a push button press reaches the window's closure; a panicking closure is caught; a closure that drops its own window is handled).
+- **In-sim checklist** (clicks, typing and looks can't be simulated): `ex19`'s dialog by hand, including pop-out, and VR if available.
+
+### Chunks
+
+1. `xplmwrap_widget_defs` (messages, properties) and the core of `xplmwrap_widgets`: `Widget`, `WidgetRef`, the registry, common operations; unit tests.
+2. `xplmwrap_standard_widgets`: builders, class operations, typed events; `xplmwrap_widget_utils`; unit tests.
+3. Test bench tests (`widgets` group); `docs/testbench.md`.
+4. `ex19_widgets`; README, `PROGRESS.md`; in-sim checklist.
+
+Each chunk: the full checks from `AGENTS.md`.
+
+## Decisions (2026-12-01)
+
+1. **Handles:** checked. An owning `Widget` for roots, and a `Copy` `WidgetRef` whose every call checks the registry (ID and generation) and returns `Destroyed` rather than crash.
+2. **Events:** typed `WidgetEvent`s through `on_event`, plus raw messages through `on_message`.
+3. **Example:** the "flight notes" dialog.
+4. **Scope:** the core API and the standard widgets (not general graphics), plus `XPUFixedLayout`, `XPUMoveWidgetBy` and `XPUDefocusKeyboard`. Custom widgets, `XPUIGraphics`, the other utilities and the general graphics class are left out for now.
