@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Do `xplmwrap_widgets` API").
 
-**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunks 1–3 done; chunk 3's test bench run, then chunk 4 (`ex19_widgets`), next.**
+**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunks 1–4 done; waiting for the in-sim checklist.**
 
 ## Why wrap widgets when we have Dear ImGui
 
@@ -126,6 +126,41 @@ Chunk 3 (test bench group `widgets`, `examples/ex0_testbench/tests/widgets.rs`; 
 - **Unknown until the run:** whether X-Plane copes with a window destroyed from inside its own callback (`closure_can_drop_its_own_window`), and whether `XPUFixedLayout` moves the children straight away.
 - **Lint overrides:** one, test bench: `#[expect(clippy::panic_in_result_fn, reason = "the test checks a panicking widget closure is caught")]` on `panicking_widget_closure_is_caught` (an `assert!` in its closure panics on purpose).
 - `docs/testbench.md`: the `widgets` row.
+
+Chunk 4 (`examples/ex19_widgets.rs`):
+
+- **Plugins → Widgets Example → Show flight notes** creates the dialog the first time, then shows it and brings it to the front. The close box hides it. Steps are logged with `widgets:`.
+- **Controls:** a "Notes:" caption and text field (60 characters at most), a "Night flight" check box, "VFR" / "IFR" radio buttons (the closure turns the other off), a "Fuel:" slider (0–100, page 10) driving a caption ("50%") and a progress bar, **Log notes** (writes the form to `Log.txt`) and **Pop out**.
+- **One `on_event` closure on the window**, capturing a `Copy` struct of the controls' handles, not the plugin struct (so it never meets `StateError::Busy`).
+- `XPLM_USE_NATIVE_WIDGET_WINDOWS` is turned on in `plugin_start`, before any widget, so **Pop out** can use `underlying_window` → `set_positioning_mode(PopOut)`. `keep_children_in_place` on the window, for when the popped-out window is resized; `defocus_keyboard_on_click(Some(false))` on the window, so clicking its background ends typing.
+- `Cargo.toml`: `required-features = ["xplm440"]` (for `WindowRef`). `check_xplane_version.py` says the built plugin imports only XPLM 4.0 functions (X-Plane 12.04): the feature is the crate's gate on `WindowRef`, not something the example's calls need.
+- README: the examples table, and the list of examples that need `xplm440`.
+- **Lint overrides:** none.
+
+## In-sim checklist
+
+Run once, after chunk 4. It also covers chunk 3's test bench group.
+
+1. **Intended behaviour:**
+   - Every test passes, including the 19 `widgets` tests (one window flashes up for a moment); exactly one `panic in widget message callback` in `Log.txt`, and X-Plane doesn't crash in `closure_can_drop_its_own_window`.
+   - The dialog looks like X-Plane's own; each control works; events reach the window's closure; the radio buttons act as a group; the slider moves the caption and the bar; the close box hides the window and the menu brings it back; **Pop out** moves it into its own OS window, where resizing keeps the controls in place; clicking the background ends typing.
+2. **Setup:**
+   ```sh
+   python3 scripts/install_plugin.py ex0_testbench
+   python3 scripts/install_plugin.py ex19_widgets
+   ```
+   Start a flight.
+3. **Steps** (`Log.txt` lines start `widgets:`):
+   1. Test bench → **Run all tests**. Expected: 0 failed, 0 panics; one `panic in widget message callback` line; no crash.
+   2. **Plugins → Widgets Example → Show flight notes**. Expected: a "Flight notes" window near the lower left, with every control listed above and `widgets: created the dialog` in the log. "VFR" is on, the slider is at half, the caption says `50%`, the bar is half full.
+   3. Click in the notes field and type `test notes`. Expected: the text appears, and X-Plane doesn't react to the keys. Click the window's grey background, then press a key X-Plane uses (e.g. `b` for brakes). Expected: the field stops taking keys, and X-Plane responds.
+   4. Tick **Night flight**; click **IFR**, then **VFR**. Expected: the check box toggles; only one of VFR / IFR is ever on.
+   5. Drag the slider, and click beside its thumb. Expected: the caption and the bar follow (a click beside the thumb moves it by 10).
+   6. Click **Log notes**. Expected: `widgets: notes "test notes", night flight true, VFR, fuel NN%` with what's shown.
+   7. Click a close box. Expected: the window hides. **Show flight notes** again. Expected: it comes back as you left it.
+   8. Click **Pop out**. Expected: `widgets: popped out`, and the window moves into its own OS window. Resize that window. Expected: the controls stay in place relative to the top left. Close the OS window, then **Show flight notes**. Note what happens: it may come back popped out, or inside X-Plane.
+   9. Disable and re-enable the plugin in **Plugin Admin** (or **Reload plugins** from the test bench). Expected: no crash; the dialog is gone until **Show flight notes**.
+4. **If a step fails, capture:** `Log.txt` (search for `widgets:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and a screenshot of the dialog.
 
 ## Decisions (2026-12-01)
 
