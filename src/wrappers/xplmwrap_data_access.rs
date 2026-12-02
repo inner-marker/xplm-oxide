@@ -16,6 +16,18 @@ use xplm_oxide_sys::xplm_data_access::{self as xplmdata, XPLMDataRef};
 
 use crate::utils::len_to_c_int;
 
+// Why the X-Plane calls in this file are sound. The SAFETY comments below refer to these by name.
+//
+// - HANDLE: every typed wrapper's `xplm_data_ref` is non-null. It comes from `XPLMFindDataRef` or
+//   `XPLMRegisterDataAccessor`, and both results are checked for null. X-Plane never destroys a
+//   dataref during a run (one whose owner unloads is "orphaned" and reads as 0), so the handle
+//   stays valid for as long as the wrapper exists. The wrappers hold raw pointers, so they aren't
+//   `Send`: they stay on the thread that made them, X-Plane's main thread.
+// - OWNED VALUE: a dataref this plugin creates gives X-Plane a `Box`ed value (or `Vec`) as both
+//   accessor refcons. The box is freed only in `Drop`, after `XPLMUnregisterDataAccessor`, so the
+//   accessors never see a freed value. The plugin's own wrapper keeps only the raw pointer, so
+//   nothing else references the value while X-Plane runs an accessor.
+
 /// Enum representing the different types of datarefs that can be accessed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataRefType {
@@ -112,6 +124,7 @@ impl DataRef {
     /// - [`DataRefFindError::TypeMismatch`] if X-Plane reports none of the types this crate supports.
     pub fn find(name: &str) -> Result<Self, DataRefFindError> {
         let c_name = to_cstring(name).map_err(|_| DataRefFindError::NameContainsNul)?;
+        // SAFETY: `c_name` is a NUL-terminated C string that outlives the call.
         let xplm_data_ref = unsafe { xplmdata::XPLMFindDataRef(c_name.as_ptr()) };
         if xplm_data_ref.is_null() {
             return Err(DataRefFindError::NotFound {
@@ -119,6 +132,7 @@ impl DataRef {
             });
         }
 
+        // SAFETY: `xplm_data_ref` came from `XPLMFindDataRef` and was checked for null just above.
         let actual_mask = unsafe { xplmdata::XPLMGetDataRefTypes(xplm_data_ref) };
         if (actual_mask & DataRefType::Int.xplm_mask()) != 0 {
             return Ok(Self::Int(DataRefInt::from_raw(name, xplm_data_ref)));
@@ -177,6 +191,8 @@ impl DataRef {
     ///
     /// - [`DataRefCreateError::NameContainsNul`] if `name` contains a NUL byte.
     /// - [`DataRefCreateError::RegisterFailed`] if X-Plane does not return a handle for the new dataref.
+    /// - [`DataRefCreateError::UnknownType`] if `data_type` is [`DataRefType::Unknown`]; refused
+    ///   before X-Plane is called.
     pub fn create(name: &str, data_type: DataRefType) -> Result<Self, DataRefCreateError> {
         match data_type {
             DataRefType::Int => Ok(Self::Int(DataRefInt::create(name, 0)?)),
@@ -187,7 +203,7 @@ impl DataRef {
                 Ok(Self::FloatArray(DataRefFloatArray::create(name, vec![])?))
             }
             DataRefType::ByteArray => Ok(Self::ByteArray(DataRefByteArray::create(name, vec![])?)),
-            DataRefType::Unknown => Ok(Self::Unknown),
+            DataRefType::Unknown => Err(DataRefCreateError::UnknownType),
         }
     }
 
@@ -332,7 +348,11 @@ impl DataRef {
             Self::Float(v) => Ok(v.get()),
             // Rounding to f32 is the purpose of this function, and std has no non-`as`
             // lossy float conversion.
-            #[allow(clippy::as_conversions, clippy::cast_possible_truncation)]
+            #[expect(
+                clippy::as_conversions,
+                clippy::cast_possible_truncation,
+                reason = "rounding f64 to f32 is the point; std has no lossy conversion without `as`"
+            )]
             Self::Double(v) => Ok(v.get() as f32),
             Self::IntArray(_) | Self::FloatArray(_) | Self::ByteArray(_) | Self::Unknown => {
                 Err(DataRefConversionError {
@@ -343,9 +363,14 @@ impl DataRef {
         }
     }
 
-    /// Ask X-Plane for a dataref's info. `dataref` must be a valid, non-null handle.
+    /// Ask X-Plane for a dataref's info.
+    ///
+    /// # Safety
+    ///
+    /// `dataref` must be a valid, non-null dataref handle.
     unsafe fn get_dataref_info(dataref: XPLMDataRef) -> DataRefInfo {
-        // X-Plane fills this in; it only reads `structSize`, which must be set to the struct's size.
+        // X-Plane fills this in; it only reads `structSize`, which must be set to the struct's
+        // size.
         let mut raw = xplmdata::XPLMDataRefInfo_t {
             structSize: crate::utils::struct_size::<xplmdata::XPLMDataRefInfo_t>(),
             name: ptr::null(),
@@ -354,6 +379,8 @@ impl DataRef {
             owner: 0,
         };
 
+        // SAFETY: the caller passes a valid, non-null handle (this function's contract), and `raw`
+        // is a live `XPLMDataRefInfo_t` with `structSize` set, for X-Plane to fill in.
         unsafe {
             xplmdata::XPLMGetDataRefInfo(dataref, &raw mut raw);
         }
@@ -370,6 +397,8 @@ impl DataRef {
         if handle.is_null() {
             return None;
         }
+        // SAFETY: `handle` was checked for null above, and comes from one of the typed wrappers:
+        // HANDLE (see the top of this file).
         Some(unsafe { Self::get_dataref_info(handle) })
     }
 }
@@ -394,36 +423,6 @@ impl fmt::Display for DataRefConversionError {
 }
 
 impl std::error::Error for DataRefConversionError {}
-
-/// An int dataref this plugin created (owns). The same type as [`DataRefInt`].
-pub type RegisteredIntDataRef = DataRefInt;
-
-/// Struct to hold a dataref reference discovered in X-Plane.
-pub struct DataRefReference {
-    name: String,
-    data_type: DataRefType,
-    xplm_data_ref: xplmdata::XPLMDataRef,
-}
-
-impl DataRefReference {
-    #[must_use]
-    /// The dataref's name.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    #[must_use]
-    /// The dataref's type.
-    pub fn data_type(&self) -> DataRefType {
-        self.data_type
-    }
-
-    #[must_use]
-    /// The raw `XPLMDataRef` handle, for calling the SDK directly.
-    pub fn xplm_data_ref_ptr(&self) -> *mut c_void {
-        self.xplm_data_ref
-    }
-}
 
 #[derive(Debug)]
 /// Why a dataref couldn't be found.
@@ -496,6 +495,8 @@ pub enum DataRefCreateError {
     NameContainsNul,
     /// X-Plane refused to register the dataref (`XPLMRegisterDataAccessor` returned null).
     RegisterFailed,
+    /// [`DataRefType::Unknown`] isn't a type a dataref can be created with.
+    UnknownType,
 }
 
 impl fmt::Display for DataRefCreateError {
@@ -503,6 +504,7 @@ impl fmt::Display for DataRefCreateError {
         match self {
             Self::NameContainsNul => f.write_str("dataref name contains an interior NUL byte"),
             Self::RegisterFailed => f.write_str("XPLMRegisterDataAccessor returned null"),
+            Self::UnknownType => f.write_str("a dataref can't be created with an unknown type"),
         }
     }
 }
@@ -560,6 +562,7 @@ impl DataRefInt {
     /// Get the underlying `int (i32)` value
     #[must_use]
     pub fn get(&self) -> i32 {
+        // SAFETY: HANDLE (see the top of this file).
         unsafe { xplmdata::XPLMGetDatai(self.xplm_data_ref) }
     }
 
@@ -570,6 +573,7 @@ impl DataRefInt {
     /// Returns [`DataRefWriteError::NotWritable`] if the dataref is read-only.
     pub fn set(&self, value: i32) -> Result<(), DataRefWriteError> {
         ensure_writable(self.xplm_data_ref)?;
+        // SAFETY: HANDLE (see the top of this file). `ensure_writable` checked it isn't read-only.
         unsafe {
             xplmdata::XPLMSetDatai(self.xplm_data_ref, value);
         }
@@ -587,6 +591,9 @@ impl DataRefInt {
         // `c_int` is `i32`, so no conversion is needed.
         let value_ptr: *mut c_int = Box::into_raw(Box::new(initial_value));
 
+        // SAFETY: `c_name` is a valid C string for the call. The accessors match the type, and both
+        // refcons are the boxed value, which stays alive until `Drop` unregisters the dataref
+        // (OWNED VALUE).
         let xplm_data_ref = unsafe {
             xplmdata::XPLMRegisterDataAccessor(
                 c_name.as_ptr(),
@@ -610,6 +617,8 @@ impl DataRefInt {
         };
 
         if xplm_data_ref.is_null() {
+            // SAFETY: from `Box::into_raw` above; X-Plane refused the registration, so it kept no
+            // copy.
             unsafe {
                 drop(Box::from_raw(value_ptr));
             }
@@ -629,7 +638,11 @@ impl DataRefInt {
     #[must_use]
     // Converting to f32 is the purpose of this function, and std has no non-`as` lossy
     // int-to-float conversion.
-    #[allow(clippy::as_conversions, clippy::cast_precision_loss)]
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "converting i32 to f32 is the point; std has no lossy conversion without `as`"
+    )]
     pub fn as_float(&self) -> f32 {
         self.get() as f32
     }
@@ -638,6 +651,9 @@ impl DataRefInt {
 impl Drop for DataRefInt {
     fn drop(&mut self) {
         if let Some(value_ptr) = self.owned_value.take() {
+            // SAFETY: only a wrapper that registered the dataref owns a value, so the handle is its
+            // own. Unregistering first means X-Plane won't call the accessors again, so the box
+            // (from `Box::into_raw` in `create`) can be freed; `take()` makes sure it happens once.
             unsafe {
                 xplmdata::XPLMUnregisterDataAccessor(self.xplm_data_ref);
                 drop(Box::from_raw(value_ptr));
@@ -701,6 +717,7 @@ impl DataRefFloat {
     #[must_use]
     /// Get the underlying `float (f32)` value.
     pub fn get(&self) -> f32 {
+        // SAFETY: HANDLE (see the top of this file).
         unsafe { xplmdata::XPLMGetDataf(self.xplm_data_ref) }
     }
 
@@ -711,6 +728,7 @@ impl DataRefFloat {
     /// Returns [`DataRefWriteError::NotWritable`] if the dataref is read-only.
     pub fn set(&self, value: f32) -> Result<(), DataRefWriteError> {
         ensure_writable(self.xplm_data_ref)?;
+        // SAFETY: HANDLE (see the top of this file). `ensure_writable` checked it isn't read-only.
         unsafe {
             xplmdata::XPLMSetDataf(self.xplm_data_ref, value);
         }
@@ -727,6 +745,9 @@ impl DataRefFloat {
         let c_name = to_cstring(name).map_err(|_| DataRefCreateError::NameContainsNul)?;
         let value_ptr = Box::into_raw(Box::new(initial_value));
 
+        // SAFETY: `c_name` is a valid C string for the call. The accessors match the type, and both
+        // refcons are the boxed value, which stays alive until `Drop` unregisters the dataref
+        // (OWNED VALUE).
         let xplm_data_ref = unsafe {
             xplmdata::XPLMRegisterDataAccessor(
                 c_name.as_ptr(),
@@ -750,6 +771,8 @@ impl DataRefFloat {
         };
 
         if xplm_data_ref.is_null() {
+            // SAFETY: from `Box::into_raw` above; X-Plane refused the registration, so it kept no
+            // copy.
             unsafe {
                 drop(Box::from_raw(value_ptr));
             }
@@ -767,6 +790,9 @@ impl DataRefFloat {
 impl Drop for DataRefFloat {
     fn drop(&mut self) {
         if let Some(value_ptr) = self.owned_value.take() {
+            // SAFETY: only a wrapper that registered the dataref owns a value, so the handle is its
+            // own. Unregistering first means X-Plane won't call the accessors again, so the box
+            // (from `Box::into_raw` in `create`) can be freed; `take()` makes sure it happens once.
             unsafe {
                 xplmdata::XPLMUnregisterDataAccessor(self.xplm_data_ref);
                 drop(Box::from_raw(value_ptr));
@@ -832,6 +858,7 @@ impl DataRefDouble {
     #[must_use]
     /// Get the underlying `double (f64)` value.
     pub fn get(&self) -> f64 {
+        // SAFETY: HANDLE (see the top of this file).
         unsafe { xplmdata::XPLMGetDatad(self.xplm_data_ref) }
     }
 
@@ -842,6 +869,7 @@ impl DataRefDouble {
     /// Returns [`DataRefWriteError::NotWritable`] if the dataref is read-only.
     pub fn set(&self, value: f64) -> Result<(), DataRefWriteError> {
         ensure_writable(self.xplm_data_ref)?;
+        // SAFETY: HANDLE (see the top of this file). `ensure_writable` checked it isn't read-only.
         unsafe {
             xplmdata::XPLMSetDatad(self.xplm_data_ref, value);
         }
@@ -858,6 +886,9 @@ impl DataRefDouble {
         let c_name = to_cstring(name).map_err(|_| DataRefCreateError::NameContainsNul)?;
         let value_ptr = Box::into_raw(Box::new(initial_value));
 
+        // SAFETY: `c_name` is a valid C string for the call. The accessors match the type, and both
+        // refcons are the boxed value, which stays alive until `Drop` unregisters the dataref
+        // (OWNED VALUE).
         let xplm_data_ref = unsafe {
             xplmdata::XPLMRegisterDataAccessor(
                 c_name.as_ptr(),
@@ -881,6 +912,8 @@ impl DataRefDouble {
         };
 
         if xplm_data_ref.is_null() {
+            // SAFETY: from `Box::into_raw` above; X-Plane refused the registration, so it kept no
+            // copy.
             unsafe {
                 drop(Box::from_raw(value_ptr));
             }
@@ -898,6 +931,9 @@ impl DataRefDouble {
 impl Drop for DataRefDouble {
     fn drop(&mut self) {
         if let Some(value_ptr) = self.owned_value.take() {
+            // SAFETY: only a wrapper that registered the dataref owns a value, so the handle is its
+            // own. Unregistering first means X-Plane won't call the accessors again, so the box
+            // (from `Box::into_raw` in `create`) can be freed; `take()` makes sure it happens once.
             unsafe {
                 xplmdata::XPLMUnregisterDataAccessor(self.xplm_data_ref);
                 drop(Box::from_raw(value_ptr));
@@ -973,12 +1009,16 @@ impl DataRefIntArray {
     /// - even though we requested 10 elements, only 3 are available after index 4.
     #[must_use]
     pub fn get(&self, start_index: usize, count: usize) -> Vec<i32> {
+        // SAFETY: HANDLE (see the top of this file). A null buffer asks for the array's length;
+        // nothing is written.
         let total = unsafe { xplmdata::XPLMGetDatavi(self.xplm_data_ref, ptr::null_mut(), 0, 0) };
         let Some(window) = ArrayReadWindow::new(total, start_index, count) else {
             return Vec::new();
         };
 
         let mut out = vec![0i32; window.len];
+        // SAFETY: HANDLE (see the top of this file). `out` holds `window.len` elements, and X-Plane
+        // copies at most `window.max`, the same number.
         let copied = unsafe {
             xplmdata::XPLMGetDatavi(
                 self.xplm_data_ref,
@@ -1012,6 +1052,8 @@ impl DataRefIntArray {
             return Ok(());
         }
         let (offset, len) = array_write_range(offset, values.len())?;
+        // SAFETY: HANDLE (see the top of this file). X-Plane reads `len` (`values.len()`) values
+        // and doesn't write to them, so casting away `const` is sound.
         unsafe {
             xplmdata::XPLMSetDatavi(self.xplm_data_ref, values.as_ptr().cast_mut(), offset, len);
         }
@@ -1030,6 +1072,9 @@ impl DataRefIntArray {
         let converted: Vec<c_int> = initial_values;
         let values_ptr: *mut Vec<c_int> = Box::into_raw(Box::new(converted));
 
+        // SAFETY: `c_name` is a valid C string for the call. The accessors match the type, and both
+        // refcons are the boxed value, which stays alive until `Drop` unregisters the dataref
+        // (OWNED VALUE).
         let xplm_data_ref = unsafe {
             xplmdata::XPLMRegisterDataAccessor(
                 c_name.as_ptr(),
@@ -1053,6 +1098,8 @@ impl DataRefIntArray {
         };
 
         if xplm_data_ref.is_null() {
+            // SAFETY: from `Box::into_raw` above; X-Plane refused the registration, so it kept no
+            // copy.
             unsafe {
                 drop(Box::from_raw(values_ptr));
             }
@@ -1070,6 +1117,9 @@ impl DataRefIntArray {
 impl Drop for DataRefIntArray {
     fn drop(&mut self) {
         if let Some(values_ptr) = self.owned_values.take() {
+            // SAFETY: only a wrapper that registered the dataref owns a value, so the handle is its
+            // own. Unregistering first means X-Plane won't call the accessors again, so the box
+            // (from `Box::into_raw` in `create`) can be freed; `take()` makes sure it happens once.
             unsafe {
                 xplmdata::XPLMUnregisterDataAccessor(self.xplm_data_ref);
                 drop(Box::from_raw(values_ptr));
@@ -1144,12 +1194,16 @@ impl DataRefFloatArray {
     /// Calling `get(4, 10)` would return a Vec containing `[4.0, 5.0, 6.0]` - the function should handle out-of-bounds reads gracefully by returning only the available elements.
     #[must_use]
     pub fn get(&self, start_index: usize, count: usize) -> Vec<f32> {
+        // SAFETY: HANDLE (see the top of this file). A null buffer asks for the array's length;
+        // nothing is written.
         let total = unsafe { xplmdata::XPLMGetDatavf(self.xplm_data_ref, ptr::null_mut(), 0, 0) };
         let Some(window) = ArrayReadWindow::new(total, start_index, count) else {
             return Vec::new();
         };
 
         let mut out = vec![0.0f32; window.len];
+        // SAFETY: HANDLE (see the top of this file). `out` holds `window.len` elements, and X-Plane
+        // copies at most `window.max`, the same number.
         let copied = unsafe {
             xplmdata::XPLMGetDatavf(
                 self.xplm_data_ref,
@@ -1183,6 +1237,8 @@ impl DataRefFloatArray {
             return Ok(());
         }
         let (offset, len) = array_write_range(offset, values.len())?;
+        // SAFETY: HANDLE (see the top of this file). X-Plane reads `len` (`values.len()`) values
+        // and doesn't write to them, so casting away `const` is sound.
         unsafe {
             xplmdata::XPLMSetDatavf(self.xplm_data_ref, values.as_ptr().cast_mut(), offset, len);
         }
@@ -1202,6 +1258,9 @@ impl DataRefFloatArray {
         let c_name = to_cstring(name).map_err(|_| DataRefCreateError::NameContainsNul)?;
         let values_ptr = Box::into_raw(Box::new(initial_values));
 
+        // SAFETY: `c_name` is a valid C string for the call. The accessors match the type, and both
+        // refcons are the boxed value, which stays alive until `Drop` unregisters the dataref
+        // (OWNED VALUE).
         let xplm_data_ref = unsafe {
             xplmdata::XPLMRegisterDataAccessor(
                 c_name.as_ptr(),
@@ -1225,6 +1284,8 @@ impl DataRefFloatArray {
         };
 
         if xplm_data_ref.is_null() {
+            // SAFETY: from `Box::into_raw` above; X-Plane refused the registration, so it kept no
+            // copy.
             unsafe {
                 drop(Box::from_raw(values_ptr));
             }
@@ -1242,6 +1303,9 @@ impl DataRefFloatArray {
 impl Drop for DataRefFloatArray {
     fn drop(&mut self) {
         if let Some(values_ptr) = self.owned_values.take() {
+            // SAFETY: only a wrapper that registered the dataref owns a value, so the handle is its
+            // own. Unregistering first means X-Plane won't call the accessors again, so the box
+            // (from `Box::into_raw` in `create`) can be freed; `take()` makes sure it happens once.
             unsafe {
                 xplmdata::XPLMUnregisterDataAccessor(self.xplm_data_ref);
                 drop(Box::from_raw(values_ptr));
@@ -1315,12 +1379,16 @@ impl DataRefByteArray {
     ///   only the available elements.
     #[must_use]
     pub fn get(&self, start_index: usize, count: usize) -> Vec<u8> {
+        // SAFETY: HANDLE (see the top of this file). A null buffer asks for the array's length;
+        // nothing is written.
         let total = unsafe { xplmdata::XPLMGetDatab(self.xplm_data_ref, ptr::null_mut(), 0, 0) };
         let Some(window) = ArrayReadWindow::new(total, start_index, count) else {
             return Vec::new();
         };
 
         let mut out = vec![0u8; window.len];
+        // SAFETY: HANDLE (see the top of this file). `out` holds `window.len` elements, and X-Plane
+        // copies at most `window.max`, the same number.
         let copied = unsafe {
             xplmdata::XPLMGetDatab(
                 self.xplm_data_ref,
@@ -1345,6 +1413,8 @@ impl DataRefByteArray {
             return Ok(());
         }
         let (offset, len) = array_write_range(offset, values.len())?;
+        // SAFETY: HANDLE (see the top of this file). X-Plane reads `len` (`values.len()`) values
+        // and doesn't write to them, so casting away `const` is sound.
         unsafe {
             xplmdata::XPLMSetDatab(
                 self.xplm_data_ref,
@@ -1366,6 +1436,9 @@ impl DataRefByteArray {
         let c_name = to_cstring(name).map_err(|_| DataRefCreateError::NameContainsNul)?;
         let values_ptr = Box::into_raw(Box::new(initial_values));
 
+        // SAFETY: `c_name` is a valid C string for the call. The accessors match the type, and both
+        // refcons are the boxed value, which stays alive until `Drop` unregisters the dataref
+        // (OWNED VALUE).
         let xplm_data_ref = unsafe {
             xplmdata::XPLMRegisterDataAccessor(
                 c_name.as_ptr(),
@@ -1389,6 +1462,8 @@ impl DataRefByteArray {
         };
 
         if xplm_data_ref.is_null() {
+            // SAFETY: from `Box::into_raw` above; X-Plane refused the registration, so it kept no
+            // copy.
             unsafe {
                 drop(Box::from_raw(values_ptr));
             }
@@ -1406,6 +1481,9 @@ impl DataRefByteArray {
 impl Drop for DataRefByteArray {
     fn drop(&mut self) {
         if let Some(values_ptr) = self.owned_values.take() {
+            // SAFETY: only a wrapper that registered the dataref owns a value, so the handle is its
+            // own. Unregistering first means X-Plane won't call the accessors again, so the box
+            // (from `Box::into_raw` in `create`) can be freed; `take()` makes sure it happens once.
             unsafe {
                 xplmdata::XPLMUnregisterDataAccessor(self.xplm_data_ref);
                 drop(Box::from_raw(values_ptr));
@@ -1437,6 +1515,7 @@ fn find_data_ref(
     expected: DataRefType,
 ) -> Result<xplmdata::XPLMDataRef, DataRefFindError> {
     let c_name = to_cstring(name).map_err(|_| DataRefFindError::NameContainsNul)?;
+    // SAFETY: `c_name` is a NUL-terminated C string that outlives the call.
     let xplm_data_ref = unsafe { xplmdata::XPLMFindDataRef(c_name.as_ptr()) };
     if xplm_data_ref.is_null() {
         return Err(DataRefFindError::NotFound {
@@ -1444,6 +1523,7 @@ fn find_data_ref(
         });
     }
 
+    // SAFETY: `xplm_data_ref` came from `XPLMFindDataRef` and was checked for null just above.
     let actual_mask = unsafe { xplmdata::XPLMGetDataRefTypes(xplm_data_ref) };
     if (actual_mask & expected.xplm_mask()) == 0 {
         return Err(DataRefFindError::TypeMismatch {
@@ -1498,6 +1578,7 @@ impl ArrayReadWindow {
 }
 
 fn ensure_writable(xplm_data_ref: xplmdata::XPLMDataRef) -> Result<(), DataRefWriteError> {
+    // SAFETY: callers pass their wrapper's handle: HANDLE (see the top of this file).
     let can_write = unsafe { xplmdata::XPLMCanWriteDataRef(xplm_data_ref) } != 0;
     if can_write {
         Ok(())
@@ -1507,51 +1588,78 @@ fn ensure_writable(xplm_data_ref: xplmdata::XPLMDataRef) -> Result<(), DataRefWr
 }
 
 unsafe extern "C" fn read_int_accessor(in_refcon: *mut c_void) -> c_int {
-    if in_refcon.is_null() {
-        return 0;
-    }
-    unsafe { *in_refcon.cast::<c_int>() }
+    crate::utils::catch_panic("dataref read accessor", 0, || {
+        if in_refcon.is_null() {
+            return 0;
+        }
+        // SAFETY: the refcon is the boxed value from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE).
+        unsafe { *in_refcon.cast::<c_int>() }
+    })
 }
 
 unsafe extern "C" fn write_int_accessor(in_refcon: *mut c_void, in_value: c_int) {
-    if in_refcon.is_null() {
-        return;
-    }
-    unsafe {
-        *in_refcon.cast::<c_int>() = in_value;
-    }
+    crate::utils::catch_panic("dataref write accessor", (), || {
+        if in_refcon.is_null() {
+            return;
+        }
+        // SAFETY: the refcon is the boxed value from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE). Nothing else references it while X-Plane
+        // runs this callback.
+        unsafe {
+            *in_refcon.cast::<c_int>() = in_value;
+        }
+    });
 }
 
 unsafe extern "C" fn read_float_accessor(in_refcon: *mut c_void) -> f32 {
-    if in_refcon.is_null() {
-        return 0.0;
-    }
-    unsafe { *in_refcon.cast::<f32>() }
+    crate::utils::catch_panic("dataref read accessor", 0.0, || {
+        if in_refcon.is_null() {
+            return 0.0;
+        }
+        // SAFETY: the refcon is the boxed value from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE).
+        unsafe { *in_refcon.cast::<f32>() }
+    })
 }
 
 unsafe extern "C" fn write_float_accessor(in_refcon: *mut c_void, in_value: f32) {
-    if in_refcon.is_null() {
-        return;
-    }
-    unsafe {
-        *in_refcon.cast::<f32>() = in_value;
-    }
+    crate::utils::catch_panic("dataref write accessor", (), || {
+        if in_refcon.is_null() {
+            return;
+        }
+        // SAFETY: the refcon is the boxed value from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE). Nothing else references it while X-Plane
+        // runs this callback.
+        unsafe {
+            *in_refcon.cast::<f32>() = in_value;
+        }
+    });
 }
 
 unsafe extern "C" fn read_double_accessor(in_refcon: *mut c_void) -> f64 {
-    if in_refcon.is_null() {
-        return 0.0;
-    }
-    unsafe { *in_refcon.cast::<f64>() }
+    crate::utils::catch_panic("dataref read accessor", 0.0, || {
+        if in_refcon.is_null() {
+            return 0.0;
+        }
+        // SAFETY: the refcon is the boxed value from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE).
+        unsafe { *in_refcon.cast::<f64>() }
+    })
 }
 
 unsafe extern "C" fn write_double_accessor(in_refcon: *mut c_void, in_value: f64) {
-    if in_refcon.is_null() {
-        return;
-    }
-    unsafe {
-        *in_refcon.cast::<f64>() = in_value;
-    }
+    crate::utils::catch_panic("dataref write accessor", (), || {
+        if in_refcon.is_null() {
+            return;
+        }
+        // SAFETY: the refcon is the boxed value from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE). Nothing else references it while X-Plane
+        // runs this callback.
+        unsafe {
+            *in_refcon.cast::<f64>() = in_value;
+        }
+    });
 }
 
 /// The `(start, count)` window of an owned array that an accessor callback should copy.
@@ -1571,24 +1679,30 @@ unsafe extern "C" fn read_int_array_accessor(
     in_offset: c_int,
     in_max: c_int,
 ) -> c_int {
-    if in_refcon.is_null() {
-        return 0;
-    }
+    crate::utils::catch_panic("dataref read accessor", 0, || {
+        if in_refcon.is_null() {
+            return 0;
+        }
 
-    let values = unsafe { &*in_refcon.cast::<Vec<c_int>>() };
-    if out_values.is_null() {
-        return len_to_c_int(values.len());
-    }
+        // SAFETY: the refcon is the boxed `Vec` from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE).
+        let values = unsafe { &*in_refcon.cast::<Vec<c_int>>() };
+        if out_values.is_null() {
+            return len_to_c_int(values.len());
+        }
 
-    let (start, count) = array_window(values.len(), in_offset, in_max);
-    if count == 0 {
-        return 0;
-    }
+        let (start, count) = array_window(values.len(), in_offset, in_max);
+        if count == 0 {
+            return 0;
+        }
 
-    unsafe {
-        ptr::copy_nonoverlapping(values.as_ptr().add(start), out_values, count);
-    }
-    len_to_c_int(count)
+        // SAFETY: `array_window` keeps `start + count` within `values`, and X-Plane's buffer has
+        // room for `in_max` elements, at least `count`. The two buffers don't overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(values.as_ptr().add(start), out_values, count);
+        }
+        len_to_c_int(count)
+    })
 }
 
 unsafe extern "C" fn write_int_array_accessor(
@@ -1597,19 +1711,26 @@ unsafe extern "C" fn write_int_array_accessor(
     in_offset: c_int,
     in_count: c_int,
 ) {
-    if in_refcon.is_null() || in_values.is_null() {
-        return;
-    }
+    crate::utils::catch_panic("dataref write accessor", (), || {
+        if in_refcon.is_null() || in_values.is_null() {
+            return;
+        }
 
-    let values = unsafe { &mut *in_refcon.cast::<Vec<c_int>>() };
-    let (start, count) = array_window(values.len(), in_offset, in_count);
-    if count == 0 {
-        return;
-    }
+        // SAFETY: the refcon is the boxed `Vec` from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE). Nothing else references it while X-Plane
+        // runs this callback.
+        let values = unsafe { &mut *in_refcon.cast::<Vec<c_int>>() };
+        let (start, count) = array_window(values.len(), in_offset, in_count);
+        if count == 0 {
+            return;
+        }
 
-    unsafe {
-        ptr::copy_nonoverlapping(in_values, values.as_mut_ptr().add(start), count);
-    }
+        // SAFETY: X-Plane passes at least `count` values (`array_window` caps `count` at what it
+        // says it passes), and `start + count` is within `values`. The two buffers don't overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(in_values, values.as_mut_ptr().add(start), count);
+        }
+    });
 }
 
 unsafe extern "C" fn read_float_array_accessor(
@@ -1618,24 +1739,30 @@ unsafe extern "C" fn read_float_array_accessor(
     in_offset: c_int,
     in_max: c_int,
 ) -> c_int {
-    if in_refcon.is_null() {
-        return 0;
-    }
+    crate::utils::catch_panic("dataref read accessor", 0, || {
+        if in_refcon.is_null() {
+            return 0;
+        }
 
-    let values = unsafe { &*in_refcon.cast::<Vec<f32>>() };
-    if out_values.is_null() {
-        return len_to_c_int(values.len());
-    }
+        // SAFETY: the refcon is the boxed `Vec` from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE).
+        let values = unsafe { &*in_refcon.cast::<Vec<f32>>() };
+        if out_values.is_null() {
+            return len_to_c_int(values.len());
+        }
 
-    let (start, count) = array_window(values.len(), in_offset, in_max);
-    if count == 0 {
-        return 0;
-    }
+        let (start, count) = array_window(values.len(), in_offset, in_max);
+        if count == 0 {
+            return 0;
+        }
 
-    unsafe {
-        ptr::copy_nonoverlapping(values.as_ptr().add(start), out_values, count);
-    }
-    len_to_c_int(count)
+        // SAFETY: `array_window` keeps `start + count` within `values`, and X-Plane's buffer has
+        // room for `in_max` elements, at least `count`. The two buffers don't overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(values.as_ptr().add(start), out_values, count);
+        }
+        len_to_c_int(count)
+    })
 }
 
 unsafe extern "C" fn write_float_array_accessor(
@@ -1644,19 +1771,26 @@ unsafe extern "C" fn write_float_array_accessor(
     in_offset: c_int,
     in_count: c_int,
 ) {
-    if in_refcon.is_null() || in_values.is_null() {
-        return;
-    }
+    crate::utils::catch_panic("dataref write accessor", (), || {
+        if in_refcon.is_null() || in_values.is_null() {
+            return;
+        }
 
-    let values = unsafe { &mut *in_refcon.cast::<Vec<f32>>() };
-    let (start, count) = array_window(values.len(), in_offset, in_count);
-    if count == 0 {
-        return;
-    }
+        // SAFETY: the refcon is the boxed `Vec` from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE). Nothing else references it while X-Plane
+        // runs this callback.
+        let values = unsafe { &mut *in_refcon.cast::<Vec<f32>>() };
+        let (start, count) = array_window(values.len(), in_offset, in_count);
+        if count == 0 {
+            return;
+        }
 
-    unsafe {
-        ptr::copy_nonoverlapping(in_values, values.as_mut_ptr().add(start), count);
-    }
+        // SAFETY: X-Plane passes at least `count` values (`array_window` caps `count` at what it
+        // says it passes), and `start + count` is within `values`. The two buffers don't overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(in_values, values.as_mut_ptr().add(start), count);
+        }
+    });
 }
 
 unsafe extern "C" fn read_byte_array_accessor(
@@ -1665,24 +1799,30 @@ unsafe extern "C" fn read_byte_array_accessor(
     in_offset: c_int,
     in_max_length: c_int,
 ) -> c_int {
-    if in_refcon.is_null() {
-        return 0;
-    }
+    crate::utils::catch_panic("dataref read accessor", 0, || {
+        if in_refcon.is_null() {
+            return 0;
+        }
 
-    let values = unsafe { &*in_refcon.cast::<Vec<u8>>() };
-    if out_value.is_null() {
-        return len_to_c_int(values.len());
-    }
+        // SAFETY: the refcon is the boxed `Vec` from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE).
+        let values = unsafe { &*in_refcon.cast::<Vec<u8>>() };
+        if out_value.is_null() {
+            return len_to_c_int(values.len());
+        }
 
-    let (start, count) = array_window(values.len(), in_offset, in_max_length);
-    if count == 0 {
-        return 0;
-    }
+        let (start, count) = array_window(values.len(), in_offset, in_max_length);
+        if count == 0 {
+            return 0;
+        }
 
-    unsafe {
-        ptr::copy_nonoverlapping(values.as_ptr().add(start), out_value.cast::<u8>(), count);
-    }
-    len_to_c_int(count)
+        // SAFETY: `array_window` keeps `start + count` within `values`, and X-Plane's buffer has
+        // room for `in_max` elements, at least `count`. The two buffers don't overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(values.as_ptr().add(start), out_value.cast::<u8>(), count);
+        }
+        len_to_c_int(count)
+    })
 }
 
 unsafe extern "C" fn write_byte_array_accessor(
@@ -1691,19 +1831,26 @@ unsafe extern "C" fn write_byte_array_accessor(
     in_offset: c_int,
     in_length: c_int,
 ) {
-    if in_refcon.is_null() || in_value.is_null() {
-        return;
-    }
+    crate::utils::catch_panic("dataref write accessor", (), || {
+        if in_refcon.is_null() || in_value.is_null() {
+            return;
+        }
 
-    let values = unsafe { &mut *in_refcon.cast::<Vec<u8>>() };
-    let (start, count) = array_window(values.len(), in_offset, in_length);
-    if count == 0 {
-        return;
-    }
+        // SAFETY: the refcon is the boxed `Vec` from `create`, checked for null above, and alive
+        // until the wrapper unregisters (OWNED VALUE). Nothing else references it while X-Plane
+        // runs this callback.
+        let values = unsafe { &mut *in_refcon.cast::<Vec<u8>>() };
+        let (start, count) = array_window(values.len(), in_offset, in_length);
+        if count == 0 {
+            return;
+        }
 
-    unsafe {
-        ptr::copy_nonoverlapping(in_value.cast::<u8>(), values.as_mut_ptr().add(start), count);
-    }
+        // SAFETY: X-Plane passes at least `count` values (`array_window` caps `count` at what it
+        // says it passes), and `start + count` is within `values`. The two buffers don't overlap.
+        unsafe {
+            ptr::copy_nonoverlapping(in_value.cast::<u8>(), values.as_mut_ptr().add(start), count);
+        }
+    });
 }
 
 // ==================================
@@ -1906,7 +2053,8 @@ impl Drop for SharedData {
             )
         };
         // X-Plane returns false when there's no callback to remove, so a share without one always
-        // "fails" here (seen in X-Plane 12.4.4); only a failure to remove a callback is worth a log.
+        // "fails" here (seen in X-Plane 12.4.4); only a failure to remove a callback is worth a
+        // log.
         if unshared == 0 && self.on_change.is_some() {
             crate::utils::log(&format!(
                 "[xplm-oxide] XPLMUnshareData failed for {}\n",
@@ -1959,6 +2107,7 @@ unsafe extern "C" fn data_changed_trampoline(refcon: *mut c_void) {
 /// > Returns the total number of datarefs that have been registered in X-Plane.
 #[must_use]
 pub fn count_datarefs() -> u32 {
+    // SAFETY: takes no arguments.
     let out = unsafe { xplm_oxide_sys::xplm_data_access::XPLMCountDataRefs() };
     // A count is never negative; treat a bogus negative value as "none".
     u32::try_from(out).unwrap_or(0)
@@ -1979,6 +2128,7 @@ pub fn get_datarefs_by_index(offset: i32, count: i32) -> Vec<XPLMDataRef> {
 
     // buffer that XPLM will fill
     let mut buffer: Vec<XPLMDataRef> = vec![ptr::null_mut(); len];
+    // SAFETY: `buffer` holds `count` handles (`len` is `count`), the most X-Plane writes.
     unsafe {
         xplm_oxide_sys::xplm_data_access::XPLMGetDataRefsByIndex(
             offset,
@@ -2027,29 +2177,20 @@ impl DataRefInfo {
         }
     }
 
-    /// This info as the SDK's `XPLMDataRefInfo_t`.
-    ///
-    /// The name is copied into a new C string that this struct doesn't free; the caller owns it.
-    pub fn as_xplm_raw(&mut self) -> xplm_oxide_sys::xplm_data_access::XPLMDataRefInfo_t {
-        xplm_oxide_sys::xplm_data_access::XPLMDataRefInfo_t {
-            name: std::ffi::CString::new(self.name.clone())
-                .unwrap_or_default()
-                .into_raw(),
-            type_: self.data_type.xplm_mask(),
-            writable: i32::from(self.writable),
-            owner: self.owner,
-            structSize: self.size,
-        }
-    }
-
-    #[must_use]
     /// Copy the SDK's `XPLMDataRefInfo_t` into a `DataRefInfo`. The name is copied, not taken.
-    pub fn from_xplm_raw(raw: xplm_oxide_sys::xplm_data_access::XPLMDataRefInfo_t) -> Self {
+    ///
+    /// Crate-private: it reads `raw.name` as a C string, so `raw` must come from
+    /// `XPLMGetDataRefInfo` (or have a null or valid name). It was a safe `pub fn`, which let any
+    /// caller pass a bad pointer.
+    #[must_use]
+    pub(crate) fn from_xplm_raw(raw: xplm_oxide_sys::xplm_data_access::XPLMDataRefInfo_t) -> Self {
         // `raw.name` points at a string owned by X-Plane, so copy it; taking ownership with
         // `CString::from_raw` would free X-Plane's memory.
         let name = if raw.name.is_null() {
             String::new()
         } else {
+            // SAFETY: `raw.name` is non-null (checked above). The only caller passes the struct
+            // `XPLMGetDataRefInfo` filled in, whose name points at X-Plane's NUL-terminated copy.
             unsafe { std::ffi::CStr::from_ptr(raw.name) }
                 .to_string_lossy()
                 .into_owned()
@@ -2081,17 +2222,6 @@ impl std::fmt::Display for DataRefInfo {
     }
 }
 
-// /// Get information about a dataref
-// ///
-// /// This function wraps `XPLMGetDataRefInfo` from the XPLM API.
-// pub fn get_dataref_info(dataref: XPLMDataRef) -> Option<DataRefInfo> {
-//     let mut info_holding = DataRefInfo::default().as_xplm_raw();
-
-//     unsafe { xplm_oxide_sys::xplm_data_access::XPLMGetDataRefInfo(dataref, &mut info_holding) };
-
-//     Some(DataRefInfo::from_xplm_raw(info_holding))
-// }
-
 /// Can the dataref be written to?
 ///
 /// From the XPLM API:
@@ -2100,6 +2230,8 @@ impl std::fmt::Display for DataRefInfo {
 /// > NOTE: even if a dataref is marked writable, it may not act writable. This can happen for datarefs that X-Plane writes to on every frame of simulation. In some cases, the dataref is writable but you have to set a separate “override” dataref to 1 to stop X-Plane from writing it.
 #[must_use]
 pub fn can_write_dataref(dataref: &DataRef) -> bool {
+    // SAFETY: the handle is a wrapper's (HANDLE, see the top of this file), or null for
+    // `DataRef::Unknown`, which the SDK accepts.
     unsafe { xplm_oxide_sys::xplm_data_access::XPLMCanWriteDataRef(dataref.as_xplm_raw()) != 0 }
 }
 
@@ -2111,6 +2243,8 @@ pub fn can_write_dataref(dataref: &DataRef) -> bool {
 /// > Note: there is normally no need to call this function; datarefs returned by XPLMFindDataRef remain valid (but possibly orphaned) unless there is a complete plugin reload (in which case your plugin is reloaded anyway). Orphaned datarefs can be safely read and return 0. Therefore you never need to call XPLMIsDataRefGood to ‘check’ the safety of a dataref. (XPLMIsDataRefGood performs some slow checking of the handle validity, so it has a perormance cost.)
 #[must_use]
 pub fn is_dataref_good(dataref: &DataRef) -> bool {
+    // SAFETY: the handle is a wrapper's (HANDLE, see the top of this file), or null for
+    // `DataRef::Unknown`, which the SDK accepts.
     unsafe { xplm_oxide_sys::xplm_data_access::XPLMIsDataRefGood(dataref.as_xplm_raw()) != 0 }
 }
 
@@ -2120,6 +2254,8 @@ pub fn is_dataref_good(dataref: &DataRef) -> bool {
 #[must_use]
 pub fn get_dataref_types(dataref: &DataRef) -> Vec<DataRefType> {
     let types_bitmask =
+        // SAFETY: the handle is a wrapper's (HANDLE, see the top of this file), or null for
+        // `DataRef::Unknown`, which the SDK accepts.
         unsafe { xplm_oxide_sys::xplm_data_access::XPLMGetDataRefTypes(dataref.as_xplm_raw()) };
     let mut types = Vec::new();
     for data_type in DataRefType::all() {
@@ -2261,6 +2397,14 @@ mod tests {
             SharedData::share("a/b", DataRefType::Unknown).err(),
             Some(ShareError::UnsupportedType)
         );
+    }
+
+    #[test]
+    fn creating_an_unknown_type_dataref_is_refused() {
+        assert!(matches!(
+            DataRef::create("a/b", DataRefType::Unknown),
+            Err(DataRefCreateError::UnknownType)
+        ));
     }
 
     #[test]

@@ -124,8 +124,8 @@ New struct fields are listed as `Struct.field`, since an existing wrapper has to
 | ✳️ | XPLMDataTypeID | |
 | ✅| XPLMCountDataRefs | |
 | ✅ | XPLMGetDataRefsByIndex | |
-| ✅ | XPLMDataRefInfo_t | |
-| ✅ | XPLMGetDataRefInfo | |
+| ✅ | XPLMDataRefInfo_t | `DataRefInfo` (read only; filled in by `DataRef::info`) |
+| ✅ | XPLMGetDataRefInfo | `DataRef::info` |
 | ✳️ | XPLMFindDataRef | method of `DataRef` struct |
 | ✅ | XPLMCanWriteDataRef | |
 | ✅ | XPLMIsDataRefGood | |
@@ -369,12 +369,12 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ❌ | XPLMGetTexture | raw OpenGL. See [Notes on Drawing](#notes-on-drawing) |
 | ✅ | XPLMWorldToLocal | |
 | ✅ | XPLMLocalToWorld | |
-| ✅ | XPLMDrawTranslucentDarkBox | |
-| ✅ | XPLMFontID | |
-| ✅ | XPLMDrawString | |
-| ✅ | XPLMDrawNumber | |
-| ✅ | XPLMGetFontDimensions | |
-| ✅ | XPLMMeasureString | |
+| ✅ | XPLMDrawTranslucentDarkBox | `draw_translucent_box` |
+| ✅ | XPLMFontID | `FontID` (`Basic`, `Proportional`; the rest are deprecated) |
+| ✅ | XPLMDrawString | `draw_string` |
+| ✅ | XPLMDrawNumber | `draw_number` |
+| ✅ | XPLMGetFontDimensions | `get_font_dimensions` |
+| ✅ | XPLMMeasureString | `measure_string` |
 
 ---
 

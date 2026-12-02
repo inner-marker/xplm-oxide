@@ -92,7 +92,7 @@ pub extern "C" fn XPluginStart(
 
 **Before writing a helper, search the codebase for an existing one.** A duplicated function is a bug.
 
-Shared helpers live in `src/utils.rs` (and `src/main_thread.rs`). Add new general helpers there, not in the file that first needs them; if one doesn't fit, propose a new module in your plan.
+Shared helpers live in `src/utils.rs`. Add new general helpers there, not in the file that first needs them; if one doesn't fit, propose a new module in your plan.
 
 | Helper | Use it for |
 |---|---|
