@@ -79,10 +79,15 @@ From the SDK release notes:
 - [x] [XPLMHost](https://developer.x-plane.com/sdk/XPLMHost/)
 	- [x] Empty API
 - [ ] [XPStandardWidgets](https://developer.x-plane.com/sdk/XPStandardWidgets/)
+	- in progress ([plan 20](docs/sub-plans/20-widgets.md)): the widget classes so far; the general graphics class is not planned
 - [ ] [XPUIGraphics](https://developer.x-plane.com/sdk/XPUIGraphics/)
-- [ ] [XPWidgetDefs](https://developer.x-plane.com/sdk/XPWidgetDefs/)
+	- not planned for now: only useful for custom widgets (plan 20)
+- [x] [XPWidgetDefs](https://developer.x-plane.com/sdk/XPWidgetDefs/)
+	- messages, dispatch modes and core properties; the mouse, key and geometry-change structs are not wrapped
 - [ ] [XPWidgets](https://developer.x-plane.com/sdk/XPWidgets/)
+	- in progress ([plan 20](docs/sub-plans/20-widgets.md)): everything but custom widget classes and `XPGetWidgetForLocation`; checked in-sim in chunk 3
 - [ ] [XPWidgetUtils](https://developer.x-plane.com/sdk/XPWidgetUtils/)
+	- planned: `XPUFixedLayout`, `XPUMoveWidgetBy`, `XPUDefocusKeyboard` (plan 20, chunk 2)
 
 ## Progress
 
@@ -1001,6 +1006,54 @@ Here is the API for working with features.
 | ✅ | XPLMEraseWeatherAtLocation | `WeatherBatch::erase_at_location` |
 | ✅ | XPLMSetWeatherAtAirport | `WeatherBatch::set_at_airport` |
 | ✅ | XPLMEraseWeatherAtAirport | `WeatherBatch::erase_at_airport` |
+
+---
+
+### XPWidgetDefs
+
+| Status | Function/Symbol Name | Notes |
+| --- | --- | --- |
+| ✅ | XPWidgetMessage (`xpMsg_*`) | `WidgetMessage` (the core messages); any number in `RawWidgetMessage` |
+| ✅ | xpMsg_UserStart | `WIDGET_MESSAGE_USER_START` |
+| ✅ | XPDispatchMode | `DispatchMode` |
+| ✅ | XPWidgetPropertyID (`xpProperty_*`) | `WidgetProperty` (the core properties); any number with `property_raw` |
+| ✅ | xpProperty_UserStart | `WIDGET_PROPERTY_USER_START` |
+| ✳️ | XPWidgetFunc_t | a closure given to `WidgetRef::on_message`; returns `MessageHandled` |
+| ✳️ | XPWidgetID | `Widget` (owns a root) and `WidgetRef` (a checked handle) |
+| ❌ | XPMouseState_t, XPKeyState_t, XPWidgetGeometryChange_t | not wrapped: a raw message passes its parameters on as numbers |
+
+### XPWidgets
+
+| Status | Function/Symbol Name | Notes |
+| --- | --- | --- |
+| ✅ | XPCreateWidget | `Widget::create_root`, `WidgetRef::create_child` |
+| ❌ | XPCreateCustomWidget | custom widget classes are not planned for now (plan 20) |
+| ✅ | XPDestroyWidget | `Drop` for `Widget` (with its children) |
+| ✅ | XPSendMessageToWidget | `WidgetRef::send_message` |
+| ✅ | XPPlaceWidgetWithin | `WidgetRef::place_within` (refuses a root widget, which the SDK forbids) |
+| ✅ | XPCountChildWidgets | `WidgetRef::children` |
+| ✅ | XPGetNthChildWidget | `WidgetRef::children` |
+| ✅ | XPGetParentWidget | `WidgetRef::parent` |
+| ✅ | XPShowWidget | `WidgetRef::show` |
+| ✅ | XPHideWidget | `WidgetRef::hide` |
+| ✅ | XPIsWidgetVisible | `WidgetRef::is_visible` |
+| ✅ | XPFindRootWidget | `WidgetRef::root` |
+| ✅ | XPBringRootWidgetToFront | `WidgetRef::bring_to_front` |
+| ✅ | XPIsWidgetInFront | `WidgetRef::is_in_front` |
+| ✅ | XPGetWidgetGeometry | `WidgetRef::geometry` |
+| ✅ | XPSetWidgetGeometry | `WidgetRef::set_geometry` |
+| ❌ | XPGetWidgetForLocation | not planned for now (plan 20) |
+| ✅ | XPGetWidgetExposedGeometry | `WidgetRef::exposed_geometry` |
+| ✅ | XPSetWidgetDescriptor | `WidgetRef::set_descriptor` |
+| ✅ | XPGetWidgetDescriptor | `WidgetRef::descriptor` |
+| ✅ | XPGetWidgetUnderlyingWindow | `WidgetRef::underlying_window` → `WindowRef` (feature `xplm440`, for `WindowRef`) |
+| ✅ | XPSetWidgetProperty | `WidgetRef::set_property`, `set_property_raw`, `set_enabled` |
+| ✅ | XPGetWidgetProperty | `WidgetRef::property`, `property_raw`, `is_enabled` |
+| ✅ | XPSetKeyboardFocus | `WidgetRef::take_keyboard_focus` |
+| ✅ | XPLoseKeyboardFocus | `WidgetRef::lose_keyboard_focus` |
+| ✅ | XPGetWidgetWithFocus | `widget_with_keyboard_focus`, `WidgetRef::has_keyboard_focus` |
+| ✳️ | XPAddWidgetCallback | added to every widget the crate creates (destruction tracking and `on_message`) |
+| ❌ | XPGetWidgetClassFunc | custom widget classes are not planned for now (plan 20) |
 
 ---
 

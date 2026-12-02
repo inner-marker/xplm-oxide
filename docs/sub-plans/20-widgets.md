@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Do `xplmwrap_widgets` API").
 
-**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunk 1 next.**
+**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunk 1 done, chunk 2 next.**
 
 ## Why wrap widgets when we have Dear ImGui
 
@@ -83,6 +83,24 @@ A small "flight notes" dialog from a menu item, showing each wrapped class once:
 4. `ex19_widgets`; README, `PROGRESS.md`; in-sim checklist.
 
 Each chunk: the full checks from `AGENTS.md`.
+
+## As built
+
+Chunk 1 (`xplmwrap_widget_defs`, the core of `xplmwrap_widgets`, and `WidgetClass`):
+
+- **`xplmwrap_widget_defs.rs`:** `WidgetMessage` (the 21 core messages, each documented with its parameters), `DispatchMode`, `WidgetProperty` (the 8 core properties), `WIDGET_MESSAGE_USER_START`, `WIDGET_PROPERTY_USER_START`, `RawWidgetMessage` (number and two params; `known()`), `MessageHandled`. The mouse, key and geometry-change structs aren't wrapped.
+- **`xplmwrap_standard_widgets.rs`** has only `WidgetClass` so far (the 7 classes; not general graphics), needed to create widgets. Chunk 2 adds the rest.
+- **`xplmwrap_widgets.rs`:**
+  - **The registry:** a thread-local map from widget address to its generation, whether it's a root, and its closure. The crate adds its callback (`widget_trampoline`, in `catch_panic`) to every widget it creates; on `Destroy` the widget is forgotten.
+  - **`Widget`** owns a root (`create_root`); dropping it calls `XPDestroyWidget(id, 1)` if the widget is still alive. It derefs to `WidgetRef`, and `handle()` copies one out. (The plan's sketch used `as_ref()`; `Deref` matches `Window` → `WindowRef`.)
+  - **`WidgetRef`** (`Copy`): every method checks the registry (address *and* generation) first and returns `WidgetError::Destroyed`, without calling X-Plane, for a destroyed widget. Methods: `create_child`, `place_within` (refuses a root: `WidgetError::IsRoot`), `on_message`, `show`/`hide`/`is_visible`, `geometry`/`set_geometry`/`exposed_geometry`, `descriptor`/`set_descriptor`, `property`/`set_property` and `*_raw`, `is_enabled`/`set_enabled`, `parent`/`root`/`children` (only widgets this plugin created), `bring_to_front`/`is_in_front`, `take_keyboard_focus`/`lose_keyboard_focus`/`has_keyboard_focus`, `send_message`, `underlying_window` (feature `xplm440`, as `WindowRef` is), `is_alive`, `as_raw`. Free function `widget_with_keyboard_focus`.
+  - **Closures:** one per widget (`on_message` replaces it). Shared (`Rc`) so one that's running survives its widget being destroyed or itself being replaced; freed when the widget is destroyed, after it has seen `Destroy`. A message X-Plane sends from inside a running closure, to the same widget, is passed on as not handled. `Destroy` is never reported handled, so X-Plane's own class callback still gets it.
+  - **`XPPlaceWidgetWithin`** is wrapped (`place_within`); while writing it I first left it out, then added it with the root check the SDK needs, so the plan's scope holds.
+- `WindowRef::from_raw` (`pub(crate)`) added to `xplmwrap_display`, for `underlying_window`.
+- **Unit tests (15):** the four enums' round trips, `known()`, `MessageHandled`; and with fake IDs (no X-Plane calls): alive until destroyed, a destroyed handle refuses before calling X-Plane, a reused address doesn't revive an old handle, messages reach the closure, the closure sees `Destroy` but never claims it, destroying frees the closure, a message from inside the closure is passed on, a root can't be placed in a parent, an unknown widget isn't handled.
+- `PROGRESS.md`: tables for `XPWidgetDefs` and `XPWidgets`; the header list updated.
+- **Not yet checked in X-Plane:** everything that calls it (chunk 3's test bench), including whether destroying a window from inside its own callback is safe.
+- **Lint overrides:** none.
 
 ## Decisions (2026-12-01)
 
