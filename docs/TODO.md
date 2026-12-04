@@ -45,6 +45,7 @@ This is an ordered to-do list of what to work on nest. These items are not a ful
 - [ ] Merge `x_plugin_start!` into `#[xplm_plugin(name = …, signature = …, description = …)]` (one macro instead of two). Needs its own sub-plan; after [04-plugin-state.md](sub-plans/archive/04-plugin-state.md).
 - [ ] Documentation
   - Widgets (maybe, maybe not because of Dear ImGui)
+  - [ ] **Update and extend the XPLM Oxide Book** (the mdBook, kept in its own repository and published at <https://inner-marker.github.io/xplm-oxide-book/>, linked from the README). Bring it up to date with the API as it is now (e.g. the breaking changes from plans 12, 13 and 19), and add chapters for what it doesn't cover yet. Needs its own sub-plan, after a look at what the book already has.
 
 - [x] **Turn on the workspace lints.** Done by [11-workspace-lints.md](sub-plans/archive/11-workspace-lints.md) (2026-11-27). `missing_docs`, `unused_results` and the readability Clippy lints now apply to the root crate, the examples and `xplm-oxide-macro`; about 100 doc comments added, including on the macro-generated `XPlugin*` entry points. `unused_crate_dependencies` was dropped (it warns on every example).
 - [x] **Make the repository public.** Done: [18-going-public.md](sub-plans/archive/18-going-public.md) (2026-11-30).
