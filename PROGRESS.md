@@ -157,18 +157,18 @@ New struct fields are listed as `Struct.field`, since an existing wrapper has to
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| ✅ | XPLMGetDatai_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMSetDatai_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMGetDataf_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMSetDataf_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMGetDatad_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMSetDatad_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMGetDatavi_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMSetDatavi_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMGetDatavf_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMSetDatavf_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMGetDatab_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
-| ✅ | XPLMSetDatab_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
+| ✅ | XPLMGetDatai_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMSetDatai_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMGetDataf_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMSetDataf_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMGetDatad_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMSetDatad_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMGetDatavi_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMSetDatavi_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMGetDatavf_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMSetDatavf_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMGetDatab_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
+| ✅ | XPLMSetDatab_f | the value-backed `create` accessors, and `PublishedDataRef`'s array closures ([plan 21](docs/sub-plans/archive/21-closure-datarefs.md)) |
 | ✅ | XPLMRegisterDataAccessor | the value-backed `create` on each type, and `PublishedDataRefBuilder::register` (closures for every type; read-only and several types) |
 | ✅ | XPLMUnregisterDataAccessor | on drop of a created dataref or a `PublishedDataRef` |
 

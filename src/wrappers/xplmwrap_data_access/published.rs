@@ -6,7 +6,7 @@
 //! write, so its value can be computed, writes can be checked or acted on, it can be read-only,
 //! and one dataref can have several types (e.g. readable as both int and float).
 //!
-//! Plan: `docs/sub-plans/21-closure-datarefs.md`.
+//! Plan: `docs/sub-plans/archive/21-closure-datarefs.md`.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -577,8 +577,10 @@ impl std::error::Error for PublishError {}
 /// flight loop in a frame, while X-Plane is drawing, or inside another plugin's callback, and a
 /// dataref an object animation uses is read once per object, every frame.
 ///
-/// **Keep read closures cheap.** The crate's own cost is a few nanoseconds a call, but a closure
-/// that allocates, formats, logs or looks a dataref up by name costs microseconds, and a thousand
+/// **Keep read closures cheap.** The crate's own cost is a few nanoseconds a call: measured on an
+/// Apple Silicon Mac with X-Plane 12.4.4, a read costs about 12 ns for a sim dataref, 15 ns for a
+/// value-backed one, 19 ns for a closure (21 ns with `*_plugin_fn`), and 62 ns for an 8-value
+/// closure array. But a closure that allocates, formats, logs or looks a dataref up by name costs microseconds, and a thousand
 /// reads a frame of that is a stutter. Do the work in a flight loop and have the closure return
 /// the stored result (e.g. from a `Cell`).
 ///

@@ -1,8 +1,8 @@
 # Datarefs backed by closures (custom accessors)
 
-From the task list in [TODO.md](../TODO.md) ("Datarefs backed by closures").
+From the task list in [TODO.md](../../TODO.md) ("Datarefs backed by closures").
 
-**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–4 done; waiting for the in-sim checklist.**
+**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); done.** Approved 2026-12-04; chunks 1–4 built; in-sim checklist passed 2026-12-04.
 
 ## Why
 
@@ -221,6 +221,27 @@ Chunk 4 (`examples/ex20_closure_datarefs.rs`):
    8. Search `Log.txt` for `from another thread`. Expected: no match (X-Plane and `DataRefTool` called the closures on the main thread only). Also expected: no `ex20` `logged once` lines.
    9. Disable and re-enable `ex20` in **Plugin Admin**, then **Reload plugins** from the test bench. Expected: no crash; afterwards the datarefs work again (`flight_time` restarts from 0 after the reload).
 4. **If a step fails, capture:** `Log.txt` (search `ex20:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and a screenshot of `DataRefTool`.
+
+## In-sim run (2026-12-04)
+
+Everything passed: the test bench (180 tests, 0 failed, twice) and every `ex20` step.
+
+- **Log lines as expected:** one `panic in published dataref read`; one `reads_itself` "used from inside one of its own closures" line and one `plugin_busy` "the plugin couldn't be reached (… re-entrant call)" line, each logged once; no `from another thread` line anywhere (the test bench, `ex20` and `DataRefTool` reading it); no `ex20` fallback lines.
+- **Timing** (ns per read, the same in both runs to within 1 ns; Apple Silicon Mac, X-Plane 12.4.4):
+
+  | Dataref | ns per read |
+  |---|---|
+  | sim dataref | 12 |
+  | value-backed dataref | 15 |
+  | closure dataref | 19 |
+  | `plugin_fn` closure dataref | 20–21 |
+  | closure float array, 8 values (`get` asks for the length, then the values, and allocates) | 62 |
+
+  So X-Plane's own dispatch is cheaper than estimated (12 ns all in, against 20–50 ns), and the closure adds 4–6 ns over a value-backed dataref (`plugin_fn` 1–2 ns more), inside the 5–15 ns estimate. 1000 closure reads a frame cost about 19 µs, 0.1% of a 60 fps frame. The two runs gave the same numbers, so whether the second was the `--release` build or not, the debug build's `opt-level = 1` makes no visible difference here: X-Plane's side and the call boundary dominate.
+- **How often a watched dataref is read:** `airspeed_kt` was read 0 times per 10 s with nothing watching it, and about 570–590 per 10 s with `DataRefTool` showing it: about once a frame. Readers like `DataRefTool` poll once a frame; object animations would read once per object per frame.
+- **`brightness`:** 0.3 kept; 5 clamped to 1; -20 clamped to 0; each change logged. `flight_time` couldn't be edited.
+- **Disable / enable and Reload plugins:** no crash; the datarefs worked again afterwards.
+- The doc comment on `PublishedDataRef` now quotes the measured numbers.
 
 ## Decisions (2026-12-04)
 
