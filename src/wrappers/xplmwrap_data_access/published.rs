@@ -12,14 +12,15 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::fmt;
 use std::os::raw::c_int;
-use std::ptr::NonNull;
+use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
 use std::thread::{self, ThreadId};
 
 use xplm_oxide_sys::xplm_data_access as xplmdata;
 
-use super::{DataRefType, to_cstring};
+use super::{DataRefType, array_window, to_cstring};
 use crate::plugin::{PluginState, StateError};
+use crate::utils::len_to_c_int;
 
 // Why the X-Plane calls in this file are sound. The SAFETY comments below refer to this by name.
 //
@@ -29,12 +30,20 @@ use crate::plugin::{PluginState, StateError};
 //   are reached through its `RefCell`, so a re-entrant call can't alias them. On a thread other
 //   than the one that registered it, a trampoline touches only `owner_thread` (never written after
 //   `register`) and the atomics, so a call there (which the SDK rules out) can't race.
+// - ARRAY BUFFERS: an array accessor gets X-Plane's buffer, an offset and a count. The offset and
+//   count are clamped to the crate's own buffer by `array_window`, and never more than X-Plane's
+//   count is copied, so neither buffer is overrun. X-Plane's buffer and ours are separate
+//   allocations, so they don't overlap.
 
 /// A read closure, as stored: plain closures always succeed; `*_plugin_fn` ones fail when the
 /// plugin struct can't be reached.
 type ReadFn<V> = Box<dyn FnMut() -> Result<V, StateError>>;
 /// A write closure, as stored; see [`ReadFn`].
 type WriteFn<V> = Box<dyn FnMut(V) -> Result<(), StateError>>;
+/// An array read closure, as stored: fills the (cleared) buffer it's given.
+type ReadArrayFn<V> = Box<dyn FnMut(&mut Vec<V>) -> Result<(), StateError>>;
+/// An array write closure, as stored: gets the offset and the values written.
+type WriteArrayFn<V> = Box<dyn FnMut(usize, &[V]) -> Result<(), StateError>>;
 
 /// One type's closures. A type is published if it has a read closure.
 struct Accessor<V> {
@@ -52,12 +61,37 @@ impl<V> Default for Accessor<V> {
 }
 
 impl<V> Accessor<V> {
-    const fn has_read(&self) -> bool {
-        self.read.is_some()
+    const fn has(&self, data_type: DataRefType) -> Has {
+        Has {
+            data_type,
+            read: self.read.is_some(),
+            write: self.write.is_some(),
+        }
     }
+}
 
-    const fn has_write(&self) -> bool {
-        self.write.is_some()
+/// One array type's closures; see [`Accessor`].
+struct ArrayAccessor<V> {
+    read: Option<ReadArrayFn<V>>,
+    write: Option<WriteArrayFn<V>>,
+}
+
+impl<V> Default for ArrayAccessor<V> {
+    fn default() -> Self {
+        Self {
+            read: None,
+            write: None,
+        }
+    }
+}
+
+impl<V> ArrayAccessor<V> {
+    const fn has(&self, data_type: DataRefType) -> Has {
+        Has {
+            data_type,
+            read: self.read.is_some(),
+            write: self.write.is_some(),
+        }
     }
 }
 
@@ -67,6 +101,9 @@ struct Accessors {
     int: Accessor<i32>,
     float: Accessor<f32>,
     double: Accessor<f64>,
+    int_array: ArrayAccessor<i32>,
+    float_array: ArrayAccessor<f32>,
+    byte_array: ArrayAccessor<u8>,
 }
 
 /// Which closures a dataref has, per type.
@@ -79,23 +116,14 @@ struct Has {
 
 impl Accessors {
     /// Which closures there are, for every type in the order X-Plane's mask lists them.
-    fn has(&self) -> [Has; 3] {
+    const fn has(&self) -> [Has; 6] {
         [
-            Has {
-                data_type: DataRefType::Int,
-                read: self.int.has_read(),
-                write: self.int.has_write(),
-            },
-            Has {
-                data_type: DataRefType::Float,
-                read: self.float.has_read(),
-                write: self.float.has_write(),
-            },
-            Has {
-                data_type: DataRefType::Double,
-                read: self.double.has_read(),
-                write: self.double.has_write(),
-            },
+            self.int.has(DataRefType::Int),
+            self.float.has(DataRefType::Float),
+            self.double.has(DataRefType::Double),
+            self.int_array.has(DataRefType::IntArray),
+            self.float_array.has(DataRefType::FloatArray),
+            self.byte_array.has(DataRefType::ByteArray),
         ]
     }
 }
@@ -154,6 +182,49 @@ impl Scalar for f64 {
     }
 }
 
+/// The buffers array reads are filled into, one per array type. They're kept between reads, so
+/// there's no allocation per read once they've grown, and a read that can't run its closure gets
+/// the values the last one gave.
+#[derive(Debug, Default)]
+struct ArrayBuffers {
+    int: RefCell<Vec<i32>>,
+    float: RefCell<Vec<f32>>,
+    byte: RefCell<Vec<u8>>,
+}
+
+/// The element types of a published array dataref, with where each keeps its closures and buffer.
+trait Element: Copy + 'static {
+    fn accessor(accessors: &mut Accessors) -> &mut ArrayAccessor<Self>;
+    fn buffer(buffers: &ArrayBuffers) -> &RefCell<Vec<Self>>;
+}
+
+impl Element for i32 {
+    fn accessor(accessors: &mut Accessors) -> &mut ArrayAccessor<Self> {
+        &mut accessors.int_array
+    }
+    fn buffer(buffers: &ArrayBuffers) -> &RefCell<Vec<Self>> {
+        &buffers.int
+    }
+}
+
+impl Element for f32 {
+    fn accessor(accessors: &mut Accessors) -> &mut ArrayAccessor<Self> {
+        &mut accessors.float_array
+    }
+    fn buffer(buffers: &ArrayBuffers) -> &RefCell<Vec<Self>> {
+        &buffers.float
+    }
+}
+
+impl Element for u8 {
+    fn accessor(accessors: &mut Accessors) -> &mut ArrayAccessor<Self> {
+        &mut accessors.byte_array
+    }
+    fn buffer(buffers: &ArrayBuffers) -> &RefCell<Vec<Self>> {
+        &buffers.byte
+    }
+}
+
 /// Why a closure couldn't run, so the reader got the last value (or the write was dropped).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fallback {
@@ -189,6 +260,8 @@ struct Shared {
     fallback_logged: Cell<bool>,
     off_thread_logged: Cell<bool>,
     accessors: RefCell<Accessors>,
+    /// Main thread only: what array reads were last filled with.
+    buffers: ArrayBuffers,
 }
 
 impl Shared {
@@ -201,6 +274,7 @@ impl Shared {
             fallback_logged: Cell::new(false),
             off_thread_logged: Cell::new(false),
             accessors: RefCell::new(accessors),
+            buffers: ArrayBuffers::default(),
         }
     }
 
@@ -239,6 +313,36 @@ impl Shared {
             .as_mut()
             .ok_or(Fallback::NoClosure)?;
         write(value).map_err(Fallback::Plugin)
+    }
+
+    /// Run the array read closure for `V`, refilling its buffer. On failure the buffer keeps what
+    /// the last read put there.
+    fn read_array<V: Element>(&self) -> Result<(), Fallback> {
+        let mut accessors = self
+            .accessors
+            .try_borrow_mut()
+            .map_err(|_| Fallback::Reentrant)?;
+        let read = V::accessor(&mut accessors)
+            .read
+            .as_mut()
+            .ok_or(Fallback::NoClosure)?;
+        let mut buffer = V::buffer(&self.buffers)
+            .try_borrow_mut()
+            .map_err(|_| Fallback::Reentrant)?;
+        read(&mut buffer).map_err(Fallback::Plugin)
+    }
+
+    /// Run the array write closure for `V`.
+    fn write_array<V: Element>(&self, offset: usize, values: &[V]) -> Result<(), Fallback> {
+        let mut accessors = self
+            .accessors
+            .try_borrow_mut()
+            .map_err(|_| Fallback::Reentrant)?;
+        let write = V::accessor(&mut accessors)
+            .write
+            .as_mut()
+            .ok_or(Fallback::NoClosure)?;
+        write(offset, values).map_err(Fallback::Plugin)
     }
 
     /// Log the first fallback, and the first refused call from another thread; later ones go
@@ -307,6 +411,127 @@ fn writer<V: Scalar>(present: bool) -> Option<unsafe extern "C" fn(*mut c_void, 
     present.then_some(write)
 }
 
+/// The array read accessor X-Plane calls for element type `V`: runs the read closure, then
+/// answers from the buffer. A NULL `out` asks for the length; otherwise up to `max` elements from
+/// `offset` are copied, and the number copied is returned.
+///
+/// The closure runs on every call, so twice for a typical read (the length, then the values).
+unsafe extern "C" fn read_array_trampoline<V: Element>(
+    refcon: *mut c_void,
+    out: *mut V,
+    offset: c_int,
+    max: c_int,
+) -> c_int {
+    // SAFETY: SHARED (see the top of this file).
+    let Some(shared) = (unsafe { refcon.cast::<Shared>().as_ref() }) else {
+        return 0;
+    };
+    // The buffers aren't atomics, so another thread gets nothing (see SHARED).
+    if !shared.on_owner_thread() {
+        return 0;
+    }
+    crate::utils::catch_panic("published dataref read", 0, || {
+        shared.log_once(shared.read_array::<V>().err());
+        // Only fails if the closure is running further up (a re-entrant read of the same array
+        // type): nothing to give.
+        let Ok(buffer) = V::buffer(&shared.buffers).try_borrow() else {
+            return 0;
+        };
+        if out.is_null() {
+            return len_to_c_int(buffer.len());
+        }
+        let (start, count) = array_window(buffer.len(), offset, max);
+        let Some(values) = buffer.get(start..).and_then(|rest| rest.get(..count)) else {
+            return 0;
+        };
+        // SAFETY: ARRAY BUFFERS: X-Plane's buffer holds `max` elements, and `count` is at most
+        // `max`.
+        unsafe { ptr::copy_nonoverlapping(values.as_ptr(), out, count) };
+        len_to_c_int(count)
+    })
+}
+
+/// The array write accessor X-Plane calls for element type `V`: gives the write closure the
+/// offset and the `count` values written.
+unsafe extern "C" fn write_array_trampoline<V: Element>(
+    refcon: *mut c_void,
+    values: *mut V,
+    offset: c_int,
+    count: c_int,
+) {
+    // SAFETY: SHARED (see the top of this file).
+    let Some(shared) = (unsafe { refcon.cast::<Shared>().as_ref() }) else {
+        return;
+    };
+    if !shared.on_owner_thread() {
+        return;
+    }
+    // A negative offset or count is nothing sensible to write.
+    let (Ok(offset), Ok(count)) = (usize::try_from(offset), usize::try_from(count)) else {
+        return;
+    };
+    if values.is_null() {
+        return;
+    }
+    crate::utils::catch_panic("published dataref write", (), || {
+        // SAFETY: ARRAY BUFFERS: X-Plane passes `count` values at `values`, checked for null
+        // above, and keeps them alive for this call.
+        let values = unsafe { std::slice::from_raw_parts(values, count) };
+        shared.log_once(shared.write_array(offset, values).err());
+    });
+}
+
+/// The byte data read accessor: [`read_array_trampoline`] with X-Plane's `void *` buffer.
+unsafe extern "C" fn read_bytes_trampoline(
+    refcon: *mut c_void,
+    out: *mut c_void,
+    offset: c_int,
+    max: c_int,
+) -> c_int {
+    // SAFETY: passed on as X-Plane gave them; byte data is an array of bytes.
+    unsafe { read_array_trampoline::<u8>(refcon, out.cast::<u8>(), offset, max) }
+}
+
+/// The byte data write accessor: [`write_array_trampoline`] with X-Plane's `void *` values.
+unsafe extern "C" fn write_bytes_trampoline(
+    refcon: *mut c_void,
+    values: *mut c_void,
+    offset: c_int,
+    count: c_int,
+) {
+    // SAFETY: passed on as X-Plane gave them; byte data is an array of bytes.
+    unsafe { write_array_trampoline::<u8>(refcon, values.cast::<u8>(), offset, count) }
+}
+
+/// The accessor pointer type X-Plane takes for an array read of `V`.
+type ArrayReader<V> = unsafe extern "C" fn(*mut c_void, *mut V, c_int, c_int) -> c_int;
+/// The accessor pointer type X-Plane takes for an array write of `V`.
+type ArrayWriter<V> = unsafe extern "C" fn(*mut c_void, *mut V, c_int, c_int);
+
+/// `read_array_trampoline::<V>`, or `None`; see [`reader`].
+fn array_reader<V: Element>(present: bool) -> Option<ArrayReader<V>> {
+    let read: ArrayReader<V> = read_array_trampoline::<V>;
+    present.then_some(read)
+}
+
+/// `write_array_trampoline::<V>`, or `None`; see [`reader`].
+fn array_writer<V: Element>(present: bool) -> Option<ArrayWriter<V>> {
+    let write: ArrayWriter<V> = write_array_trampoline::<V>;
+    present.then_some(write)
+}
+
+/// `read_bytes_trampoline`, or `None`; see [`reader`].
+fn bytes_reader(present: bool) -> Option<ArrayReader<c_void>> {
+    let read: ArrayReader<c_void> = read_bytes_trampoline;
+    present.then_some(read)
+}
+
+/// `write_bytes_trampoline`, or `None`; see [`reader`].
+fn bytes_writer(present: bool) -> Option<ArrayWriter<c_void>> {
+    let write: ArrayWriter<c_void> = write_bytes_trampoline;
+    present.then_some(write)
+}
+
 /// Why a dataref couldn't be published.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublishError {
@@ -365,8 +590,8 @@ impl std::error::Error for PublishError {}
 ///   dataref from inside its own callback (`StateError::Busy`), or isn't loaded.
 /// - **A panic:** caught and logged (every time), as for every callback.
 ///
-/// Then a read gets the **last value** the closure returned (0 before the first read), and a
-/// write is dropped. The first such case is logged; later ones aren't, as a dataref can be read
+/// Then a read gets the **last value** the closure returned (0 before the first read; for an
+/// array, what the last read filled in), and a write is dropped. The first such case is logged; later ones aren't, as a dataref can be read
 /// every frame. A call from a thread other than the one that registered the dataref (the SDK
 /// says it's main-thread only) is refused the same way, and logged once.
 ///
@@ -568,6 +793,150 @@ impl PublishedDataRefBuilder {
         }))
     }
 
+    fn with_array_read<V: Element>(mut self, read: ReadArrayFn<V>) -> Self {
+        V::accessor(&mut self.accessors).read = Some(read);
+        self
+    }
+
+    fn with_array_write<V: Element>(mut self, write: WriteArrayFn<V>) -> Self {
+        V::accessor(&mut self.accessors).write = Some(write);
+        self
+    }
+
+    /// Readable as an int array: `read` fills the `Vec` it's given (empty) with the whole array.
+    ///
+    /// The crate answers X-Plane's requests (the length, a slice from an offset) from what `read`
+    /// puts there, and keeps the `Vec` between reads, so it doesn't allocate once it has grown.
+    /// `read` runs on each request: usually twice per read (the length, then the values).
+    pub fn read_int_array(self, mut read: impl FnMut(&mut Vec<i32>) + 'static) -> Self {
+        self.with_array_read(Box::new(move |out: &mut Vec<i32>| {
+            out.clear();
+            read(out);
+            Ok(())
+        }))
+    }
+
+    /// Writable as an int array: `write` gets the offset of the first value written, and the
+    /// values. Needs [`read_int_array`](Self::read_int_array).
+    pub fn write_int_array(self, mut write: impl FnMut(usize, &[i32]) + 'static) -> Self {
+        self.with_array_write(Box::new(move |offset, values: &[i32]| {
+            write(offset, values);
+            Ok(())
+        }))
+    }
+
+    /// Readable as a float array; see [`read_int_array`](Self::read_int_array).
+    pub fn read_float_array(self, mut read: impl FnMut(&mut Vec<f32>) + 'static) -> Self {
+        self.with_array_read(Box::new(move |out: &mut Vec<f32>| {
+            out.clear();
+            read(out);
+            Ok(())
+        }))
+    }
+
+    /// Writable as a float array; see [`write_int_array`](Self::write_int_array). Needs
+    /// [`read_float_array`](Self::read_float_array).
+    pub fn write_float_array(self, mut write: impl FnMut(usize, &[f32]) + 'static) -> Self {
+        self.with_array_write(Box::new(move |offset, values: &[f32]| {
+            write(offset, values);
+            Ok(())
+        }))
+    }
+
+    /// Readable as byte data (often a string); see [`read_int_array`](Self::read_int_array).
+    ///
+    /// For text, X-Plane and dataref tools expect the bytes of a C string: add a trailing NUL
+    /// (`0`) if readers should see where it ends.
+    pub fn read_byte_array(self, mut read: impl FnMut(&mut Vec<u8>) + 'static) -> Self {
+        self.with_array_read(Box::new(move |out: &mut Vec<u8>| {
+            out.clear();
+            read(out);
+            Ok(())
+        }))
+    }
+
+    /// Writable as byte data; see [`write_int_array`](Self::write_int_array). Needs
+    /// [`read_byte_array`](Self::read_byte_array).
+    pub fn write_byte_array(self, mut write: impl FnMut(usize, &[u8]) + 'static) -> Self {
+        self.with_array_write(Box::new(move |offset, values: &[u8]| {
+            write(offset, values);
+            Ok(())
+        }))
+    }
+
+    /// Readable as an int array, from a method on the plugin struct `T` that fills the `Vec`;
+    /// see [`read_int_array`](Self::read_int_array) and
+    /// [`read_int_plugin_fn`](Self::read_int_plugin_fn). If the plugin can't be reached, the
+    /// reader gets what the last read gave.
+    pub fn read_int_array_plugin_fn<T: PluginState>(self, read: fn(&mut T, &mut Vec<i32>)) -> Self {
+        self.with_array_read(Box::new(move |out: &mut Vec<i32>| {
+            // Cleared only once the plugin is reached, so a failed read keeps the last values.
+            T::with_state(|plugin| {
+                out.clear();
+                read(plugin, out);
+            })
+        }))
+    }
+
+    /// Writable as an int array, through a method on the plugin struct `T`; see
+    /// [`write_int_array`](Self::write_int_array). If the plugin can't be reached, the write is
+    /// dropped.
+    pub fn write_int_array_plugin_fn<T: PluginState>(
+        self,
+        write: fn(&mut T, usize, &[i32]),
+    ) -> Self {
+        self.with_array_write(Box::new(move |offset, values: &[i32]| {
+            T::with_state(|plugin| write(plugin, offset, values))
+        }))
+    }
+
+    /// Readable as a float array, from a method on the plugin struct `T`; see
+    /// [`read_int_array_plugin_fn`](Self::read_int_array_plugin_fn).
+    pub fn read_float_array_plugin_fn<T: PluginState>(
+        self,
+        read: fn(&mut T, &mut Vec<f32>),
+    ) -> Self {
+        self.with_array_read(Box::new(move |out: &mut Vec<f32>| {
+            T::with_state(|plugin| {
+                out.clear();
+                read(plugin, out);
+            })
+        }))
+    }
+
+    /// Writable as a float array, through a method on the plugin struct `T`; see
+    /// [`write_int_array_plugin_fn`](Self::write_int_array_plugin_fn).
+    pub fn write_float_array_plugin_fn<T: PluginState>(
+        self,
+        write: fn(&mut T, usize, &[f32]),
+    ) -> Self {
+        self.with_array_write(Box::new(move |offset, values: &[f32]| {
+            T::with_state(|plugin| write(plugin, offset, values))
+        }))
+    }
+
+    /// Readable as byte data, from a method on the plugin struct `T`; see
+    /// [`read_int_array_plugin_fn`](Self::read_int_array_plugin_fn).
+    pub fn read_byte_array_plugin_fn<T: PluginState>(self, read: fn(&mut T, &mut Vec<u8>)) -> Self {
+        self.with_array_read(Box::new(move |out: &mut Vec<u8>| {
+            T::with_state(|plugin| {
+                out.clear();
+                read(plugin, out);
+            })
+        }))
+    }
+
+    /// Writable as byte data, through a method on the plugin struct `T`; see
+    /// [`write_int_array_plugin_fn`](Self::write_int_array_plugin_fn).
+    pub fn write_byte_array_plugin_fn<T: PluginState>(
+        self,
+        write: fn(&mut T, usize, &[u8]),
+    ) -> Self {
+        self.with_array_write(Box::new(move |offset, values: &[u8]| {
+            T::with_state(|plugin| write(plugin, offset, values))
+        }))
+    }
+
     /// The types to publish, and whether the dataref is writable, or why the closures given
     /// don't make a dataref.
     fn check(&self) -> Result<(Vec<DataRefType>, bool), PublishError> {
@@ -601,13 +970,13 @@ impl PublishedDataRefBuilder {
         let mask = data_types
             .iter()
             .fold(0, |mask, data_type| mask | data_type.xplm_mask());
-        let [int, float, double] = self.accessors.has();
+        let [int, float, double, int_array, float_array, byte_array] = self.accessors.has();
         let shared = NonNull::from(Box::leak(Box::new(Shared::new(&self.name, self.accessors))));
         let refcon = shared.as_ptr().cast::<c_void>();
 
         // SAFETY: `c_name` is a valid C string for the call. Each accessor is the trampoline for
         // its own type, given only for a type with that closure; the refcon is the `Shared` they
-        // expect, alive until `Drop` unregisters (SHARED). Arrays come in chunk 2 of plan 21.
+        // expect, alive until `Drop` unregisters (SHARED).
         let handle = unsafe {
             xplmdata::XPLMRegisterDataAccessor(
                 c_name.as_ptr(),
@@ -619,12 +988,12 @@ impl PublishedDataRefBuilder {
                 writer::<f32>(float.write),
                 reader::<f64>(double.read),
                 writer::<f64>(double.write),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
+                array_reader::<c_int>(int_array.read),
+                array_writer::<c_int>(int_array.write),
+                array_reader::<f32>(float_array.read),
+                array_writer::<f32>(float_array.write),
+                bytes_reader(byte_array.read),
+                bytes_writer(byte_array.write),
                 refcon,
                 refcon,
             )
@@ -774,5 +1143,144 @@ mod tests {
         let shared = shared(PublishedDataRef::builder("test/thread").read_int(|| 0));
         assert!(shared.on_owner_thread());
         assert!(!shared.off_thread_call.load(Ordering::Relaxed));
+    }
+
+    // The array trampolines are called directly below, as X-Plane would. They only call X-Plane
+    // to log a fallback, which these tests don't cause.
+
+    fn refcon(shared: &Shared) -> *mut c_void {
+        ptr::from_ref(shared).cast_mut().cast::<c_void>()
+    }
+
+    fn one_two_three() -> Shared {
+        shared(PublishedDataRef::builder("test/array").read_int_array(|out| out.extend([1, 2, 3])))
+    }
+
+    /// Read `max` elements from `offset` through the trampoline, into a buffer of `max` zeros.
+    fn read_ints(shared: &Shared, offset: c_int, max: usize) -> (c_int, Vec<i32>) {
+        let mut out = vec![0; max];
+        let max = c_int::try_from(max).unwrap_or(0);
+        // SAFETY: a live `Shared`, and `out` holds `max` elements.
+        let copied =
+            unsafe { read_array_trampoline::<i32>(refcon(shared), out.as_mut_ptr(), offset, max) };
+        (copied, out)
+    }
+
+    #[test]
+    fn a_null_buffer_asks_for_the_length() {
+        let shared = one_two_three();
+        // SAFETY: a live `Shared`; a null buffer is how X-Plane asks for the length.
+        let length =
+            unsafe { read_array_trampoline::<i32>(refcon(&shared), ptr::null_mut(), 0, 0) };
+        assert_eq!(length, 3);
+    }
+
+    #[test]
+    fn an_array_read_copies_from_the_offset() {
+        assert_eq!(read_ints(&one_two_three(), 1, 2), (2, vec![2, 3]));
+    }
+
+    #[test]
+    fn an_array_read_stops_at_the_end() {
+        // Asks for 4 from index 2; only one is left, and the rest of the buffer isn't touched.
+        assert_eq!(read_ints(&one_two_three(), 2, 4), (1, vec![3, 0, 0, 0]));
+    }
+
+    #[test]
+    fn an_array_read_past_the_end_or_before_the_start_copies_nothing() {
+        assert_eq!(read_ints(&one_two_three(), 3, 2), (0, vec![0, 0]));
+        assert_eq!(read_ints(&one_two_three(), -1, 2), (0, vec![0, 0]));
+    }
+
+    #[test]
+    fn the_array_closure_starts_with_an_empty_buffer() {
+        let shared = one_two_three();
+        let _ = read_ints(&shared, 0, 3);
+        // A second read gets [1, 2, 3] again, not [1, 2, 3, 1, 2, 3].
+        assert_eq!(read_ints(&shared, 0, 6), (3, vec![1, 2, 3, 0, 0, 0]));
+    }
+
+    #[test]
+    fn an_array_write_gets_the_offset_and_values() {
+        let written = std::rc::Rc::new(RefCell::new(Vec::new()));
+        let sink = std::rc::Rc::clone(&written);
+        let shared = shared(
+            PublishedDataRef::builder("test/array_write")
+                .read_float_array(|_| ())
+                .write_float_array(move |offset, values| {
+                    sink.borrow_mut().push((offset, values.to_vec()));
+                }),
+        );
+        let mut values = [9.0_f32, 8.0];
+        // SAFETY: a live `Shared`, and `values` holds the 2 values passed.
+        unsafe {
+            write_array_trampoline::<f32>(refcon(&shared), values.as_mut_ptr(), 1, 2);
+            // A negative offset is ignored.
+            write_array_trampoline::<f32>(refcon(&shared), values.as_mut_ptr(), -1, 2);
+        }
+        let written = written.borrow();
+        assert_eq!(written.len(), 1);
+        assert_eq!(written.first().map(|(offset, _)| *offset), Some(1));
+        let bits: Vec<u32> = written
+            .first()
+            .map(|(_, values)| values.iter().map(|value| value.to_bits()).collect())
+            .unwrap_or_default();
+        assert_eq!(bits, vec![9.0_f32.to_bits(), 8.0_f32.to_bits()]);
+    }
+
+    #[test]
+    fn byte_data_reads_through_a_void_buffer() {
+        let shared = shared(
+            PublishedDataRef::builder("test/bytes")
+                .read_byte_array(|out| out.extend_from_slice(b"ok\0")),
+        );
+        let mut out = [0_u8; 8];
+        // SAFETY: a live `Shared`, and `out` holds 8 bytes.
+        let copied = unsafe {
+            read_bytes_trampoline(refcon(&shared), out.as_mut_ptr().cast::<c_void>(), 0, 8)
+        };
+        assert_eq!(copied, 3);
+        assert_eq!(out.get(..3), Some(&b"ok\0"[..]));
+    }
+
+    #[test]
+    fn an_unreachable_plugin_keeps_the_last_array() {
+        let mut builder = PublishedDataRef::builder("test/array_busy");
+        let mut calls = 0;
+        builder.accessors.int_array.read = Some(Box::new(move |out: &mut Vec<i32>| {
+            calls += 1;
+            if calls == 1 {
+                out.extend([4, 5]);
+                Ok(())
+            } else {
+                Err(StateError::Busy)
+            }
+        }));
+        let shared = shared(builder);
+        assert_eq!(shared.read_array::<i32>(), Ok(()));
+        assert_eq!(
+            shared.read_array::<i32>(),
+            Err(Fallback::Plugin(StateError::Busy))
+        );
+        assert_eq!(*shared.buffers.int.borrow(), vec![4, 5]);
+    }
+
+    #[test]
+    fn array_types_are_published_and_checked() {
+        let builder = PublishedDataRef::builder("test/arrays")
+            .read_int_array(|_| ())
+            .read_byte_array(|_| ())
+            .write_byte_array(|_, _| ());
+        assert_eq!(
+            check(&builder),
+            Ok((vec![DataRefType::IntArray, DataRefType::ByteArray], true))
+        );
+        let orphan = PublishedDataRef::builder("test/array_orphan")
+            .read_int(|| 0)
+            .write_float_array(|_, _| ());
+        assert_eq!(
+            check(&orphan),
+            Err(PublishError::WriteWithoutRead(DataRefType::FloatArray))
+        );
     }
 }

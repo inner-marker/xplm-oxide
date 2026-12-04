@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Datarefs backed by closures").
 
-**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunk 1 done.**
+**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–2 done.**
 
 ## Why
 
@@ -175,7 +175,16 @@ Chunk 1 (int, float and double):
 - **Helper:** `utils::free_unless_in_use`, a generalised `free_callback_state` (which now calls it) for state that isn't one `RefCell`; added to the helper table in `AGENTS.md`.
 - **Docs:** `PublishedDataRef`'s doc comment says when the closures run, the cost guidance, and the fallbacks, with an example.
 - **Unit tests (11):** the builder's checks; a read runs its closure and keeps the last value; re-entrant and `Busy` reads fall back; a write reaches its closure; the last values round-trip exactly; the owner thread.
-- **`PROGRESS.md`:** the accessor rows name `PublishedDataRef`; they stay ✳️ until arrays are done.
+- **`PROGRESS.md`:** the accessor rows name `PublishedDataRef`.
+
+Chunk 2 (int arrays, float arrays, byte data):
+
+- **Builder:** `read_int_array` / `write_int_array`, `read_float_array` / `write_float_array`, `read_byte_array` / `write_byte_array`, and the `*_plugin_fn::<T>` form of each. A read closure fills a `&mut Vec<V>` (given empty); a write closure gets `(offset, &[V])`.
+- **Buffers (decision 4):** one per array type in `Shared`, kept between reads (no allocation once grown). The trampoline answers X-Plane's length request (NULL buffer) and its `(offset, max)` request from the buffer, clamped with the existing `array_window`. The closure runs on every request, so usually twice per read.
+- **Fallback:** an array read whose closure can't run answers from what the last read filled in (a `*_plugin_fn` closure clears the buffer only once the plugin is reached). A re-entrant read of the same array type gets 0 elements, as does any call off the main thread (the buffers aren't atomics). Negative offsets and counts are ignored.
+- **Byte data:** `read_bytes_trampoline` / `write_bytes_trampoline` pass X-Plane's `void *` on to the `u8` array trampolines. The docs note that text should end with a NUL for readers.
+- **Unit tests (9 more, 20 in all):** the length request, an offset read, a read clamped at the end, past the end and negative, the buffer cleared between reads, an offset write (and a negative one ignored), byte data through `void *`, a `Busy` read keeping the last array, and the array types' checks.
+- **`PROGRESS.md`:** all the accessor rows, `XPLMRegisterDataAccessor` and `XPLMUnregisterDataAccessor` are ✅.
 
 ## Decisions (2026-12-04)
 
