@@ -27,6 +27,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 13 | Panel Graphics origin in a window | Undocumented | Confirmed | Yes (docs) |
 | 14 | `XPLMWeatherInfo_t` fields | Ambiguous | Open | Yes (docs) |
 | 15 | `XPLMAcquirePlanes` slot order | Unclear | Suspected | After checking |
+| 16 | `XPUFixedLayout` | Undocumented | Confirmed | Yes (docs) |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -183,6 +184,16 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Found by:** [plan 14](sub-plans/archive/14-planes.md), `ex15`; still open in [TODO](TODO.md).
 
 **Status:** suspected. Check with `[None, Some(path)]` before reporting.
+
+## 16. `XPUFixedLayout` keeps the bottom left
+
+**Header** (`XPWidgetUtils.h`): "This function causes the widget to maintain its children in fixed position relative to itself as it is resized." Which corner they keep to isn't said.
+
+**Observed:** the children keep their place relative to the window's **bottom-left** corner. In `ex19`, a popped-out widget window made taller gained empty space above its controls; for a dialog laid out from the top down, the top left would be the natural corner.
+
+**Found by:** [plan 20](sub-plans/20-widgets.md), `ex19` (in-sim run 2, checklist step 8); test bench test `widgets::children_keep_their_place_from_the_bottom_left`.
+
+**Status:** confirmed by eye; the test bench test checks it on the next run.
 
 ## Reported
 

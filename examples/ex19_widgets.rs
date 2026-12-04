@@ -21,10 +21,14 @@
 //! - **Pop out:** with `XPLM_USE_NATIVE_WIDGET_WINDOWS` on (set in `plugin_start`, before any
 //!   widget is made), a widget window is backed by a modern X-Plane window
 //!   ([`WidgetRef::underlying_window`]), which can pop out or go into VR.
-//!   [`WidgetRef::keep_children_in_place`] keeps the controls in place when the popped-out window
-//!   is resized.
+//!   [`WidgetRef::keep_children_in_place`] keeps the controls in place, from the window's bottom
+//!   left, when the popped-out window is resized. Once it's been popped out and closed,
+//!   **Show flight notes** brings it back inside X-Plane, at its first size, centred on the screen.
 //! - **Keyboard focus:** clicking the window's background gives typing back to X-Plane
 //!   ([`WidgetRef::defocus_keyboard_on_click`]), so the notes field stops taking keys.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use xplm_oxide::prelude::*;
 
@@ -61,8 +65,9 @@ struct Controls {
     pop_out_button: WidgetRef,
 }
 
-/// Build the dialog: the window (owned) and its controls.
-fn create_dialog() -> Result<(Widget, Controls), WidgetError> {
+/// Build the dialog: the window (owned) and its controls. `popped_out` is set when the window is
+/// popped out.
+fn create_dialog(popped_out: Rc<Cell<bool>>) -> Result<(Widget, Controls), WidgetError> {
     let window = MainWindow::new("Flight notes", WINDOW)
         .close_box(true)
         .create()?;
@@ -86,7 +91,7 @@ fn create_dialog() -> Result<(Widget, Controls), WidgetError> {
 
     // Clicking the background ends typing in the notes field; the click still reaches the window.
     window.defocus_keyboard_on_click(Some(false))?;
-    // A popped-out window can be resized; keep the controls where they are, from its top left.
+    // A popped-out window can be resized; keep the controls where they are, from its bottom left.
     window.keep_children_in_place()?;
 
     let controls = Controls {
@@ -100,7 +105,7 @@ fn create_dialog() -> Result<(Widget, Controls), WidgetError> {
         log_button,
         pop_out_button,
     };
-    window.on_event(move |event, window| on_dialog_event(controls, event, window))?;
+    window.on_event(move |event, window| on_dialog_event(controls, &popped_out, event, window))?;
     Ok((window, controls))
 }
 
@@ -109,13 +114,18 @@ fn percent(value: i32) -> String {
 }
 
 /// The window's event closure: every control's events arrive here.
-fn on_dialog_event(controls: Controls, event: WidgetEvent, window: WidgetRef) -> MessageHandled {
+fn on_dialog_event(
+    controls: Controls,
+    popped_out: &Cell<bool>,
+    event: WidgetEvent,
+    window: WidgetRef,
+) -> MessageHandled {
     let result = match event {
         WidgetEvent::PushButtonPressed { button } if button == controls.log_button => {
             log_notes(controls)
         }
         WidgetEvent::PushButtonPressed { button } if button == controls.pop_out_button => {
-            pop_out(window)
+            pop_out(window, popped_out)
         }
         // A radio button was turned on: turn its partner off.
         WidgetEvent::ButtonStateChanged {
@@ -171,10 +181,11 @@ fn log_notes(controls: Controls) -> Result<(), WidgetError> {
 }
 
 /// Move the window into its own operating-system window.
-fn pop_out(window: WidgetRef) -> Result<(), WidgetError> {
+fn pop_out(window: WidgetRef, popped_out: &Cell<bool>) -> Result<(), WidgetError> {
     match window.underlying_window()? {
         Some(native) => {
             native.set_positioning_mode(WindowPositioningMode::PopOut, None);
+            popped_out.set(true);
             log!("widgets: popped out\n");
         }
         // Without native widget windows (see `plugin_start`) there's nothing to pop out.
@@ -183,11 +194,46 @@ fn pop_out(window: WidgetRef) -> Result<(), WidgetError> {
     Ok(())
 }
 
+/// Bring a window that was popped out back inside X-Plane, at its first size and centred on the
+/// screen. (Left alone, X-Plane brings it back at the popped-out size, which can put its title
+/// bar under the menu bar, where it can't be dragged.)
+fn bring_back_inside(window: &Widget) -> Result<(), WidgetError> {
+    if let Some(native) = window.underlying_window()? {
+        native.set_positioning_mode(WindowPositioningMode::Free, None);
+    }
+    match centred(WINDOW, get_screen_bounds_global()) {
+        Some(geometry) => window.set_geometry(geometry),
+        // Only if the sizes overflow `i32`; the window keeps its place.
+        None => Ok(()),
+    }
+}
+
+/// A rectangle the size of `size`, centred in `screen` (Y up); `None` if the arithmetic overflows.
+fn centred(size: Rect, screen: Rect) -> Option<Rect> {
+    let width = size.width()?;
+    let height = size.height()?;
+    // Half the space left over on each side.
+    let left = screen
+        .left
+        .checked_add(screen.width()?.checked_sub(width)?.checked_div(2)?)?;
+    let top = screen
+        .top
+        .checked_sub(screen.height()?.checked_sub(height)?.checked_div(2)?)?;
+    Some(Rect::new(
+        left,
+        top,
+        left.checked_add(width)?,
+        top.checked_sub(height)?,
+    ))
+}
+
 /// The plugin's state.
 #[xplm_plugin]
 pub struct WidgetsExample {
     /// The dialog, once it's been opened. Dropping the window destroys every widget in it.
     dialog: Option<(Widget, Controls)>,
+    /// Set by the dialog's closure when the window is popped out; cleared when it's brought back.
+    popped_out: Rc<Cell<bool>>,
     menu: Option<Menu>,
     show_item: Option<MenuItemIndex>,
 }
@@ -196,23 +242,31 @@ impl WidgetsExample {
     fn new() -> Self {
         Self {
             dialog: None,
+            popped_out: Rc::new(Cell::new(false)),
             menu: None,
             show_item: None,
         }
     }
 
-    /// **Show flight notes**: create the dialog the first time, then show it again.
+    /// **Show flight notes**: create the dialog the first time, then show it again (back inside
+    /// X-Plane and centred, if it was popped out).
     fn on_menu_item(&mut self, item: Option<MenuItemIndex>) {
         if item.is_none() || item != self.show_item {
             return;
         }
         match &self.dialog {
             Some((window, _)) => {
+                if self.popped_out.replace(false) {
+                    match bring_back_inside(window) {
+                        Ok(()) => log!("widgets: brought the window back inside X-Plane\n"),
+                        Err(err) => log!("widgets: could not bring the window back: {err}\n"),
+                    }
+                }
                 if let Err(err) = window.show().and_then(|()| window.bring_to_front()) {
                     log!("widgets: could not show the dialog: {err}\n");
                 }
             }
-            None => match create_dialog() {
+            None => match create_dialog(Rc::clone(&self.popped_out)) {
                 Ok(dialog) => {
                     log!("widgets: created the dialog\n");
                     self.dialog = Some(dialog);

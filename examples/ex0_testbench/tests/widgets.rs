@@ -38,6 +38,7 @@ pub fn cases() -> Vec<TestCase> {
         panicking_widget_closure_is_caught,
         closure_can_drop_its_own_window,
         children_keep_their_place_when_the_window_moves,
+        children_keep_their_place_from_the_bottom_left,
         underlying_window_exists_with_native_widget_windows,
     )
 }
@@ -429,7 +430,7 @@ fn closure_can_drop_its_own_window() -> TestResult {
 }
 
 /// `keep_children_in_place` (`XPUFixedLayout`): when the window moves, its children move with
-/// it, keeping their place relative to its top left.
+/// it. (Its height doesn't change here; see the next test for which corner they keep to.)
 fn children_keep_their_place_when_the_window_moves() -> TestResult {
     let window = hidden_window()?;
     check_ok!(window.keep_children_in_place());
@@ -437,6 +438,24 @@ fn children_keep_their_place_when_the_window_moves() -> TestResult {
     // 10 right and 20 down, and wider.
     check_ok!(window.set_geometry(Rect::new(60, 330, 400, 30)));
     check_eq!(check_ok!(caption.geometry()), Rect::new(70, 310, 350, 290));
+    Ok(())
+}
+
+/// `keep_children_in_place` (`XPUFixedLayout`) keeps the children's place relative to the
+/// window's bottom left, not its top left: growing the window upwards leaves them where they were.
+/// (Seen in `ex19` in-sim run 1, plan 20; the header doesn't say which corner.)
+fn children_keep_their_place_from_the_bottom_left() -> TestResult {
+    let window = hidden_window()?;
+    check_ok!(window.keep_children_in_place());
+    let caption = check_ok!(Caption::new("caption", row(0)).create(&window));
+    // The same bottom left, 100 taller.
+    check_ok!(window.set_geometry(Rect::new(
+        WINDOW.left,
+        WINDOW.top.saturating_add(100),
+        WINDOW.right,
+        WINDOW.bottom
+    )));
+    check_eq!(check_ok!(caption.geometry()), row(0));
     Ok(())
 }
 

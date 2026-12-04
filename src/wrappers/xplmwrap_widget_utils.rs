@@ -28,9 +28,13 @@ impl WidgetRef {
         Ok(())
     }
 
-    /// Keep the widget's children where they are, relative to its top-left corner, when it's
-    /// resized (`XPUFixedLayout`). Use it on a window that can be resized, e.g. one popped out
-    /// into its own OS window. It stays on for the widget's life.
+    /// Keep the widget's children where they are, relative to its **bottom-left** corner, when
+    /// it's resized (`XPUFixedLayout`). Use it on a window that can be resized, e.g. one popped
+    /// out into its own OS window: making the window taller adds space above the children. It
+    /// stays on for the widget's life.
+    ///
+    /// The SDK header only says "fixed position relative to itself"; bottom-left is what X-Plane
+    /// does (seen in-sim, plan 20).
     ///
     /// # Errors
     ///

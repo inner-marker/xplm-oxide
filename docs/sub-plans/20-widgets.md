@@ -158,7 +158,7 @@ Run once, after chunk 4. It also covers chunk 3's test bench group.
    5. Drag the slider, and click beside its thumb. Expected: the caption and the bar follow (a click beside the thumb moves it by 10).
    6. Click **Log notes**. Expected: `widgets: notes "test notes", night flight true, VFR, fuel NN%` with what's shown.
    7. Click a close box. Expected: the window hides. **Show flight notes** again. Expected: it comes back as you left it.
-   8. Click **Pop out**. Expected: `widgets: popped out`, and the window moves into its own OS window. Resize that window. Expected: the controls stay in place relative to the top left. Close the OS window, then **Show flight notes**. Note what happens: it may come back popped out, or inside X-Plane.
+   8. Click **Pop out**. Expected: `widgets: popped out`, and the window moves into its own OS window. Resize that window. Expected: the controls stay in place relative to the **bottom left** (`XPUFixedLayout`; a taller window gains space above them). Click the close box, then **Show flight notes**. Expected: `widgets: brought the window back inside X-Plane`; the window is inside X-Plane at its first size, centred on the screen, and its title bar can be dragged.
    9. Disable and re-enable the plugin in **Plugin Admin** (or **Reload plugins** from the test bench). Expected: no crash; the dialog is gone until **Show flight notes**.
 4. **If a step fails, capture:** `Log.txt` (search for `widgets:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and a screenshot of the dialog.
 
@@ -169,6 +169,13 @@ Run once, after chunk 4. It also covers chunk 3's test bench group.
 - **Cause (most likely):** `TextField::create` set its properties after creating the field with its text, including `xpProperty_MaxCharacters = 0` (the builder's default, "unlimited" in the header). X-Plane's text field seems to trim its text to the new limit when the property changes.
 - **Fix:** `TextField::create` creates the field empty, sets its properties, sets the text **last**, and doesn't set the limit at all when it's 0. New test bench test `text_field_keeps_its_text_with_a_limit` (text `"short"`, limit 10, password mode): if it passes and `descriptor_round_trips` passes too, the fix holds; the cause (limit 0 vs. another property) is then confirmed only if a later check isolates it, so it isn't added to `sdk-discrepancies.md` yet.
 - `ex19`: `widgets: created the dialog` and `widgets: popped out` in the log. The rest of the manual steps: see the user's report.
+
+## In-sim run 2 (2026-12-04)
+
+- **Test bench: all passed,** including `descriptor_round_trips` and `text_field_keeps_its_text_with_a_limit`: the `TextField` fix holds.
+- **`ex19` steps 1–7 and 9 passed.**
+- **Step 8, layout:** the controls kept their place relative to the window's **bottom left**, not its top left as the checklist said. That's what `XPUFixedLayout` does; the header doesn't say which corner. Decision (2026-12-04): keep wrapping `XPUFixedLayout` as it is and correct the docs. `keep_children_in_place`'s docs and `ex19`'s comments now say bottom left; new test bench test `children_keep_their_place_from_the_bottom_left`; [SDK discrepancy 16](../sdk-discrepancies.md#16-xpufixedlayout-keeps-the-bottom-left).
+- **Step 8, reopening:** after **Pop out**, the close box and **Show flight notes**, the window came back inside X-Plane but at the popped-out (taller) size, pinned to the top of the screen, with its title bar under X-Plane's menu bar, so it couldn't be dragged. Fix in `ex19`: the closure records that the window was popped out; **Show flight notes** then sets the native window's positioning mode back to `Free` and puts the window back at its first size, centred on `get_screen_bounds_global()` (the whole X-Plane desktop, so on several monitors it centres across them).
 
 ## Decisions (2026-12-01)
 
