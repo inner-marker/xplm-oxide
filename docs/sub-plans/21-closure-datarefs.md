@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Datarefs backed by closures").
 
-**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–2 done.**
+**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–3 done.**
 
 ## Why
 
@@ -185,6 +185,14 @@ Chunk 2 (int arrays, float arrays, byte data):
 - **Byte data:** `read_bytes_trampoline` / `write_bytes_trampoline` pass X-Plane's `void *` on to the `u8` array trampolines. The docs note that text should end with a NUL for readers.
 - **Unit tests (9 more, 20 in all):** the length request, an offset read, a read clamped at the end, past the end and negative, the buffer cleared between reads, an offset write (and a negative one ignored), byte data through `void *`, a `Busy` read keeping the last array, and the array types' checks.
 - **`PROGRESS.md`:** all the accessor rows, `XPLMRegisterDataAccessor` and `XPLMUnregisterDataAccessor` are ✅.
+
+Chunk 3 (test bench group `published_datarefs`, `examples/ex0_testbench/tests/published_datarefs.rs`; 14 tests, all synchronous):
+
+- `read_reaches_the_closure`, `write_reaches_the_closure` (a clamping write), `read_only_refuses_writes`, `int_and_float_reads_as_both`, `float_array_reads_and_writes`, `byte_array_round_trips`, `dropped_dataref_stops_calling`, `panicking_read_is_caught`, `closure_reading_its_own_dataref_gets_its_last_value`, `closures_run_on_the_main_thread`, `plugin_fn_read_reaches_the_plugin`, `plugin_fn_read_while_busy_gets_the_last_value`, `plugin_fn_write_reaches_the_plugin`, `read_timing_is_logged`.
+- The `*_plugin_fn` tests use a new `published_value` field in the test bench's `StateProbe`.
+- **Main thread:** the test checks a closure runs on the test's (main) thread. A call X-Plane makes from another thread is refused before any closure runs, so it can't be counted from a test; it would show as the "called it from another thread" log line, which the in-sim checklist looks for (with `DataRefTool` reading `ex20`'s datarefs).
+- **Timing:** `read_timing_is_logged` times 100 000 reads of each kind and logs ns per read; no pass limit. The test bench's default install is a debug build (`opt-level = 1`), so the checklist asks for a `--release` run too.
+- `docs/testbench.md` has the `published_datarefs` row.
 
 ## Decisions (2026-12-04)
 
