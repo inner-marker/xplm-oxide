@@ -12,6 +12,7 @@ mod panel_graphics;
 mod planes;
 mod plugin;
 mod processing;
+mod published_datarefs;
 mod scenery;
 mod sound;
 mod utilities;
@@ -47,6 +48,7 @@ pub fn registry() -> Vec<TestCase> {
         plugin::cases(),
         utilities::cases(),
         data_access::cases(),
+        published_datarefs::cases(),
         navigation::cases(),
         scenery::cases(),
         planes::cases(),

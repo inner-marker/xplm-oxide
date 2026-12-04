@@ -4,6 +4,9 @@
 //! See the `examples/ex5_three_position_switch.rs` example plugin for a demonstration
 //! of using these APIs to find and create datarefs, read and write their values, and
 //! handle errors.
+//!
+//! To publish a dataref whose reads and writes run closures (computed, checked, read-only, or with
+//! several types), see [`PublishedDataRef`].
 
 use core::ptr;
 use std::cell::RefCell;
@@ -15,6 +18,9 @@ use std::ptr::NonNull;
 use xplm_oxide_sys::xplm_data_access::{self as xplmdata, XPLMDataRef};
 
 use crate::utils::len_to_c_int;
+
+mod published;
+pub use published::{PublishError, PublishedDataRef, PublishedDataRefBuilder};
 
 // Why the X-Plane calls in this file are sound. The SAFETY comments below refer to these by name.
 //

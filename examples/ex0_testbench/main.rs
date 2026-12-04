@@ -102,6 +102,8 @@ pub struct StateProbe {
     command_begins: u32,
     /// Whether the test flight loop's plugin handler ran.
     flight_loop_ran: bool,
+    /// Read and written by the `published_datarefs` tests' `*_plugin_fn` closures.
+    published_value: i32,
 }
 
 impl TestBench {
