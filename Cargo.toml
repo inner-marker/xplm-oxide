@@ -189,3 +189,7 @@ name = "ex19_widgets"
 crate-type = ["cdylib"]
 # `WidgetRef::underlying_window` returns a `WindowRef` (XPLM 4.4), for the Pop out button.
 required-features = ["xplm440"]
+
+[[example]]
+name = "ex20_closure_datarefs"
+crate-type = ["cdylib"]

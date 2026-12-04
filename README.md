@@ -162,6 +162,7 @@ Each example is a complete plugin in [`examples/`](examples):
 | `ex17_jumping_giant` | The sound API: a giant squats, jumps and lands with a 3-D thud from its feet (`PcmSound::from_wav`, `set_position`, `set_fade_distance`). Uses the giant and `thud.wav` from `examples/ex17_jumping_giant_assets/` (copied by `install_plugin.py`). Needs `xplm420`. |
 | `ex18_map_trail` | The map API: a breadcrumb trail of the aircraft's path in the map window and the IOS, with icons from a generated sheet (`examples/ex18_map_trail_assets/`), an arrow turned to the aircraft's track, two labels, and a layer checkbox. |
 | `ex19_widgets` | The widget API: a "flight notes" dialog from X-Plane's own widgets (a text field, a check box, radio buttons, a slider driving a progress bar, push buttons), with events on the window, and a Pop out button that moves it into its own OS window. Needs `xplm440` (for `WindowRef`). |
+| `ex20_closure_datarefs` | Datarefs backed by closures (`PublishedDataRef`): values computed when read, a setting whose write closure clamps it (in the plugin struct, via `*_plugin_fn`), read-only datarefs, one readable as both int and float, a float array and a string stored by a flight loop, and a log of how often a dataref is read. Watch them in `DataRefTool`. |
 
 Build and install one with a single command:
 

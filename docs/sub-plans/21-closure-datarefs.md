@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Datarefs backed by closures").
 
-**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–3 done.**
+**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–4 done; waiting for the in-sim checklist.**
 
 ## Why
 
@@ -193,6 +193,34 @@ Chunk 3 (test bench group `published_datarefs`, `examples/ex0_testbench/tests/pu
 - **Main thread:** the test checks a closure runs on the test's (main) thread. A call X-Plane makes from another thread is refused before any closure runs, so it can't be counted from a test; it would show as the "called it from another thread" log line, which the in-sim checklist looks for (with `DataRefTool` reading `ex20`'s datarefs).
 - **Timing:** `read_timing_is_logged` times 100 000 reads of each kind and logs ns per read; no pass limit. The test bench's default install is a debug build (`opt-level = 1`), so the checklist asks for a `--release` run too.
 - `docs/testbench.md` has the `published_datarefs` row.
+
+Chunk 4 (`examples/ex20_closure_datarefs.rs`):
+
+- Publishes five datarefs under `xplm_oxide/ex20/`: `flight_time` (float, read-only, computed from the sim clock), `airspeed_kt` (int **and** float, read-only, true airspeed converted on each read; the float read counts reads), `brightness` (float, writable, in the plugin struct via `read_float_plugin_fn` / `write_float_plugin_fn`, clamped to 0–1 and logged on change), `last_altitudes_ft` (float array, read-only, the last 10 altitudes) and `status` (bytes, read-only, "climbing" / "descending" / "level" plus a NUL).
+- A closure flight loop (once a second) stores the altitude history and status in an `Rc<Readings>` the closures share, and every 10 s logs how many times `airspeed_kt` was read.
+- No feature needed (`Cargo.toml` entry without `required-features`); README row.
+- Lint overrides: `#[expect(as_conversions, cast_possible_truncation)]` on two small helpers, `rounded` (f32 → nearest i32, for the int read) and `to_f32` (the f64 altitude into the float array), as in `ex17`.
+
+## In-sim checklist
+
+1. **Intended behaviour:** published datarefs read and write through X-Plane as the test bench and `ex20` expect; the closures only ever run on the main thread; the costs are as estimated (a few to a few tens of ns of crate overhead per read).
+2. **Setup:** `DataRefTool` installed. Install both plugins:
+   ```sh
+   python3 scripts/install_plugin.py ex0_testbench
+   python3 scripts/install_plugin.py ex20_closure_datarefs
+   ```
+   Start a flight in any aircraft (in the air is best, for the climb and descent steps).
+3. **Steps** (`Log.txt` lines start `[testbench]` or `ex20:`):
+   1. Test bench → **Run all tests**. Expected: 0 failed, including the 14 `published_datarefs` tests. In `Log.txt`: one `panic in published dataref read`; two `published dataref ... (logged once)` lines (`reads_itself`: "used from inside one of its own closures"; `plugin_busy`: "the plugin couldn't be reached"); five `published_datarefs timing:` lines. **Copy the timing lines** into the report.
+   2. Reinstall the test bench as a release build (`python3 scripts/install_plugin.py ex0_testbench --release`), reload plugins (or restart X-Plane), and **Run all tests** again. Expected: 0 failed. **Copy the five timing lines** again: these are the numbers the docs will quote.
+   3. `ex20` on load. Expected: `ex20: published 5 datarefs under xplm_oxide/ex20`.
+   4. In `DataRefTool`, search `xplm_oxide/ex20`. Expected: the five datarefs. `flight_time` counts up in seconds. `airspeed_kt` matches the true airspeed in knots (near 0 on the ground), and `DataRefTool` shows it as int and float.
+   5. Edit `brightness` to `0.3`. Expected: it shows `0.3`, and `ex20: brightness 0.5 -> 0.3`. Edit it to `5`. Expected: it shows `1`, and a log line saying `(written: 5)`. Try to edit `flight_time`. Expected: `DataRefTool` doesn't allow it (read-only).
+   6. Watch `last_altitudes_ft` and `status`. Expected: 10 values, the newest last, changing once a second; `status` says `climbing`, `descending` or `level`, matching the aircraft.
+   7. Wait for the `ex20: airspeed_kt read N times in the last 10 s` lines, with `airspeed_kt` visible in `DataRefTool`, then with `DataRefTool` closed. Note both counts (how often a watched dataref is read).
+   8. Search `Log.txt` for `from another thread`. Expected: no match (X-Plane and `DataRefTool` called the closures on the main thread only). Also expected: no `ex20` `logged once` lines.
+   9. Disable and re-enable `ex20` in **Plugin Admin**, then **Reload plugins** from the test bench. Expected: no crash; afterwards the datarefs work again (`flight_time` restarts from 0 after the reload).
+4. **If a step fails, capture:** `Log.txt` (search `ex20:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and a screenshot of `DataRefTool`.
 
 ## Decisions (2026-12-04)
 
