@@ -1,8 +1,8 @@
 # Widgets: X-Plane's native UI toolkit
 
-From the task list in [TODO.md](../TODO.md) ("Do `xplmwrap_widgets` API").
+From the task list in [TODO.md](../../TODO.md) ("Do `xplmwrap_widgets` API").
 
-**Status: approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunks 1–4 done; waiting for the in-sim checklist.**
+**Status: done.** Approved 2026-12-01 (see [Decisions](#decisions-2026-12-01)); chunks 1–4 built; in-sim checklist passed 2026-12-04 (run 2, after the fixes from run 1).
 
 ## Why wrap widgets when we have Dear ImGui
 
@@ -172,9 +172,11 @@ Run once, after chunk 4. It also covers chunk 3's test bench group.
 
 ## In-sim run 2 (2026-12-04)
 
+- **Re-run after the step 8 fixes: everything passed** (the test bench, including `children_keep_their_place_from_the_bottom_left`, and every `ex19` step, including reopening after a pop-out).
+
 - **Test bench: all passed,** including `descriptor_round_trips` and `text_field_keeps_its_text_with_a_limit`: the `TextField` fix holds.
 - **`ex19` steps 1–7 and 9 passed.**
-- **Step 8, layout:** the controls kept their place relative to the window's **bottom left**, not its top left as the checklist said. That's what `XPUFixedLayout` does; the header doesn't say which corner. Decision (2026-12-04): keep wrapping `XPUFixedLayout` as it is and correct the docs. `keep_children_in_place`'s docs and `ex19`'s comments now say bottom left; new test bench test `children_keep_their_place_from_the_bottom_left`; [SDK discrepancy 16](../sdk-discrepancies.md#16-xpufixedlayout-keeps-the-bottom-left).
+- **Step 8, layout:** the controls kept their place relative to the window's **bottom left**, not its top left as the checklist said. That's what `XPUFixedLayout` does; the header doesn't say which corner. Decision (2026-12-04): keep wrapping `XPUFixedLayout` as it is and correct the docs. `keep_children_in_place`'s docs and `ex19`'s comments now say bottom left; new test bench test `children_keep_their_place_from_the_bottom_left`; [SDK discrepancy 16](../../sdk-discrepancies.md#16-xpufixedlayout-keeps-the-bottom-left).
 - **Step 8, reopening:** after **Pop out**, the close box and **Show flight notes**, the window came back inside X-Plane but at the popped-out (taller) size, pinned to the top of the screen, with its title bar under X-Plane's menu bar, so it couldn't be dragged. Fix in `ex19`: the closure records that the window was popped out; **Show flight notes** then sets the native window's positioning mode back to `Free` and puts the window back at its first size, centred on `get_screen_bounds_global()` (the whole X-Plane desktop, so on several monitors it centres across them).
 
 ## Decisions (2026-12-01)

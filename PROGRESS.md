@@ -79,13 +79,13 @@ From the SDK release notes:
 - [x] [XPLMHost](https://developer.x-plane.com/sdk/XPLMHost/)
 	- [x] Empty API
 - [ ] [XPStandardWidgets](https://developer.x-plane.com/sdk/XPStandardWidgets/)
-	- every class but general graphics: builders, class operations and typed events ([plan 20](docs/sub-plans/20-widgets.md)); checked in-sim in chunk 3
+	- every class but general graphics: builders, class operations and typed events ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
 - [ ] [XPUIGraphics](https://developer.x-plane.com/sdk/XPUIGraphics/)
 	- not planned for now: only useful for custom widgets (plan 20)
 - [x] [XPWidgetDefs](https://developer.x-plane.com/sdk/XPWidgetDefs/)
 	- messages, dispatch modes and core properties; the mouse, key and geometry-change structs are not wrapped
 - [ ] [XPWidgets](https://developer.x-plane.com/sdk/XPWidgets/)
-	- in progress ([plan 20](docs/sub-plans/20-widgets.md)): everything but custom widget classes and `XPGetWidgetForLocation`; checked in-sim in chunk 3
+	- everything but custom widget classes and `XPGetWidgetForLocation` ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
 - [ ] [XPWidgetUtils](https://developer.x-plane.com/sdk/XPWidgetUtils/)
 	- `XPUFixedLayout`, `XPUMoveWidgetBy`, `XPUDefocusKeyboard`; the others are not planned for now (plan 20)
 
