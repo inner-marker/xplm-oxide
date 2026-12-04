@@ -161,6 +161,7 @@ Each example is a complete plugin in [`examples/`](examples):
 | `ex16_weather` | Reading the weather and the nearest METAR, and setting then erasing weather (fog at an airport, a storm at the aircraft), from a before-flight-model flight loop. Needs `xplm420`. |
 | `ex17_jumping_giant` | The sound API: a giant squats, jumps and lands with a 3-D thud from its feet (`PcmSound::from_wav`, `set_position`, `set_fade_distance`). Uses the giant and `thud.wav` from `examples/ex17_jumping_giant_assets/` (copied by `install_plugin.py`). Needs `xplm420`. |
 | `ex18_map_trail` | The map API: a breadcrumb trail of the aircraft's path in the map window and the IOS, with icons from a generated sheet (`examples/ex18_map_trail_assets/`), an arrow turned to the aircraft's track, two labels, and a layer checkbox. |
+| `ex19_widgets` | The widget API: a "flight notes" dialog from X-Plane's own widgets (a text field, a check box, radio buttons, a slider driving a progress bar, push buttons), with events on the window, and a Pop out button that moves it into its own OS window. Needs `xplm440` (for `WindowRef`). |
 
 Build and install one with a single command:
 
@@ -170,7 +171,7 @@ python3 scripts/install_plugin.py ex1_bare_bones --release   # optimized build
 python3 scripts/install_plugin.py                            # list the examples
 ```
 
-With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics` and `ex13_instances` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
+With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances` and `ex19_widgets` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
 
 **Run the examples on the newest X-Plane.** They're weak-linked to the X-Plane libraries (macOS), or delay-load them (Windows), because they're built in the same package as the crate's unit tests, which need that to start outside X-Plane (see `build.rs`). So on an X-Plane older than an example needs, the example loads, and then crashes X-Plane when it calls a function that X-Plane doesn't have, instead of X-Plane refusing to load it. **Your own plugin isn't affected:** in its own crate, it links normally, and X-Plane refuses to load it if a function it uses is missing (or, with `Plugin::MINIMUM_SDK`, it refuses to start and says why).
 

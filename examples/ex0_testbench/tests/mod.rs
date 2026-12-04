@@ -16,6 +16,7 @@ mod scenery;
 mod sound;
 mod utilities;
 mod weather;
+mod widgets;
 
 use crate::harness::TestCase;
 
@@ -58,6 +59,7 @@ pub fn registry() -> Vec<TestCase> {
         panel_graphics::cases(),
         imgui::cases(),
         menus::cases(),
+        widgets::cases(),
         processing::cases(),
     ]
     .into_iter()

@@ -79,10 +79,15 @@ From the SDK release notes:
 - [x] [XPLMHost](https://developer.x-plane.com/sdk/XPLMHost/)
 	- [x] Empty API
 - [ ] [XPStandardWidgets](https://developer.x-plane.com/sdk/XPStandardWidgets/)
+	- every class but general graphics: builders, class operations and typed events ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
 - [ ] [XPUIGraphics](https://developer.x-plane.com/sdk/XPUIGraphics/)
-- [ ] [XPWidgetDefs](https://developer.x-plane.com/sdk/XPWidgetDefs/)
+	- not planned for now: only useful for custom widgets (plan 20)
+- [x] [XPWidgetDefs](https://developer.x-plane.com/sdk/XPWidgetDefs/)
+	- messages, dispatch modes and core properties; the mouse, key and geometry-change structs are not wrapped
 - [ ] [XPWidgets](https://developer.x-plane.com/sdk/XPWidgets/)
+	- everything but custom widget classes and `XPGetWidgetForLocation` ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
 - [ ] [XPWidgetUtils](https://developer.x-plane.com/sdk/XPWidgetUtils/)
+	- `XPUFixedLayout`, `XPUMoveWidgetBy`, `XPUDefocusKeyboard`; the others are not planned for now (plan 20)
 
 ## Progress
 
@@ -1001,6 +1006,89 @@ Here is the API for working with features.
 | ✅ | XPLMEraseWeatherAtLocation | `WeatherBatch::erase_at_location` |
 | ✅ | XPLMSetWeatherAtAirport | `WeatherBatch::set_at_airport` |
 | ✅ | XPLMEraseWeatherAtAirport | `WeatherBatch::erase_at_airport` |
+
+---
+
+### XPStandardWidgets
+
+| Status | Function/Symbol Name | Notes |
+| --- | --- | --- |
+| ✅ | xpWidgetClass_* | `WidgetClass` (all but general graphics) |
+| ✅ | xpWidgetClass_MainWindow, xpMainWindowStyle_*, xpProperty_MainWindowType, xpProperty_MainWindowHasCloseBoxes | `MainWindow` builder, `MainWindowStyle` |
+| ✅ | xpMessage_CloseButtonPushed | `WidgetEvent::CloseButtonPushed` |
+| ✅ | xpWidgetClass_SubWindow, xpSubWindowStyle_*, xpProperty_SubWindowType | `SubWindow` builder, `SubWindowStyle` |
+| ✅ | xpWidgetClass_Button, xpPushButton …, xpButtonBehavior*, xpProperty_ButtonType, xpProperty_ButtonBehavior | `Button` builder (`push`, `check_box`, `radio`, `new`), `ButtonType`, `ButtonBehavior` |
+| ✅ | xpProperty_ButtonState | `WidgetRef::is_checked`, `set_checked`; `Button::checked` |
+| ✅ | xpMsg_PushButtonPressed | `WidgetEvent::PushButtonPressed` |
+| ✅ | xpMsg_ButtonStateChanged | `WidgetEvent::ButtonStateChanged` |
+| ✅ | xpWidgetClass_TextField, xpTextEntryField …, xpProperty_TextFieldType, xpProperty_PasswordMode, xpProperty_MaxCharacters | `TextField` builder, `TextFieldStyle`; the text is the descriptor |
+| ✅ | xpProperty_EditFieldSelStart, xpProperty_EditFieldSelEnd | `WidgetRef::text_selection`, `set_text_selection` |
+| ❌ | xpProperty_EditFieldSelDragStart, xpProperty_ScrollPosition, xpProperty_Font, xpProperty_ActiveEditSide | internal or rarely needed; `property_raw` reaches them |
+| ✅ | xpMsg_TextFieldChanged | `WidgetEvent::TextFieldChanged` |
+| ✅ | xpWidgetClass_ScrollBar, xpScrollBarType*, xpProperty_ScrollBarType, xpProperty_ScrollBarPageAmount | `ScrollBar` builder (`slider`, `page_amount`), `ScrollBarStyle` |
+| ✅ | xpProperty_ScrollBarSliderPosition, xpProperty_ScrollBarMin, xpProperty_ScrollBarMax | `WidgetRef::scroll_position`, `set_scroll_position`, `scroll_range`, `set_scroll_range` |
+| ❌ | xpProperty_ScrollBarSlop | internal to X-Plane |
+| ✅ | xpMsg_ScrollBarSliderPositionChanged | `WidgetEvent::ScrollBarMoved` |
+| ✅ | xpWidgetClass_Caption, xpProperty_CaptionLit | `Caption` builder (`lit`) |
+| ❌ | xpWidgetClass_GeneralGraphics, xpShip …, xpProperty_GeneralGraphicsType | not planned for now (plan 20): a fixed set of icons |
+| ✅ | xpWidgetClass_Progress, xpProperty_ProgressPosition, xpProperty_ProgressMin, xpProperty_ProgressMax | `ProgressBar` builder; `WidgetRef::progress_position`, `set_progress_position`, `progress_range`, `set_progress_range` |
+
+### XPWidgetUtils
+
+| Status | Function/Symbol Name | Notes |
+| --- | --- | --- |
+| ❌ | XPWidgetCreate_t, XPUCreateWidgets | not planned: the builders in `xplmwrap_standard_widgets` do its job |
+| ✅ | XPUMoveWidgetBy | `WidgetRef::move_by` |
+| ✅ | XPUFixedLayout | `WidgetRef::keep_children_in_place` |
+| ❌ | XPUSelectIfNeeded | not planned for now (plan 20) |
+| ✅ | XPUDefocusKeyboard | `WidgetRef::defocus_keyboard_on_click` (called from the crate's widget callback, as the SDK requires); `give_keyboard_focus_to_xplane` does the same at once |
+| ❌ | XPUDragWidget | not planned for now (plan 20) |
+
+### XPWidgetDefs
+
+| Status | Function/Symbol Name | Notes |
+| --- | --- | --- |
+| ✅ | XPWidgetMessage (`xpMsg_*`) | `WidgetMessage` (the core messages); any number in `RawWidgetMessage` |
+| ✅ | xpMsg_UserStart | `WIDGET_MESSAGE_USER_START` |
+| ✅ | XPDispatchMode | `DispatchMode` |
+| ✅ | XPWidgetPropertyID (`xpProperty_*`) | `WidgetProperty` (the core properties); any number with `property_raw` |
+| ✅ | xpProperty_UserStart | `WIDGET_PROPERTY_USER_START` |
+| ✳️ | XPWidgetFunc_t | a closure given to `WidgetRef::on_message`; returns `MessageHandled` |
+| ✳️ | XPWidgetID | `Widget` (owns a root) and `WidgetRef` (a checked handle) |
+| ❌ | XPMouseState_t, XPKeyState_t, XPWidgetGeometryChange_t | not wrapped: a raw message passes its parameters on as numbers |
+
+### XPWidgets
+
+| Status | Function/Symbol Name | Notes |
+| --- | --- | --- |
+| ✅ | XPCreateWidget | `Widget::create_root`, `WidgetRef::create_child` |
+| ❌ | XPCreateCustomWidget | custom widget classes are not planned for now (plan 20) |
+| ✅ | XPDestroyWidget | `Drop` for `Widget` (with its children) |
+| ✅ | XPSendMessageToWidget | `WidgetRef::send_message` |
+| ✅ | XPPlaceWidgetWithin | `WidgetRef::place_within` (refuses a root widget, which the SDK forbids) |
+| ✅ | XPCountChildWidgets | `WidgetRef::children` |
+| ✅ | XPGetNthChildWidget | `WidgetRef::children` |
+| ✅ | XPGetParentWidget | `WidgetRef::parent` |
+| ✅ | XPShowWidget | `WidgetRef::show` |
+| ✅ | XPHideWidget | `WidgetRef::hide` |
+| ✅ | XPIsWidgetVisible | `WidgetRef::is_visible` |
+| ✅ | XPFindRootWidget | `WidgetRef::root` |
+| ✅ | XPBringRootWidgetToFront | `WidgetRef::bring_to_front` |
+| ✅ | XPIsWidgetInFront | `WidgetRef::is_in_front` |
+| ✅ | XPGetWidgetGeometry | `WidgetRef::geometry` |
+| ✅ | XPSetWidgetGeometry | `WidgetRef::set_geometry` |
+| ❌ | XPGetWidgetForLocation | not planned for now (plan 20) |
+| ✅ | XPGetWidgetExposedGeometry | `WidgetRef::exposed_geometry` |
+| ✅ | XPSetWidgetDescriptor | `WidgetRef::set_descriptor` |
+| ✅ | XPGetWidgetDescriptor | `WidgetRef::descriptor` |
+| ✅ | XPGetWidgetUnderlyingWindow | `WidgetRef::underlying_window` → `WindowRef` (feature `xplm440`, for `WindowRef`) |
+| ✅ | XPSetWidgetProperty | `WidgetRef::set_property`, `set_property_raw`, `set_enabled` |
+| ✅ | XPGetWidgetProperty | `WidgetRef::property`, `property_raw`, `is_enabled` |
+| ✅ | XPSetKeyboardFocus | `WidgetRef::take_keyboard_focus` |
+| ✅ | XPLoseKeyboardFocus | `WidgetRef::lose_keyboard_focus` |
+| ✅ | XPGetWidgetWithFocus | `widget_with_keyboard_focus`, `WidgetRef::has_keyboard_focus` |
+| ✳️ | XPAddWidgetCallback | added to every widget the crate creates (destruction tracking and `on_message`) |
+| ❌ | XPGetWidgetClassFunc | custom widget classes are not planned for now (plan 20) |
 
 ---
 

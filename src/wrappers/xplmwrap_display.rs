@@ -509,6 +509,12 @@ pub struct WindowRef {
 
 #[cfg(feature = "xplm440")]
 impl WindowRef {
+    /// A handle for a window ID X-Plane returned (e.g. a widget tree's window). The caller makes
+    /// sure the window exists while the handle is used.
+    pub(crate) fn from_raw(id: XPLMWindowID) -> Self {
+        Self { id }
+    }
+
     /// The raw `XPLMWindowID`.
     #[must_use]
     pub fn as_raw(&self) -> XPLMWindowID {

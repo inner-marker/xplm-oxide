@@ -183,3 +183,9 @@ required-features = ["xplm420"]
 [[example]]
 name = "ex18_map_trail"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "ex19_widgets"
+crate-type = ["cdylib"]
+# `WidgetRef::underlying_window` returns a `WindowRef` (XPLM 4.4), for the Pop out button.
+required-features = ["xplm440"]
