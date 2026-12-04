@@ -101,6 +101,7 @@ Shared helpers live in `src/utils.rs`. Add new general helpers there, not in the
 | `utils::c_buf_to_string` | Reading a NUL-padded C string out of a buffer X-Plane filled in |
 | `utils::catch_panic` | Wrapping every `extern "C"` callback body |
 | `utils::free_callback_state` | Freeing a handle's callback state (a `RefCell` passed to X-Plane as the refcon) in `Drop`, leaking it with a log line if the handle is dropped inside its own callback |
+| `utils::free_unless_in_use` | The same, for callback state that isn't a single `RefCell` (you say how to tell it's in use) |
 | `log!`, `log_to!`, `utils::log_to`, `utils::xplane_log`, `utils::plugin_file_log` | Logging to `Log.txt` and/or the plugin's log file |
 | `MyPlugin::with_state`, `PluginState` (`src/plugin.rs`) | Reaching the plugin struct from a callback (handle `StateError::Busy`) |
 

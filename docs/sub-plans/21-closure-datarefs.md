@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Datarefs backed by closures").
 
-**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); waiting for approval to start.**
+**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunk 1 done.**
 
 ## Why
 
@@ -160,6 +160,22 @@ An in-sim checklist for `ex20`, at the end of the plan.
 4. **`ex20_closure_datarefs`,** README row, in-sim checklist.
 
 No new dependencies. Nothing behind a feature (XPLM 1.x).
+
+## As built
+
+Chunk 1 (int, float and double):
+
+- **Module:** `src/wrappers/xplmwrap_data_access/published.rs`, a child of `xplmwrap_data_access` (still one module per header; the parent file is 2400 lines already). `PublishedDataRef`, `PublishedDataRefBuilder` and `PublishError` are re-exported with the rest of the module.
+- **Builder:** `PublishedDataRef::builder(name)`, then `read_int` / `write_int`, `read_float` / `write_float`, `read_double` / `write_double`, and the `*_plugin_fn::<T>` form of each (a `fn(&mut T) -> V` / `fn(&mut T, V)`), then `register()`. A second closure for the same type replaces the first.
+- **`PublishError`** (new, rather than new variants on `DataRefCreateError`, which isn't `#[non_exhaustive]`): `NameContainsNul`, `NoReadClosure`, `WriteWithoutRead(type)`, `RegisterFailed`. The closure checks run before anything is sent to X-Plane.
+- **`PublishedDataRef`:** `name()`, `data_types()`, `is_writable()`. `Drop` unregisters, then frees the closures, or leaks them with a log line if dropped inside one of them.
+- **Trampolines:** one generic `read_trampoline::<V>` / `write_trampoline::<V>` for `i32`, `f32` and `f64`, each in `catch_panic`. The refcon is a `Shared` holding the closures (in a `RefCell`), the last value of each type (atomics; floats as bits), the registering thread, and the log-once flags.
+- **Fallback (decision 3):** a re-entrant call, an unreachable plugin struct (`Busy`, `NotLoaded`) or a panic gives the reader the last value (0 before the first read) and drops a write. The first fallback is logged once per dataref (a panic is logged by `catch_panic` every time, as for every callback).
+- **Main-thread check:** a call on a thread other than the registering one is refused (last value; nothing else touched but atomics) and logged once, by the next call on the main thread (logging isn't safe off it).
+- **Helper:** `utils::free_unless_in_use`, a generalised `free_callback_state` (which now calls it) for state that isn't one `RefCell`; added to the helper table in `AGENTS.md`.
+- **Docs:** `PublishedDataRef`'s doc comment says when the closures run, the cost guidance, and the fallbacks, with an example.
+- **Unit tests (11):** the builder's checks; a read runs its closure and keeps the last value; re-entrant and `Busy` reads fall back; a write reaches its closure; the last values round-trip exactly; the owner thread.
+- **`PROGRESS.md`:** the accessor rows name `PublishedDataRef`; they stay ✳️ until arrays are done.
 
 ## Decisions (2026-12-04)
 

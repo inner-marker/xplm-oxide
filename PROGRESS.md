@@ -157,20 +157,20 @@ New struct fields are listed as `Struct.field`, since an existing wrapper has to
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| ✳️ | XPLMGetDatai_f | method of respective type struct |
-| ✳️ | XPLMSetDatai_f | method of respective type struct |
-| ✳️ | XPLMGetDataf_f | method of respective type struct |
-| ✳️ | XPLMSetDataf_f | method of respective type struct |
-| ✳️ | XPLMGetDatad_f | method of respective type struct |
-| ✳️ | XPLMSetDatad_f | method of respective type struct |
+| ✳️ | XPLMGetDatai_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
+| ✳️ | XPLMSetDatai_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
+| ✳️ | XPLMGetDataf_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
+| ✳️ | XPLMSetDataf_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
+| ✳️ | XPLMGetDatad_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
+| ✳️ | XPLMSetDatad_f | the value-backed `create` accessors, and `PublishedDataRef`'s closures ([plan 21](docs/sub-plans/21-closure-datarefs.md)) |
 | ✳️ | XPLMGetDatavi_f | method of respective type struct |
 | ✳️ | XPLMSetDatavi_f | method of respective type struct |
 | ✳️ | XPLMGetDatavf_f | method of respective type struct |
 | ✳️ | XPLMSetDatavf_f | method of respective type struct |
 | ✳️ | XPLMGetDatab_f | method of respective type struct |
 | ✳️ | XPLMSetDatab_f | method of respective type struct |
-| ✳️ | XPLMRegisterDataAccessor | method of respective type struct for each type |
-| ✳️ | XPLMUnregisterDataAccessor | method of respective type struct for each type |
+| ✳️ | XPLMRegisterDataAccessor | the value-backed `create` on each type, and `PublishedDataRefBuilder::register` (closures; int, float and double so far, arrays in plan 21 chunk 2) |
+| ✳️ | XPLMUnregisterDataAccessor | on drop of a created dataref or a `PublishedDataRef` |
 
 #### SHARING DATA BETWEEN MULTIPLE PLUGINS
 

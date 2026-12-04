@@ -154,15 +154,33 @@ pub fn catch_panic<R>(context: &str, fallback: R, callback: impl FnOnce() -> R) 
 /// `state` must come from `Box::into_raw` or `Box::leak` of a `Box<RefCell<T>>`, must not have
 /// been freed already, and X-Plane must no longer call the callbacks that use it.
 pub(crate) unsafe fn free_callback_state<T>(state: NonNull<RefCell<T>>, owner: &str) -> bool {
+    // SAFETY: passed on from the caller, whose guarantees are the same.
+    unsafe { free_unless_in_use(state, |cell| cell.try_borrow_mut().is_err(), owner) }
+}
+
+/// [`free_callback_state`] for state that isn't a single `RefCell`: `in_use` says whether one of
+/// its callbacks is running right now (e.g. a `RefCell` field is borrowed). Frees the box if not;
+/// leaks it with a log line naming `owner` if so.
+///
+/// Returns whether the state was freed.
+///
+/// # Safety
+///
+/// `state` must come from `Box::into_raw` or `Box::leak`, must not have been freed already, and
+/// X-Plane must no longer call the callbacks that use it.
+pub(crate) unsafe fn free_unless_in_use<T>(
+    state: NonNull<T>,
+    in_use: impl FnOnce(&T) -> bool,
+    owner: &str,
+) -> bool {
     // SAFETY: the caller guarantees `state` is a live box.
-    let in_use = unsafe { state.as_ref() }.try_borrow_mut().is_err();
-    if in_use {
+    if in_use(unsafe { state.as_ref() }) {
         log(&format!(
             "[xplm-oxide] {owner} dropped inside its own callback; its callback state was leaked\n"
         ));
         false
     } else {
-        // SAFETY: a live box (caller's guarantee) that nothing borrows, and X-Plane no longer
+        // SAFETY: a live box (caller's guarantee) that no callback is using, and X-Plane no longer
         // calls into it.
         drop(unsafe { Box::from_raw(state.as_ptr()) });
         true
