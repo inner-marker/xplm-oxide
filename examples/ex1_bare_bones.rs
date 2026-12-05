@@ -6,8 +6,17 @@
 
 use xplm_oxide::prelude::*;
 
-/// Minimal plugin struct
-#[xplm_plugin]
+/// Minimal plugin struct.
+///
+/// `#[xplm_plugin(...)]` makes it a plugin: it reports the name, signature and description to
+/// X-Plane, and generates the five entry points X-Plane calls. With no `new = ...` argument, the
+/// plugin is built with `Default::default()`.
+#[xplm_plugin(
+    name = "Barebones Plugin in Rust",
+    signature = "com.innermarker.xplm-oxide.barebones",
+    description = "A bare-bones plugin example in Rust, demonstrating the use of the xplm-oxide crate."
+)]
+#[derive(Default)]
 pub struct BareBonesPlugin;
 
 impl Plugin for BareBonesPlugin {
@@ -26,13 +35,3 @@ impl Plugin for BareBonesPlugin {
         // log_to!(LogDestination::Both, "Logging to both log files: X-Plane and this plugin's.\n");
     }
 }
-
-// Initialize the plugin with metadata.
-// `#[xplm_plugin]` generates 4 of the 5 required C FFI callbacks; `x_plugin_start!` generates the
-// fifth, `XPluginStart`, which stores the plugin and calls `plugin_start`.
-x_plugin_start!(
-    BareBonesPlugin,
-    "Barebones Plugin in Rust",
-    "com.innermarker.xplm-oxide.barebones",
-    "A bare-bones plugin example in Rust, demonstrating the use of the xplm-oxide crate."
-);

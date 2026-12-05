@@ -1,58 +1,76 @@
 //! Procedural macros for the xplm-oxide crate.
 //!
-//! This crate provides the `#[xplm_plugin]` macro for auto-generating
-//! global plugin state storage and helper functions.
+//! This crate provides the `#[xplm_plugin(...)]` attribute, which turns a struct into an X-Plane
+//! plugin: its storage, and the five entry points X-Plane calls.
+
+mod args;
 
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, parse_macro_input};
 
-/// Macro to auto-generate global plugin state storage and FFI callbacks.
-///
-/// Applied to a struct that implements the `Plugin` trait, this macro:
-/// - Stores the plugin instance in a `thread_local!` on X-Plane's main thread, so the struct's
-///   fields don't have to be `Send`
-/// - Implements `PluginState` for the struct, so plugin code and callbacks reach it with
-///   `MyPlugin::with_state(|plugin| ...)`
-/// - Generates 4 of the 5 required X-Plane FFI callbacks, each of which catches and logs panics
-///   so they never unwind into X-Plane:
-///   - `XPluginStart()` - not implemented. See Notes.
-///   - `XPluginStop()` - calls `plugin_stop()`
-///   - `XPluginEnable()` - calls `plugin_enable()`
-///   - `XPluginDisable()` - calls `plugin_disable()`
-///   - `XPluginReceiveMessage()` - calls `plugin_receive_message()`
-///
-/// # Note
-/// The `XPluginStart()` function still requires metadata setup. Use the `x_plugin_start!`
-/// macro to provide plugin name, signature, and description.
-///
-/// # Example
+use crate::args::PluginArgs;
+
+/// Turns a struct that implements `Plugin` into an X-Plane plugin.
 ///
 /// ```ignore
-/// #[xplm_plugin]
+/// use xplm_oxide::prelude::*;
+///
+/// #[xplm_plugin(
+///     name = "My Plugin",
+///     signature = "com.example.my_plugin",
+///     description = "What it does",
+/// )]
+/// #[derive(Default)]
 /// pub struct MyPlugin {
-///     name: String,
 ///     enabled: bool,
 /// }
 ///
 /// impl Plugin for MyPlugin {
-///     fn plugin_start(&mut self) { }
-///     fn plugin_stop(&mut self) { }
-///     fn plugin_enable(&mut self) { }
-///     fn plugin_disable(&mut self) { }
-///     fn plugin_receive_message(&mut self, msg: PluginMessage) { }
+///     fn plugin_start(&mut self) {}
+///     fn plugin_stop(&mut self) {}
+///     fn plugin_enable(&mut self) {}
+///     fn plugin_disable(&mut self) {}
+///     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 /// }
-///
-/// // Provide metadata and initialize
-/// x_plugin_start!(
-///     MyPlugin::new(),
-///     "My Plugin",
-///     "com.example.myplugin",
-///     "Plugin description"
-/// );
 /// ```
+///
+/// # Arguments
+///
+/// - `name`: the name shown in **Plugin Admin**.
+/// - `signature`: the plugin's unique identifier, reverse-DNS style: at least two dot-separated
+///   parts of letters, digits, `-` and `_`, e.g. `com.example.my_plugin`. Other plugins find this
+///   one by it.
+/// - `description`: a one-line description, shown in **Plugin Admin**.
+/// - `new` (optional): a function taking no arguments and returning the plugin, e.g.
+///   `new = MyPlugin::new`. Without it, the plugin is built with `Default::default()`.
+///
+/// The strings are checked when the plugin compiles: each must fit X-Plane's 256-byte buffers
+/// and contain no NUL byte, the name mustn't be empty, and the signature must be reverse-DNS.
+///
+/// # What it generates
+///
+/// - Storage for the plugin in a `thread_local!` on X-Plane's main thread, so the struct's fields
+///   don't have to be `Send`, and a `PluginState` impl, so plugin code and callbacks reach it with
+///   `MyPlugin::with_state(|plugin| ...)`.
+/// - X-Plane's five entry points, each catching and logging panics so they never unwind into
+///   X-Plane:
+///   - `XPluginStart`: reports the name, signature and description, starts the plugin's file
+///     logger, turns on native paths, builds the plugin and calls `plugin_start`;
+///   - `XPluginStop`: calls `plugin_stop`, then drops the plugin;
+///   - `XPluginEnable`, `XPluginDisable`: call `plugin_enable` and `plugin_disable`;
+///   - `XPluginReceiveMessage`: calls `plugin_receive_message`.
+///
+/// Without arguments (`#[xplm_plugin]`), `XPluginStart` isn't generated and `x_plugin_start!`
+/// must provide it. That form is going away (plan 22).
 #[proc_macro_attribute]
-pub fn xplm_plugin(_attr: TokenStream, input: TokenStream) -> TokenStream {
+pub fn xplm_plugin(attr: TokenStream, input: TokenStream) -> TokenStream {
+    // The old form, kept until every plugin has moved to the arguments (plan 22, chunk 2).
+    let args = if attr.is_empty() {
+        None
+    } else {
+        Some(parse_macro_input!(attr as PluginArgs))
+    };
     let input = parse_macro_input!(input as DeriveInput);
 
     let struct_name = &input.ident;
@@ -73,8 +91,8 @@ pub fn xplm_plugin(_attr: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
-    // Generate the 4 FFI callbacks (XPluginStart comes from `x_plugin_start!`). Each one catches
-    // panics: a panic must never unwind into X-Plane, which would abort the process.
+    // The other four entry points. Each one catches panics: a panic must never unwind into
+    // X-Plane, which would abort the process.
     let ffi_callbacks = quote! {
         /// X-Plane's `XPluginStop` entry point, generated by `#[xplm_plugin]`: runs
         /// `plugin_stop`, then shuts the plugin's file logger down.
@@ -121,11 +139,56 @@ pub fn xplm_plugin(_attr: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
+    let start = args.map(|args| xplugin_start(struct_name, &args));
+
     let expanded = quote! {
         #struct_tokens
         #state
+        #start
         #ffi_callbacks
     };
 
     TokenStream::from(expanded)
+}
+
+/// The generated `XPluginStart`: a thin call into `xplm_oxide::plugin::run_xplugin_start`, which
+/// does the work (and catches panics).
+fn xplugin_start(struct_name: &syn::Ident, args: &PluginArgs) -> impl quote::ToTokens + use<> {
+    let PluginArgs {
+        name,
+        signature,
+        description,
+        new,
+    } = args;
+    let make_plugin = new.as_ref().map_or_else(
+        || quote! { <#struct_name as ::core::default::Default>::default },
+        |path| quote! { #path },
+    );
+    quote! {
+        /// X-Plane's `XPluginStart` entry point, generated by `#[xplm_plugin]`: reports the
+        /// plugin's name, signature and description, then builds and starts the plugin.
+        // X-Plane is the only caller, and always passes three 256-byte buffers.
+        #[allow(clippy::not_unsafe_ptr_arg_deref)]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn XPluginStart(
+            out_name: *mut ::core::ffi::c_char,
+            out_signature: *mut ::core::ffi::c_char,
+            out_description: *mut ::core::ffi::c_char,
+        ) -> ::core::ffi::c_int {
+            // SAFETY: X-Plane passes three writable 256-byte buffers.
+            unsafe {
+                ::xplm_oxide::plugin::run_xplugin_start::<#struct_name>(
+                    out_name,
+                    out_signature,
+                    out_description,
+                    ::xplm_oxide::plugin::PluginMetadata {
+                        name: #name,
+                        signature: #signature,
+                        description: #description,
+                    },
+                    #make_plugin,
+                )
+            }
+        }
+    }
 }
