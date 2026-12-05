@@ -116,7 +116,12 @@ impl SimData {
 }
 
 /// The plugin's state: the loaded objects and their instances.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Instances Example",
+    signature = "com.innermarker.xplm-oxide.ex13_instances",
+    description = "Animated giants drawn with the XPLM instance API.",
+    new = InstancesExample::new,
+)]
 pub struct InstancesExample {
     /// The giant's custom datarefs. Kept so they stay registered while the object is in use.
     /// Their own values are never read for an instance; they only have to exist.
@@ -390,10 +395,3 @@ impl Plugin for InstancesExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    InstancesExample::new(),
-    "Instances Example",
-    "com.innermarker.xplm-oxide.ex13_instances",
-    "Animated giants drawn with the XPLM instance API."
-);

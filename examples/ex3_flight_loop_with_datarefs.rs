@@ -9,7 +9,12 @@
 use xplm_oxide::prelude::*;
 
 /// The plugin's state: the flight loop and the datarefs it uses.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Flight Loop with Datarefs Example in Rust",
+    signature = "com.innermarker.xplm-oxide.flight_loop_with_datarefs_example",
+    description = "A flight loop example that demonstrates creating, finding, reading, and writing datarefs.",
+    new = FlightLoopWithDatarefsExample::new,
+)]
 pub struct FlightLoopWithDatarefsExample {
     // We want a flight loop. This will let us do some processing every so often
     // durring X-Plane's run. We can have the flight loop run every so many frames,
@@ -136,10 +141,3 @@ impl Plugin for FlightLoopWithDatarefsExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    FlightLoopWithDatarefsExample::new(),
-    "Flight Loop with Datarefs Example in Rust",
-    "com.innermarker.xplm-oxide.flight_loop_with_datarefs_example",
-    "A flight loop example that demonstrates creating, finding, reading, and writing datarefs."
-);

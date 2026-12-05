@@ -246,9 +246,8 @@ pub(crate) fn log_state_error(context: &str, err: StateError) {
     crate::utils::log(&format!("[xplm-oxide] {context}: {err}\n"));
 }
 
-// Entry points. `x_plugin_start!` and `#[xplm_plugin]` generate the `XPlugin*` functions, which
-// call these, each inside `catch_panic`. They live here, not in the macros, so both macro styles
-// share one implementation.
+// Entry points. `#[xplm_plugin(...)]` generates the `XPlugin*` functions, which call these, each
+// inside `catch_panic`. They live here, not in the macro, so the logic is ordinary, linted Rust.
 
 /// `XPluginStart`: check the X-Plane version, store the plugin, then call its `plugin_start`.
 ///

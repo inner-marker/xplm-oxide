@@ -22,7 +22,12 @@
 use xplm_oxide::prelude::*;
 
 /// The plugin's state: the menu, its items' indexes and the battery dataref.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "ex7 Menus Example",
+    signature = "com.innermarker.xplm-oxide.ex7_menus",
+    description = "Demonstrates the xplm-oxide menu API.",
+    new = MenusExample::new,
+)]
 pub struct MenusExample {
     /// Menu handle
     menu: Option<Menu>,
@@ -196,14 +201,6 @@ impl Plugin for MenusExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-// Required macro to define the plugin entry point. This is where we create our plugin instance.
-x_plugin_start!(
-    MenusExample::new(),
-    "ex7 Menus Example",
-    "com.innermarker.xplm-oxide.ex7_menus",
-    "Demonstrates the xplm-oxide menu API."
-);
 
 /// Called when the user clicks "Say Hello".
 fn say_hello() {

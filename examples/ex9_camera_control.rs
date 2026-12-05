@@ -22,7 +22,12 @@
 use xplm_oxide::prelude::*;
 
 /// The plugin's state: the camera handle, the menu and the aircraft's position datarefs.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Camera Control Example",
+    signature = "com.innermarker.camera_control",
+    description = "A camera control example in Rust, demonstrating the use of the xplm-oxide crate.",
+    new = CameraControlPlugin::new,
+)]
 pub struct CameraControlPlugin {
     /// Controls the camera while `Some`. Dropping it gives the camera back.
     camera_control: Option<CameraControlHandle>,
@@ -254,10 +259,3 @@ impl Plugin for CameraControlPlugin {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    CameraControlPlugin::new(),
-    "Camera Control Example",
-    "com.innermarker.camera_control",
-    "A camera control example in Rust, demonstrating the use of the xplm-oxide crate."
-);

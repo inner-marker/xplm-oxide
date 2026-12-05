@@ -60,17 +60,9 @@ use crate::args::PluginArgs;
 ///   - `XPluginStop`: calls `plugin_stop`, then drops the plugin;
 ///   - `XPluginEnable`, `XPluginDisable`: call `plugin_enable` and `plugin_disable`;
 ///   - `XPluginReceiveMessage`: calls `plugin_receive_message`.
-///
-/// Without arguments (`#[xplm_plugin]`), `XPluginStart` isn't generated and `x_plugin_start!`
-/// must provide it. That form is going away (plan 22).
 #[proc_macro_attribute]
 pub fn xplm_plugin(attr: TokenStream, input: TokenStream) -> TokenStream {
-    // The old form, kept until every plugin has moved to the arguments (plan 22, chunk 2).
-    let args = if attr.is_empty() {
-        None
-    } else {
-        Some(parse_macro_input!(attr as PluginArgs))
-    };
+    let args = parse_macro_input!(attr as PluginArgs);
     let input = parse_macro_input!(input as DeriveInput);
 
     let struct_name = &input.ident;
@@ -139,7 +131,7 @@ pub fn xplm_plugin(attr: TokenStream, input: TokenStream) -> TokenStream {
         }
     };
 
-    let start = args.map(|args| xplugin_start(struct_name, &args));
+    let start = xplugin_start(struct_name, &args);
 
     let expanded = quote! {
         #struct_tokens

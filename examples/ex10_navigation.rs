@@ -12,7 +12,12 @@
 use xplm_oxide::prelude::*;
 
 /// The plugin's state.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Navigation Example",
+    signature = "com.innermarker.xplm-oxide.navigation_demo",
+    description = "A plugin showing the navaid database, FMS and GPS functions in XPLMNavigation.h.",
+    new = NavigationDemoPlugin::new,
+)]
 pub struct NavigationDemoPlugin {
     /// Lat, Lon datarefs of the user's aircraft
     plane_lat: Option<DataRefDouble>,
@@ -147,10 +152,3 @@ impl Plugin for NavigationDemoPlugin {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    NavigationDemoPlugin::new(),
-    "Navigation Example",
-    "com.innermarker.xplm-oxide.navigation_demo",
-    "A plugin showing the navaid database, FMS and GPS functions in XPLMNavigation.h."
-);

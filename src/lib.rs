@@ -89,10 +89,7 @@ pub mod prelude {
     pub use crate::imgui::{
         ImguiConfig, ImguiError, ImguiWindow, KeyboardFocus, dear_imgui, focus_ring,
     };
-    pub use crate::{
-        dbg_xp, dbg_xp_msg, log, log_plugin, log_to, log_xplane, x_plugin_disable, x_plugin_enable,
-        x_plugin_receive_message, x_plugin_start, x_plugin_stop,
-    };
+    pub use crate::{dbg_xp, dbg_xp_msg, log, log_plugin, log_to, log_xplane};
     pub use crate::{plugin::*, utils::*, wrappers::*};
     pub use crate::{plugin_info, xplm_plugin};
 }

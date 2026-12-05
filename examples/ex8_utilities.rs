@@ -9,7 +9,12 @@
 use xplm_oxide::prelude::*;
 
 /// Minimal plugin struct
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "XPLM Utilities Demo",
+    signature = "com.innermarker.xplm-oxide.utilities_demo",
+    description = "A plugin showing some of the assorted utility functions in XPLMUtilities.h.",
+    new = UtilitiesDemoPlugin::new,
+)]
 pub struct UtilitiesDemoPlugin {
     /// Flight loop handle
     flight_loop: Option<FlightLoop>,
@@ -175,11 +180,3 @@ impl Plugin for UtilitiesDemoPlugin {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-// Initialize the plugin with metadata and state.
-x_plugin_start!(
-    UtilitiesDemoPlugin::new(),
-    "XPLM Utilities Demo",
-    "com.innermarker.xplm-oxide.utilities_demo",
-    "A plugin showing some of the assorted utility functions in XPLMUtilities.h."
-);

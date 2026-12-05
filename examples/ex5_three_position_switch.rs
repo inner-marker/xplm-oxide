@@ -29,7 +29,12 @@
 
 use xplm_oxide::prelude::*;
 
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Three Position Switch Example",
+    signature = "com.innermarker.xplm-oxide.three_position_switch_example",
+    description = "An example plugin that demonstrates a three position switch using datarefs, commands, and a flight loop.",
+    new = ThreePositionSwitchPlugin::new,
+)]
 struct ThreePositionSwitchPlugin {
     // Datarefs
     battery_on_dr: Option<DataRefInt>,
@@ -366,10 +371,3 @@ impl Plugin for ThreePositionSwitchPlugin {
         );
     }
 }
-
-x_plugin_start!(
-    ThreePositionSwitchPlugin::new(),
-    "Three Position Switch Example",
-    "com.innermarker.xplm-oxide.three_position_switch_example",
-    "An example plugin that demonstrates a three position switch using datarefs, commands, and a flight loop."
-);

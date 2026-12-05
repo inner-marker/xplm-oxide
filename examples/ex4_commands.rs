@@ -11,7 +11,12 @@
 use xplm_oxide::prelude::*;
 
 /// The plugin's state: the commands it created or handles.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Commands Example in Rust",
+    signature = "com.innermarker.xplm-oxide.commands_example",
+    description = "An example plugin demonstrating command find/create/callback handling.",
+    new = CommandsExample::new,
+)]
 pub struct CommandsExample {
     sim_pause_toggle_cmd: Option<Command>,
     custom_command: Option<Command>,
@@ -97,10 +102,3 @@ impl Plugin for CommandsExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    CommandsExample::new(),
-    "Commands Example in Rust",
-    "com.innermarker.xplm-oxide.commands_example",
-    "An example plugin demonstrating command find/create/callback handling."
-);

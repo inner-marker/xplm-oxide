@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Merge `x_plugin_start!` into `#[xplm_plugin(…)]`"), after [04-plugin-state.md](archive/04-plugin-state.md).
 
-**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunk 1 done.**
+**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–2 done; waiting for the in-sim checklist.**
 
 ## Why
 
@@ -77,6 +77,24 @@ Chunk 1:
 - **Transition:** `#[xplm_plugin]` with no arguments still works as before (no `XPluginStart`; `x_plugin_start!` provides it), so the other examples build until chunk 2.
 - **`ex1_bare_bones`** is on the new form already, as the end-to-end check: it builds, exports all five entry points (`nm`), and passes clippy. A bad signature there gives the error at the argument.
 - **Tests:** 9 parser unit tests in the macro crate (good input in any order, with `new`; missing, unknown, repeated and wrongly typed arguments; NUL and length; empty name; signatures accepted and refused), and 3 in `src/plugin.rs` for `PluginMetadata`'s run-time checks.
+
+Chunk 2:
+
+- **Examples:** all 20 others moved to `#[xplm_plugin(name = …, signature = …, description = …, new = X::new)]` (each keeps its `new()`), and the comments around the old `x_plugin_start!` calls are gone (`ex2`'s explanation is rewritten for the attribute). Names, signatures and descriptions are unchanged.
+- **Test bench:** the attribute needs a string literal, so the signature is written there and in `SIGNATURE`; `plugin::plugin_info_matches_signature` and `find_by_signature_returns_my_id` check X-Plane reports `SIGNATURE`, so the two can't drift apart unnoticed.
+- **Removed (decision 2):** `x_plugin_start!`, `x_plugin_stop!`, `x_plugin_enable!`, `x_plugin_disable!`, `x_plugin_receive_message!` (`src/macros.rs` now holds only the logging macros), and their prelude exports. `#[xplm_plugin]` without arguments is now a compile error ("missing argument `name = …`").
+- **Docs:** the README's plugin skeleton and native-paths note, the workspace table, the `xplmwrap_display` window example, and the mentions in `xplmwrap_plugin`, `xplmwrap_planes`, `imgui::config` and `plugin.rs`. Archived plans still describe `x_plugin_start!` as it was then.
+
+## In-sim checklist
+
+1. **Intended behaviour:** every example loads in X-Plane with the same name, signature and description as before; the test bench passes in full.
+2. **Setup:** install every example: `python3 scripts/install_plugin.py --all` (or each one by name). Start a flight.
+3. **Steps:**
+   1. Open **Plugins → Plugin Admin**. Expected: all 21 examples listed, enabled, with their usual names and descriptions (e.g. "XPLM Oxide Test Bench", "Barebones Plugin in Rust", "Closure Datarefs Example").
+   2. Search `Log.txt` for `XPluginStart` and `Not starting`. Expected: no match (no plugin failed to start).
+   3. Test bench → **Run all tests**. Expected: 180 passed, 0 failed, including `plugin::plugin_info_matches_signature`, `find_by_signature_returns_my_id` and `native_paths_feature_is_enabled`, and the `data_access` tests that find `ex14` by its signature.
+   4. **Reload plugins** from the test bench. Expected: no crash; every plugin comes back.
+4. **If a step fails, capture:** `Log.txt` (search `[xplm-oxide]` and the plugin's name), the test bench's `results.json`, and a screenshot of Plugin Admin.
 
 ## Decisions (2026-12-04)
 

@@ -122,7 +122,12 @@ struct Giant {
 }
 
 /// The plugin's state.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Jumping Giant Example",
+    signature = "com.innermarker.xplm-oxide.ex17_jumping_giant",
+    description = "A giant that jumps and thuds when it lands, demonstrating xplm-oxide's sound API.",
+    new = JumpingGiantExample::new,
+)]
 pub struct JumpingGiantExample {
     /// The giant's custom datarefs; registered before the object loads.
     giant_datarefs: Vec<DataRefFloat>,
@@ -496,10 +501,3 @@ impl Plugin for JumpingGiantExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    JumpingGiantExample::new(),
-    "Jumping Giant Example",
-    "com.innermarker.xplm-oxide.ex17_jumping_giant",
-    "A giant that jumps and thuds when it lands, demonstrating xplm-oxide's sound API."
-);

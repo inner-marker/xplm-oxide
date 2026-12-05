@@ -62,7 +62,12 @@ struct Readings {
 }
 
 /// The plugin's state.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Closure Datarefs Example",
+    signature = "com.innermarker.xplm-oxide.ex20_closure_datarefs",
+    description = "Datarefs backed by closures, demonstrating xplm-oxide.",
+    new = ClosureDatarefsExample::new,
+)]
 pub struct ClosureDatarefsExample {
     /// The `brightness` setting, written and read through its dataref.
     brightness: f32,
@@ -263,10 +268,3 @@ impl Plugin for ClosureDatarefsExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    ClosureDatarefsExample::new(),
-    "Closure Datarefs Example",
-    "com.innermarker.xplm-oxide.ex20_closure_datarefs",
-    "Datarefs backed by closures, demonstrating xplm-oxide."
-);

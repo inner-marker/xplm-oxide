@@ -5,11 +5,16 @@ use xplm_oxide::prelude::*;
 
 /// Basic Plugin
 ///
-/// The macro `#[xplm_plugin]` generates the required C FFI callbacks and
-/// plugin metadata for us, so we just need to implement the `Plugin` trait
-/// for our struct. The only exception is that we need to call the macro
-/// `x_plugin_start!` to initialize the plugin with metadata.
-#[xplm_plugin]
+/// The attribute `#[xplm_plugin(...)]` turns our struct into a plugin: it reports the name,
+/// signature and description to X-Plane, and generates the C entry points X-Plane calls, so we
+/// just need to implement the `Plugin` trait for our struct. `new = ...` names the function that
+/// builds the struct when X-Plane loads the plugin.
+#[xplm_plugin(
+    name = "Flight Loop Plugin Example in Rust",
+    signature = "com.innermarker.xplm-oxide.flight_loop_example",
+    description = "A flight loop plugin example in Rust, demonstrating the use of the xplm-oxide crate.",
+    new = FlightLoopPluginExample::new,
+)]
 pub struct FlightLoopPluginExample {
     every_frame_loop: Option<FlightLoop>,
     every_five_seconds_loop: Option<FlightLoop>,
@@ -21,8 +26,8 @@ pub struct FlightLoopPluginExample {
 /// Specifically, we will have two `Option<FlightLoop>` fields that we will initialize
 /// to `None` here and then populate with actual flight loop callbacks in `plugin_start()`.
 ///
-/// `new()` is called by th e `x_plugin_start!` macro when we initialize the plugin, and
-/// the resulting struct is passed to the macro to set up the plugin behind the scenes.
+/// `new()` is called when X-Plane loads the plugin, because the attribute above names it
+/// (`new = FlightLoopPluginExample::new`).
 impl FlightLoopPluginExample {
     fn new() -> Self {
         Self {
@@ -124,14 +129,3 @@ impl Plugin for FlightLoopPluginExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-// Initialize the plugin with metadata.
-// `#[xplm_plugin]` generates 4 of the 5 required C FFI callbacks. `x_plugin_start!` generates the
-// fifth, `XPluginStart`: it takes our plugin struct and metadata, stores the struct, and calls
-// `plugin_start`.
-x_plugin_start!(
-    FlightLoopPluginExample::new(),
-    "Flight Loop Plugin Example in Rust",
-    "com.innermarker.xplm-oxide.flight_loop_example",
-    "A flight loop plugin example in Rust, demonstrating the use of the xplm-oxide crate."
-);

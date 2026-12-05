@@ -72,7 +72,12 @@ const MENU: &[(&str, Action)] = &[
 ];
 
 /// The plugin's state: its menu, and its access to the AI aircraft while it has it.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Planes Example",
+    signature = "com.innermarker.xplm-oxide.ex15_planes",
+    description = "Starts flights, moves the user's aircraft and takes the AI aircraft, demonstrating xplm-oxide.",
+    new = PlanesExample::new,
+)]
 pub struct PlanesExample {
     menu: Option<Menu>,
     /// Each menu item's index and action.
@@ -361,10 +366,3 @@ impl Plugin for PlanesExample {
         }
     }
 }
-
-x_plugin_start!(
-    PlanesExample::new(),
-    "Planes Example",
-    "com.innermarker.xplm-oxide.ex15_planes",
-    "Starts flights, moves the user's aircraft and takes the AI aircraft, demonstrating xplm-oxide."
-);

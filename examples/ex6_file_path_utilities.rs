@@ -3,7 +3,12 @@
 
 use xplm_oxide::prelude::*;
 
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "File Utilities Plugin Example",
+    signature = "com.innermarker.xplm-oxide.file_utilities_example",
+    description = "An example plugin demonstrating file path utilities in xplm-oxide.",
+    new = FileUtilitiesPlugin::new,
+)]
 struct FileUtilitiesPlugin;
 
 impl FileUtilitiesPlugin {
@@ -49,7 +54,7 @@ impl Plugin for FileUtilitiesPlugin {
         );
 
         // Build the paths below from the system path, so they work on any machine. The system
-        // path ends with a separator. `x_plugin_start!` enables native paths, so these are
+        // path ends with a separator. `#[xplm_plugin]` enables native paths, so these are
         // native paths (POSIX on macOS), not old-style `Disk:Folder:` ones.
 
         // XPLMExtractFileAndPath
@@ -86,10 +91,3 @@ impl Plugin for FileUtilitiesPlugin {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: xplm_oxide::PluginMessage) {}
 }
-
-x_plugin_start!(
-    FileUtilitiesPlugin::new(),
-    "File Utilities Plugin Example",
-    "com.innermarker.xplm-oxide.file_utilities_example",
-    "An example plugin demonstrating file path utilities in xplm-oxide."
-);
