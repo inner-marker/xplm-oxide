@@ -6,7 +6,7 @@ This is an ordered to-do list of what to work on nest. These items are not a ful
 
 - [x] Clippy lints clean-up
 - [x] Clippy lints in examples (`cargo clippy --all-targets --all-features --examples`)
-- [~] CI actions [02-ci.md](sub-plans/02-ci.md)
+- [~] CI actions [02-ci.md](sub-plans/02-ci.md): **off (manual runs only) since 2026-12-05**; testing is on-device.
   - partial. More to do. See the plan for details.
 - [x] Test Bench Plan Phase 2 [01-testbench.md, Phase 2](sub-plans/archive/01-testbench.md#phase-2--multi-frame-tests-result-files-manual-runs-only-)
 - [x] Test Bench Plan Phase 3 [01-testbench.md, Phase 3](sub-plans/archive/01-testbench.md#phase-3--window--panel-graphics-wrappers-native-results-window)

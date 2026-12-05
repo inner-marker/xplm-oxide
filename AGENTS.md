@@ -69,7 +69,7 @@ Use `rg`, not `grep`, for searching.
   - Callbacks reach the plugin struct with `MyPlugin::with_state` (or the `*_plugin_*` helpers). It isn't re-entrant: a callback X-Plane runs synchronously while plugin code is already inside `with_state` (e.g. from `Command::once`) gets `StateError::Busy`. Handle that, and keep state such callbacks need outside the plugin struct (see the design rules in [docs/testbench.md](docs/testbench.md#design-rules)).
 - **Logging:** use the crate's logger (`log!`, `log_to!`, or the functions in `utils`), never `println!`, `eprintln!` or `dbg!`: X-Plane doesn't show standard output.
 - Small, single-purpose functions. Treat Clippy's `too_many_lines` and `cognitive_complexity` warnings as a signal to split.
-- **Formatting:** rustfmt, always. Run `cargo fmt --all` before finishing; settings are in `rustfmt.toml` (four spaces, 100 columns). CI fails on unformatted code. Use `#[rustfmt::skip]` only where hand layout really reads better (e.g. a lookup table), with a comment saying why.
+- **Formatting:** rustfmt, always. Run `cargo fmt --all` before finishing; settings are in `rustfmt.toml` (four spaces, 100 columns). The local checks (below) fail on unformatted code. Use `#[rustfmt::skip]` only where hand layout really reads better (e.g. a lookup table), with a comment saying why.
 
 ### Lint overrides
 
