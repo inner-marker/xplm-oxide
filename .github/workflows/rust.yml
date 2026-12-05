@@ -1,18 +1,21 @@
 # CI for xplm-oxide. See docs/sub-plans/02-ci.md for the reasoning behind each job.
 #
-# CI never runs X-Plane or the in-sim test bench. To save compute it's kept small (plan 19):
-# - every PR into master: one Linux job (fmt, clippy, tests) and cargo deny;
-# - the plugin bundles (all three platforms) only from the "Run workflow" button or a `v*` tag;
-# - a GitHub Release with the bundles on `v*` tags.
-# The rest of the AGENTS.md checks (docs, --no-default-features tests, macOS) run locally.
+# CI never runs X-Plane or the in-sim test bench.
+#
+# **Off since 2026-12-05: manual runs only.** Testing is done on the developer's machine (the
+# AGENTS.md checks) and in-sim. Nothing runs on PRs or tags; the "Run workflow" button (Actions
+# tab) still runs the checks, cargo deny and the plugin bundles for all three platforms.
+# To turn it back on, restore the `pull_request` and `push: tags` triggers below (see
+# docs/sub-plans/02-ci.md), and the required checks in the `master` ruleset.
 
 name: Rust
 
 on:
-  pull_request:
-    branches: [ "master" ]
-  push:
-    tags: [ "v*" ]
+  # Off for now (2026-12-05). When CI is back on:
+  # pull_request:
+  #   branches: [ "master" ]
+  # push:
+  #   tags: [ "v*" ]
   # The "Run workflow" button (Actions tab): the checks plus the plugin bundles, on any branch.
   workflow_dispatch:
 
