@@ -4,7 +4,7 @@
 use crate::xplmwrap_defs::XPLMPluginID;
 use crate::xplmwrap_utilities::SdkVersion;
 use std::cell::RefCell;
-use std::ffi::c_void;
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::fmt;
 use std::mem::ManuallyDrop;
 use std::thread::LocalKey;
@@ -246,9 +246,8 @@ pub(crate) fn log_state_error(context: &str, err: StateError) {
     crate::utils::log(&format!("[xplm-oxide] {context}: {err}\n"));
 }
 
-// Entry points. `x_plugin_start!` and `#[xplm_plugin]` generate the `XPlugin*` functions, which
-// call these, each inside `catch_panic`. They live here, not in the macros, so both macro styles
-// share one implementation.
+// Entry points. `#[xplm_plugin(...)]` generates the `XPlugin*` functions, which call these, each
+// inside `catch_panic`. They live here, not in the macro, so the logic is ordinary, linted Rust.
 
 /// `XPluginStart`: check the X-Plane version, store the plugin, then call its `plugin_start`.
 ///
@@ -312,6 +311,113 @@ pub fn run_plugin_receive_message<T: Plugin + PluginState>(msg: PluginMessage) {
     if let Err(err) = T::with_state(|plugin| plugin.plugin_receive_message(msg)) {
         log_state_error("XPluginReceiveMessage", err);
     }
+}
+
+/// A plugin's name, signature and description, as given to `#[xplm_plugin(...)]`, which reports
+/// them to X-Plane when it loads the plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PluginMetadata {
+    /// The name shown in **Plugin Admin**.
+    pub name: &'static str,
+    /// The plugin's unique identifier, reverse-DNS style (e.g. `com.example.my_plugin`). Other
+    /// plugins find this one by it (`XPLMFindPluginBySignature`).
+    pub signature: &'static str,
+    /// A one-line description, shown in **Plugin Admin**.
+    pub description: &'static str,
+}
+
+/// The size of each buffer X-Plane passes to `XPluginStart`, including the terminating NUL.
+const XPLUGIN_START_BUFFER: usize = 256;
+
+impl PluginMetadata {
+    /// The three strings as C strings, or why one can't be given to X-Plane: it contains a NUL
+    /// byte, or doesn't fit X-Plane's 256-byte buffer with its NUL. (`#[xplm_plugin]` checks
+    /// both at compile time; this is the run-time guard.)
+    fn to_c_strings(self) -> Result<[CString; 3], String> {
+        let fields = [
+            ("name", self.name),
+            ("signature", self.signature),
+            ("description", self.description),
+        ];
+        let mut out = Vec::with_capacity(fields.len());
+        for (field, text) in fields {
+            if text.len() >= XPLUGIN_START_BUFFER {
+                return Err(format!(
+                    "the plugin {field} is {} bytes; X-Plane takes at most {}",
+                    text.len(),
+                    XPLUGIN_START_BUFFER.saturating_sub(1)
+                ));
+            }
+            let c_text = CString::new(text)
+                .map_err(|_| format!("the plugin {field} contains a NUL byte"))?;
+            out.push(c_text);
+        }
+        <[CString; 3]>::try_from(out).map_err(|_| "three strings expected".to_owned())
+    }
+}
+
+/// The body of the `XPluginStart` entry point that `#[xplm_plugin(...)]` generates. Not for
+/// direct use.
+///
+/// Inside `catch_panic`: reports `metadata` to X-Plane, keeps it for [`plugin_info`](crate::plugin_info),
+/// starts the plugin's file logger, turns on native paths (see the README), then builds the
+/// plugin with `make_plugin` and starts it ([`run_plugin_start`]). Returns 1 if the plugin
+/// started, 0 if not, as X-Plane expects.
+///
+/// # Safety
+///
+/// The three pointers must each point to a writable buffer of at least 256 `c_char`s, as X-Plane
+/// passes to `XPluginStart`.
+#[doc(hidden)]
+pub unsafe fn run_xplugin_start<T: Plugin + PluginState>(
+    out_name: *mut c_char,
+    out_signature: *mut c_char,
+    out_description: *mut c_char,
+    metadata: PluginMetadata,
+    make_plugin: impl FnOnce() -> T,
+) -> c_int {
+    // A panic (e.g. in `plugin_start`) must never unwind into X-Plane: it's caught and logged,
+    // and the plugin reports that it failed to start.
+    let started = crate::utils::catch_panic("XPluginStart", false, || {
+        let [name, signature, description] = match metadata.to_c_strings() {
+            Ok(strings) => strings,
+            Err(err) => {
+                crate::utils::xplane_log(&format!("[xplm-oxide] XPluginStart: {err}\n"));
+                return false;
+            }
+        };
+        // SAFETY: the caller guarantees 256-byte buffers, and `to_c_strings` checked each string
+        // fits with its NUL. X-Plane copies them before the plugin can change anything.
+        unsafe {
+            crate::utils::write_c_buffer(out_name, &name);
+            crate::utils::write_c_buffer(out_signature, &signature);
+            crate::utils::write_c_buffer(out_description, &description);
+        }
+        let _ =
+            crate::PLUGIN_METADATA.set((metadata.name, metadata.signature, metadata.description));
+
+        if let Err(err) = crate::utils::init_default_plugin_logger(metadata.signature) {
+            crate::utils::xplane_log(&format!(
+                "failed to initialize plugin file logger for {}: {err}\n",
+                metadata.name
+            ));
+        }
+
+        // Report paths in native form (POSIX on macOS) rather than old `Disk:Folder:` paths,
+        // which Rust's file APIs can't open. X-Plane expects features to be set in
+        // `XPluginStart`; a plugin that wants the old form can turn it off in `plugin_start`.
+        if let Err(err) =
+            crate::wrappers::xplmwrap_plugin::XPLMFeature::UseNativePaths.set_enabled(true)
+        {
+            crate::utils::xplane_log(&format!(
+                "{}: could not enable native paths: {err}\n",
+                metadata.name
+            ));
+        }
+
+        run_plugin_start(make_plugin())
+    });
+    c_int::from(started)
 }
 
 #[cfg(test)]
@@ -514,6 +620,63 @@ mod tests {
         assert_eq!(
             LifecyclePlugin::with_state(|_| ()),
             Err(StateError::NotLoaded)
+        );
+    }
+
+    fn metadata(name: &'static str, signature: &'static str) -> PluginMetadata {
+        PluginMetadata {
+            name,
+            signature,
+            description: "A test plugin",
+        }
+    }
+
+    #[test]
+    fn metadata_becomes_c_strings() {
+        let strings = metadata("Test", "com.example.test").to_c_strings();
+        let texts: Option<Vec<String>> = strings.ok().map(|strings| {
+            strings
+                .iter()
+                .map(|text| text.to_string_lossy().into_owned())
+                .collect()
+        });
+        assert_eq!(
+            texts,
+            Some(vec![
+                "Test".to_owned(),
+                "com.example.test".to_owned(),
+                "A test plugin".to_owned()
+            ])
+        );
+    }
+
+    #[test]
+    fn metadata_with_nul_is_refused() {
+        let err = metadata("Te\0st", "com.example.test").to_c_strings().err();
+        assert_eq!(err.as_deref(), Some("the plugin name contains a NUL byte"));
+    }
+
+    #[test]
+    fn metadata_must_fit_xplanes_buffers() {
+        // 255 bytes fit with the NUL; 256 don't.
+        static LONGEST: &str = concat!(
+            "0123456789012345678901234567890123456789012345678901234567890123456789",
+            "0123456789012345678901234567890123456789012345678901234567890123456789",
+            "0123456789012345678901234567890123456789012345678901234567890123456789",
+            "012345678901234567890123456789012345678901234"
+        );
+        static TOO_LONG: &str = concat!(
+            "0123456789012345678901234567890123456789012345678901234567890123456789",
+            "0123456789012345678901234567890123456789012345678901234567890123456789",
+            "0123456789012345678901234567890123456789012345678901234567890123456789",
+            "0123456789012345678901234567890123456789012345"
+        );
+        assert_eq!(LONGEST.len(), 255);
+        assert_eq!(TOO_LONG.len(), 256);
+        assert!(metadata(LONGEST, "com.example.test").to_c_strings().is_ok());
+        assert_eq!(
+            metadata("Test", TOO_LONG).to_c_strings().err().as_deref(),
+            Some("the plugin signature is 256 bytes; X-Plane takes at most 255")
         );
     }
 }

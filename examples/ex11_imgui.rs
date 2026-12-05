@@ -31,7 +31,12 @@ const SLIDER_DATAREF: &str = "xplm_oxide/ex11_imgui/slider";
 const RUNNING_TIME: &str = "sim/time/total_running_time_sec";
 
 /// The plugin's state: the window and its menu.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "ImGui Example",
+    signature = "com.innermarker.xplm-oxide.ex11_imgui",
+    description = "A Dear ImGui window: a button, a slider bound to a custom dataref, and a live sim value.",
+    new = ImguiExample::new,
+)]
 pub struct ImguiExample {
     /// The Plugins menu entry. Declared (and dropped) before the window, because its handler
     /// holds a `WindowRef` to it.
@@ -135,10 +140,3 @@ impl Plugin for ImguiExample {
 
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    ImguiExample::new(),
-    "ImGui Example",
-    "com.innermarker.xplm-oxide.ex11_imgui",
-    "A Dear ImGui window: a button, a slider bound to a custom dataref, and a live sim value."
-);

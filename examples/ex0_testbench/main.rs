@@ -48,7 +48,8 @@ use std::rc::Rc;
 
 use xplm_oxide::prelude::*;
 
-/// Plugin signature, also checked by the `plugin` tests.
+/// Plugin signature, as in the `#[xplm_plugin]` attribute below (which needs a literal). The
+/// `plugin` tests check X-Plane reports this one, so the two can't drift apart unnoticed.
 pub const SIGNATURE: &str = "com.innermarker.xplm-oxide.ex0_testbench";
 
 /// A message the `plugin` tests send to this plugin: its parameter is an `i32`, which the
@@ -84,7 +85,12 @@ impl MenuItems {
 }
 
 /// The test bench plugin's state.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "XPLM Oxide Test Bench",
+    signature = "com.innermarker.xplm-oxide.ex0_testbench",
+    description = "Runs xplm-oxide's runtime tests inside X-Plane.",
+    new = TestBench::new,
+)]
 pub struct TestBench {
     /// Keeps the menu (and its handler) alive.
     menu: Option<Menu>,
@@ -227,10 +233,3 @@ impl Plugin for TestBench {
         *value = value.wrapping_add(1);
     }
 }
-
-x_plugin_start!(
-    TestBench::new(),
-    "XPLM Oxide Test Bench",
-    SIGNATURE,
-    "Runs xplm-oxide's runtime tests inside X-Plane."
-);

@@ -588,7 +588,7 @@ pub enum XPLMFeature {
     /// passes.
     WantsReflections,
     /// `XPLM_USE_NATIVE_PATHS`: file paths use the OS's native format (on by default, see
-    /// `x_plugin_start!`).
+    /// `#[xplm_plugin]`).
     UseNativePaths,
     /// `XPLM_USE_NATIVE_WIDGET_WINDOWS`: widget trees use modern X-Plane windows (UI scaling,
     /// VR) instead of legacy ones.

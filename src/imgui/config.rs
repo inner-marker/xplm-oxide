@@ -136,7 +136,7 @@ impl ImguiConfig {
     /// Load X-Plane's own `DejaVuSans.ttf` (from `Resources/fonts`) at `size_pixels`. A good default
     /// when the built-in font looks too small or too pixelated.
     ///
-    /// On macOS this needs the `XPLM_USE_NATIVE_PATHS` feature, which `x_plugin_start!` enables by
+    /// On macOS this needs the `XPLM_USE_NATIVE_PATHS` feature, which `#[xplm_plugin]` enables by
     /// default: without it, X-Plane reports its folder as an old-style `Disk:Folder:` path the font
     /// loader can't open.
     #[must_use]

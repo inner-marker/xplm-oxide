@@ -228,7 +228,12 @@ fn centred(size: Rect, screen: Rect) -> Option<Rect> {
 }
 
 /// The plugin's state.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Widgets Example",
+    signature = "com.innermarker.xplm-oxide.ex19_widgets",
+    description = "A flight notes dialog built from X-Plane's widgets, demonstrating xplm-oxide.",
+    new = WidgetsExample::new,
+)]
 pub struct WidgetsExample {
     /// The dialog, once it's been opened. Dropping the window destroys every widget in it.
     dialog: Option<(Widget, Controls)>,
@@ -328,10 +333,3 @@ impl Plugin for WidgetsExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    WidgetsExample::new(),
-    "Widgets Example",
-    "com.innermarker.xplm-oxide.ex19_widgets",
-    "A flight notes dialog built from X-Plane's widgets, demonstrating xplm-oxide."
-);

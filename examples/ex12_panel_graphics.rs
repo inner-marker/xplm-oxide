@@ -55,7 +55,12 @@ const BUTTON: Color = Color::from_rgba8(60, 90, 140, 255);
 const BUTTON_HELD: Color = Color::from_rgba8(100, 140, 200, 255);
 
 /// The plugin's state: the gauge window and the datarefs it shows.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Panel Graphics Example",
+    signature = "com.innermarker.xplm-oxide.ex12_panel_graphics",
+    description = "An airspeed gauge drawn with Panel Graphics: shapes, text, a rotated needle and a touch button.",
+    new = PanelGraphicsExample::new,
+)]
 pub struct PanelGraphicsExample {
     /// The gauge window; dropping it destroys the window, and with it the font its closure holds.
     window: Option<Window>,
@@ -263,10 +268,3 @@ impl Plugin for PanelGraphicsExample {
 
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    PanelGraphicsExample::new(),
-    "Panel Graphics Example",
-    "com.innermarker.xplm-oxide.ex12_panel_graphics",
-    "An airspeed gauge drawn with Panel Graphics: shapes, text, a rotated needle and a touch button."
-);

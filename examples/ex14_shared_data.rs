@@ -30,7 +30,12 @@ const COUNTER_NAME: &str = "xplm_oxide/example/shared_counter";
 const INCREMENT_MESSAGE: u32 = 0x0100_1401;
 
 /// The plugin's state: its share of the counter, and its menu.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Shared Data Example",
+    signature = "com.innermarker.xplm-oxide.ex14_shared_data",
+    description = "Shares a counter with other plugins, demonstrating the xplm-oxide shared data API.",
+    new = SharedDataExample::new,
+)]
 pub struct SharedDataExample {
     /// This plugin's share of the counter. Dropping it unshares, and stops the change callback.
     shared: Option<SharedData>,
@@ -186,10 +191,3 @@ impl Plugin for SharedDataExample {
         }
     }
 }
-
-x_plugin_start!(
-    SharedDataExample::new(),
-    "Shared Data Example",
-    "com.innermarker.xplm-oxide.ex14_shared_data",
-    "Shares a counter with other plugins, demonstrating the xplm-oxide shared data API."
-);

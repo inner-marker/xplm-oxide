@@ -112,7 +112,12 @@ const MENU: &[(&str, Action)] = &[
 ];
 
 /// The plugin's state.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Map Trail Example",
+    signature = "com.innermarker.xplm-oxide.ex18_map_trail",
+    description = "Draws a breadcrumb trail of the aircraft's path on X-Plane's map, demonstrating xplm-oxide.",
+    new = MapTrailExample::new,
+)]
 pub struct MapTrailExample {
     trail: Rc<RefCell<Trail>>,
     aircraft: Option<Aircraft>,
@@ -329,10 +334,3 @@ impl Plugin for MapTrailExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    MapTrailExample::new(),
-    "Map Trail Example",
-    "com.innermarker.xplm-oxide.ex18_map_trail",
-    "Draws a breadcrumb trail of the aircraft's path on X-Plane's map, demonstrating xplm-oxide."
-);

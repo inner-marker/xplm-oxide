@@ -28,6 +28,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 14 | `XPLMWeatherInfo_t` fields | Ambiguous | Open | Yes (docs) |
 | 15 | `XPLMAcquirePlanes` slot order | Unclear | Suspected | After checking |
 | 16 | `XPUFixedLayout` | Undocumented | Confirmed | Yes (docs) |
+| 17 | `XPLMFindFirstNavAidOfType` before the navaids load | Undocumented, sticky | Confirmed | Yes |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -194,6 +195,16 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Found by:** [plan 20](sub-plans/archive/20-widgets.md), `ex19` (in-sim run 2, checklist step 8); test bench test `widgets::children_keep_their_place_from_the_bottom_left`.
 
 **Status:** confirmed by eye; the test bench test checks it on the next run.
+
+## 17. A navaid type search during start-up stays empty
+
+**Header** (`XPLMNavigation.h`): `XPLMFindFirstNavAidOfType` "returns the ref of the first navaid of the given type in the database or XPLM_NAV_NOT_FOUND if there are no navaids of that type in the database" (and the same for `XPLMFindLastNavAidOfType`). Nothing says when the database is ready, or that an early call has lasting effects.
+
+**Observed:** X-Plane loads the navaid database in the background at start-up (`I/NAVT: Navaids are done loading async...` in `Log.txt`). `ex10_navigation` searched from `XPluginEnable`, before that: it found no navaids (`VOR count: 0`, an empty first navaid). After that, **for the rest of the session**, `XPLMFindFirstNavAidOfType(xplm_Nav_VOR)` returned `XPLM_NAV_NOT_FOUND` for every plugin: the test bench's three VOR tests failed a minute later, and again on a re-run. In the same session, searches by ident (`KSEA`) and by position (the nearest airport), and `XPLMGetFirstNavAid`, worked. With `ex10` removed, all three tests passed. It looks as if the per-type range is worked out on the first call and kept, even when the database was still empty.
+
+**Found by:** [plan 22](sub-plans/archive/22-one-plugin-macro.md)'s in-sim run (the first run with every example installed); test bench `navigation::vors_are_listed`, `first_and_last_vor_are_vors`, `vor_frequency_is_in_vor_band`.
+
+**Status:** confirmed (fails with `ex10` searching at start-up; passes without it). Worth reporting: one plugin searching too early breaks type searches for every other plugin, silently. `ex10` now waits for its first flight loop, and the navigation module's docs warn against searching during start-up.
 
 ## Reported
 

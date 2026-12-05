@@ -22,7 +22,12 @@
 //! ```ignore
 //! use xplm_oxide::prelude::*;
 //!
-//! #[xplm_plugin]
+//! #[xplm_plugin(
+//!     name = "My Plugin",
+//!     signature = "com.example.my-plugin",
+//!     description = "Shows a window.",
+//! )]
+//! #[derive(Default)]
 //! pub struct MyPlugin {
 //!     /// Keeps the window alive; `None` until `plugin_start` creates it.
 //!     window: Option<Window>,
@@ -62,8 +67,6 @@
 //!     log!("click at {x}, {y}: {status:?}\n");
 //!     true
 //! }
-//!
-//! x_plugin_start!(MyPlugin { window: None }, "My Plugin", "com.example.my-plugin", "Shows a window.");
 //! ```
 //!
 //! # Screen and mouse example

@@ -28,13 +28,18 @@ crate-type = ["cdylib"]
 xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }
 ```
 
-Then implement the `Plugin` trait and register it:
+Then mark your plugin struct with `#[xplm_plugin(...)]` and implement the `Plugin` trait:
 
 ```rust
 // src/lib.rs
 use xplm_oxide::*;
 
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Hello Plugin",                // shown in Plugin Admin
+    signature = "com.example.hello",      // unique, reverse-DNS style
+    description = "A minimal xplm-oxide plugin.",
+)]
+#[derive(Default)]                        // or `new = HelloPlugin::new` above
 pub struct HelloPlugin;
 
 impl Plugin for HelloPlugin {
@@ -46,18 +51,13 @@ impl Plugin for HelloPlugin {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    HelloPlugin,
-    "Hello Plugin",                 // name
-    "com.example.hello",            // unique signature
-    "A minimal xplm-oxide plugin."  // description
-);
 ```
+
+The attribute generates the five entry points X-Plane calls (`XPluginStart` and the rest). Its strings are checked when the plugin compiles: the signature must be reverse-DNS (at least two dot-separated parts of letters, digits, `-` and `_`), and each string must fit X-Plane's 255-byte limit.
 
 The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `Log.txt` only), `log_plugin!` (this plugin's log file only), and `log_to!(LogDestination::Both, ...)`.
 
-**Paths are native by default.** `x_plugin_start!` enables X-Plane's `XPLM_USE_NATIVE_PATHS` feature before calling `plugin_start`, so every path the SDK returns or accepts is in native form (POSIX on macOS, e.g. `/Users/pilot/X-Plane 12/`), and works with Rust's file APIs. Without it, macOS paths come as old-style `Disk:Folder:` paths. To use those instead, call `XPLMFeature::UseNativePaths.set_enabled(false)` at the start of `plugin_start`.
+**Paths are native by default.** `#[xplm_plugin]` enables X-Plane's `XPLM_USE_NATIVE_PATHS` feature before calling `plugin_start`, so every path the SDK returns or accepts is in native form (POSIX on macOS, e.g. `/Users/pilot/X-Plane 12/`), and works with Rust's file APIs. Without it, macOS paths come as old-style `Disk:Folder:` paths. To use those instead, call `XPLMFeature::UseNativePaths.set_enabled(false)` at the start of `plugin_start`.
 
 **Plugin state.** `#[xplm_plugin]` keeps the plugin struct in a thread-local on X-Plane's main thread, the only thread X-Plane calls plugins on. Its fields don't have to be `Send`: store handles such as a `Window`, `FlightLoop` or `Menu` directly (e.g. `window: Option<Window>`). Callbacks reach the struct with `MyPlugin::with_state(|plugin| ...)`, or with helpers such as `FlightLoop::create_plugin_fn::<MyPlugin>(phase, MyPlugin::on_loop)`. A callback that X-Plane runs while plugin code is already inside `with_state` (e.g. one triggered by `Command::once`) gets `StateError::Busy` instead of the plugin; the helpers log that rather than freezing X-Plane.
 
@@ -187,9 +187,9 @@ Restart X-Plane to load a newly installed plugin.
 | Path | Contents |
 | --- | --- |
 | `src/wrappers/xplmwrap_*.rs` | Safe wrappers, one module per SDK header (e.g. `xplmwrap_processing.rs` wraps `XPLMProcessing.h`). Everything is re-exported at the crate root. |
-| `src/plugin.rs`, `src/macros.rs` | The `Plugin` trait, `x_plugin_start!`, and the logging macros |
+| `src/plugin.rs`, `src/macros.rs` | The `Plugin` trait, what the generated entry points call, and the logging macros |
 | `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK |
-| `crates/xplm-oxide-macro` | The `#[xplm_plugin]` procedural macro |
+| `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points |
 | `scripts/` | Developer scripts, e.g. `install_plugin.py` to build and install an example |
 | `docs/` | Developer notes |
 

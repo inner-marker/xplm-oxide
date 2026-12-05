@@ -10,7 +10,7 @@
 //! # Paths
 //!
 //! [`set_users_aircraft`] takes a **full** path to the `.acf` file (as the SDK requires), not one
-//! relative to the X-Plane folder. With native paths on (the default, see `x_plugin_start!`),
+//! relative to the X-Plane folder. With native paths on (the default, see `#[xplm_plugin]`),
 //! that's an ordinary path such as `/Users/pilot/X-Plane 12/Aircraft/…/Cessna_172SP.acf`; build
 //! it from `FilePathUtilities::get_system_path`.
 

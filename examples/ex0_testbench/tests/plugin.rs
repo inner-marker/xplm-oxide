@@ -75,7 +75,7 @@ fn features_are_enumerated() -> TestResult {
 }
 
 fn native_paths_feature_is_enabled() -> TestResult {
-    // Enabled by `x_plugin_start!` before `plugin_start`; the test bench doesn't enable it itself.
+    // Enabled by the generated `XPluginStart` before `plugin_start`; the test bench doesn't enable it itself.
     check!(
         XPLMFeature::UseNativePaths.is_supported(),
         "native paths not supported"

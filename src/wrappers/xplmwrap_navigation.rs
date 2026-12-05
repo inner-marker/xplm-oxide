@@ -1,5 +1,16 @@
 //! Wrappers for the XPLM Navigation C Header.
 //!
+//! # Wait until the navaid database has loaded
+//!
+//! X-Plane loads its navaid database in the background during start-up, so a search made from
+//! `plugin_start` or the first `plugin_enable` can find nothing. Worse, as seen in X-Plane 12.4.4:
+//! if [`find_first_navaid_of_type`] (or [`find_last_navaid_of_type`], or [`navaids_of_type`],
+//! which uses them) runs before the load finishes, the type searches keep finding no navaids of
+//! that type **for the rest of the session, for every plugin**. Searches by name, ID or position
+//! recover once the load is done. So search from a flight loop, a menu or command handler, or
+//! after `XPLM_MSG_PLANE_LOADED`, not during start-up; `ex10_navigation` waits for its first
+//! flight loop. See `docs/sdk-discrepancies.md`, entry 17.
+//!
 //! # Navaid Database Example
 //!
 //! ```ignore
@@ -362,6 +373,9 @@ pub fn get_next_navaid(ref_in: NavRef) -> Result<NavRef, NavRefError> {
 ///
 /// You must pass exactly one navaid type (a single flag).
 ///
+/// Don't call it during start-up: before the navaid database has loaded, it can leave the type
+/// searches empty for the whole session (see the module docs).
+///
 /// # Errors
 ///
 /// * `Err(NavRefError::NotFound)` if no navaid of that type exists.
@@ -384,6 +398,9 @@ pub fn find_first_navaid_of_type(nav_type: NavType) -> Result<NavRef, NavRefErro
 /// Find the last navaid of a specific type in the nav database.
 ///
 /// You must pass exactly one navaid type (a single flag).
+///
+/// Don't call it during start-up: before the navaid database has loaded, it can leave the type
+/// searches empty for the whole session (see the module docs).
 ///
 /// # Errors
 ///
@@ -444,6 +461,9 @@ pub fn navaids() -> NavaidIter {
 ///
 /// This relies on the SDK guarantee that like-typed navaids are grouped together in the database, so
 /// `nav_type` should be a single flag (e.g. `NavType::VOR`, not `NavType::VOR | NavType::DME`).
+///
+/// Don't call it during start-up: before the navaid database has loaded, it can leave the type
+/// searches empty for the whole session (see the module docs).
 ///
 /// # Example
 ///

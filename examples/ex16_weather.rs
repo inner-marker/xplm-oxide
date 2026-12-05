@@ -49,7 +49,12 @@ const NOW: WeatherUpdateMode = WeatherUpdateMode {
 };
 
 /// The plugin's state.
-#[xplm_plugin]
+#[xplm_plugin(
+    name = "Weather Example",
+    signature = "com.innermarker.xplm-oxide.ex16_weather",
+    description = "Reads the weather and METARs, and sets and erases weather, demonstrating xplm-oxide.",
+    new = WeatherExample::new,
+)]
 pub struct WeatherExample {
     menu: Option<Menu>,
     /// Each menu item's index and action.
@@ -307,10 +312,3 @@ impl Plugin for WeatherExample {
     fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }
-
-x_plugin_start!(
-    WeatherExample::new(),
-    "Weather Example",
-    "com.innermarker.xplm-oxide.ex16_weather",
-    "Reads the weather and METARs, and sets and erases weather, demonstrating xplm-oxide."
-);
