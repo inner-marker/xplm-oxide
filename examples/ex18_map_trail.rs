@@ -21,6 +21,11 @@
 //!   the map's up isn't always north.
 //! - **Sizes that stay the same on screen:** icon widths are in map units, so they're scaled by
 //!   `map_units_per_ui_unit` to stay a fixed number of boxels wide as the map zooms.
+//! - **Map lifetime:** the SDK doesn't say when X-Plane creates or destroys a map (only that the
+//!   map window's map exists while the window is closed). So the example logs it, with the prefix
+//!   `map_trail: map`: each map X-Plane creates ([`on_map_created`]), and, checked once a second,
+//!   any change in whether each map exists ([`map_exists`]) and whether the trail layer is in it
+//!   ([`KeptMapLayer::is_shown`], false once X-Plane deletes the layer with its map).
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -41,6 +46,9 @@ const DOT_WIDTH: f32 = 10.0;
 const ARROW_WIDTH: f32 = 22.0;
 /// How far below an icon its label goes, in user interface units.
 const LABEL_OFFSET: f32 = 18.0;
+
+/// Seconds between checks of the maps' state (for the map lifetime log lines).
+const WATCH_INTERVAL_S: f32 = 1.0;
 
 /// Seconds between trail points, and how many are kept (an hour's worth).
 const POINT_INTERVAL_S: f32 = 30.0;
@@ -99,6 +107,15 @@ impl Aircraft {
     }
 }
 
+/// A map's state, as last logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MapState {
+    /// `map_exists`: X-Plane has created the map.
+    exists: bool,
+    /// The trail layer is in the map now.
+    layer_shown: bool,
+}
+
 /// What a menu item does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Action {
@@ -124,6 +141,10 @@ pub struct MapTrailExample {
     /// The layer in the map window and in the IOS. Dropping them removes the layers.
     layers: Vec<KeptMapLayer>,
     flight_loop: Option<FlightLoop>,
+    /// Checks the maps' state once a second, and logs changes.
+    watch_loop: Option<FlightLoop>,
+    /// Each map's state as last logged; empty until the first check, which logs them all.
+    map_states: Vec<(MapId, MapState)>,
     menu: Option<Menu>,
     items: Vec<(MenuItemIndex, Action)>,
 }
@@ -135,8 +156,40 @@ impl MapTrailExample {
             aircraft: None,
             layers: Vec::new(),
             flight_loop: None,
+            watch_loop: None,
+            map_states: Vec::new(),
             menu: None,
             items: Vec::new(),
+        }
+    }
+
+    /// The watch flight loop, every `WATCH_INTERVAL_S`: log any change in the maps' state.
+    fn on_watch_loop(&mut self, _: f32, _: f32, _: i32) -> f32 {
+        self.log_map_changes();
+        WATCH_INTERVAL_S
+    }
+
+    /// Log each map whose state differs from what was last logged (all of them, the first time).
+    fn log_map_changes(&mut self) {
+        for layer in &self.layers {
+            let map = layer.map();
+            let now = MapState {
+                exists: map_exists(map),
+                layer_shown: layer.is_shown(),
+            };
+            let last = self.map_states.iter_mut().find(|(known, _)| *known == map);
+            let changed = last.as_ref().is_none_or(|(_, state)| *state != now);
+            if changed {
+                log!(
+                    "map_trail: map {map:?}: exists {}, trail layer shown {}\n",
+                    now.exists,
+                    now.layer_shown
+                );
+            }
+            match last {
+                Some((_, state)) => *state = now,
+                None => self.map_states.push((map, now)),
+            }
         }
     }
 
@@ -321,10 +374,20 @@ impl Plugin for MapTrailExample {
             }
             Err(err) => log!("map_trail: could not create the flight loop: {err}\n"),
         }
+        // Map lifetime: log each map X-Plane creates, and check every map's state once a second.
+        on_map_created(|map| log!("map_trail: map {map:?}: created by X-Plane\n"));
+        match FlightLoop::create_plugin_fn(FlightLoopPhase::AfterFlightModel, Self::on_watch_loop) {
+            Ok(watch_loop) => {
+                watch_loop.schedule_seconds(WATCH_INTERVAL_S, true);
+                self.watch_loop = Some(watch_loop);
+            }
+            Err(err) => log!("map_trail: could not create the map watch loop: {err}\n"),
+        }
         self.create_menu();
     }
 
     fn plugin_stop(&mut self) {
+        self.watch_loop = None;
         self.flight_loop = None;
         self.layers.clear();
         self.menu = None;

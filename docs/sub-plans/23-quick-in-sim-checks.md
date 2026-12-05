@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md): the open item under "Do `xplmwrap_planes` API" (which slot `PlanesAccess::acquire`'s first model goes to, and the planes calls not yet run by hand), and "Find out when X-Plane destroys its maps".
 
-**Status: draft, waiting for approval.**
+**Status: approved 2026-12-05; chunk 1 done; waiting for the in-sim checklist.**
 
 Both are questions only X-Plane can answer. Each gets a small change to its example so the answer shows up in `Log.txt`, an in-sim checklist, and then a doc fix based on what's seen. No library API changes unless the answers call for one.
 
@@ -57,6 +57,11 @@ The checklist also runs the planes items never run by hand: **AI aircraft 1: loa
    7. **Release AI aircraft**, then **Reload this aircraft.** Expected: the aircraft reloads, with no error.
    8. Map: after the flight loads, note the `map_trail: map` lines. Open and close the **map window**, then the **IOS** (instructor station). Then start a **new flight**, **change aircraft** and **reload scenery** (Developer menu), noting the lines after each.
 4. **If a step fails, capture:** `Log.txt` (search `planes:`, `map_trail:` and `[xplm-oxide]`), and a screenshot of the flight configuration's AI aircraft.
+
+## As built (chunk 1)
+
+- **`ex15`:** `Action::TakeAiAircraft { entry }`, with two menu items, **… as entry 0** (`[Some(path)]`) and **… as entry 1** (`[None, Some(path)]`). The model list is `entry` empty entries, then this aircraft. After taking access it logs `took the AI aircraft, with <file> as entry <n>` and every slot's model. The module docs describe both items.
+- **`ex18`:** `on_map_created` logs `map_trail: map <Map>: created by X-Plane`. A second flight loop, once a second (`WATCH_INTERVAL_S`), logs `map_trail: map <Map>: exists <bool>, trail layer shown <bool>` for each map whose state changed since the last line (both maps on the first check). The module docs say what it logs and why.
 
 ## Chunks
 
