@@ -96,6 +96,13 @@ Chunk 2:
    4. **Reload plugins** from the test bench. Expected: no crash; every plugin comes back.
 4. **If a step fails, capture:** `Log.txt` (search `[xplm-oxide]` and the plugin's name), the test bench's `results.json`, and a screenshot of Plugin Admin.
 
+## In-sim run (2026-12-04)
+
+- **Every checklist step passed:** Plugin Admin listed all 21 examples with their usual names and descriptions; no plugin failed to start; **Reload plugins** worked.
+- **Test bench: 177 passed, 3 failed** at first: `navigation::vors_are_listed`, `first_and_last_vor_are_vors` and `vor_frequency_is_in_vor_band` (no VORs found). Not caused by this plan: `--all` installed `ex10_navigation` for the first time, and it searched the navaid database from `XPluginEnable`, before X-Plane had loaded it, which left the VOR type search empty for the session ([SDK discrepancy 17](../sdk-discrepancies.md#17-a-navaid-type-search-during-start-up-stays-empty)). With `ex10` removed, **all 180 passed**.
+- **Fix (2026-12-04):** `ex10` now runs its queries once, on its first flight loop after being enabled (X-Plane runs flight loops only once a flight is loaded). The navigation module's docs, and `find_first_navaid_of_type`, `find_last_navaid_of_type` and `navaids_of_type`, warn against searching during start-up.
+- **Still to check:** with the new `ex10` installed, the test bench passes in full, and `ex10`'s log shows a VOR count above 0.
+
 ## Decisions (2026-12-04)
 
 1. **Building the plugin struct:** `Default::default()`, unless the attribute names a constructor with `new = MyPlugin::new` (a function taking no arguments and returning `Self`).

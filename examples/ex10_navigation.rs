@@ -1,6 +1,6 @@
 //! This example plugin demonstrates the `XPLMNavigation` API.
 //!
-//! When the plugin is enabled, it logs:
+//! Once the sim is running (on the first flight loop after the plugin is enabled), it logs:
 //! - The info of the first navaid in the database.
 //! - The number of VORs in the database.
 //! - The airport nearest to the user's aircraft.
@@ -8,6 +8,14 @@
 //!
 //! To re-run the queries (e.g. after loading a flight plan into the FMS/GPS), disable and
 //! re-enable the plugin from the Plugin Admin window.
+//!
+//! # Why not straight away
+//!
+//! X-Plane enables plugins during start-up, before it has finished loading the navaid database
+//! (it loads it in the background). A search made then finds nothing, and, as seen in X-Plane
+//! 12.4.4, the type searches (`find_first_navaid_of_type` and the others) then keep finding no
+//! navaids of that type for the rest of the session, for every plugin. So the queries wait for the
+//! first flight loop, which X-Plane runs only once a flight is loaded.
 
 use xplm_oxide::prelude::*;
 
@@ -22,6 +30,8 @@ pub struct NavigationDemoPlugin {
     /// Lat, Lon datarefs of the user's aircraft
     plane_lat: Option<DataRefDouble>,
     plane_lon: Option<DataRefDouble>,
+    /// Runs the queries once, on the first flight loop after the plugin is enabled.
+    query_loop: Option<FlightLoop>,
 }
 
 impl NavigationDemoPlugin {
@@ -29,7 +39,14 @@ impl NavigationDemoPlugin {
         Self {
             plane_lat: None,
             plane_lon: None,
+            query_loop: None,
         }
+    }
+
+    /// The flight loop: run the queries once, then stop (returning 0 deactivates it).
+    fn run_queries_once(&mut self, _: f32, _: f32, _: i32) -> f32 {
+        self.log_navigation();
+        0.0
     }
 
     /// Log a navaid's info.
@@ -138,15 +155,29 @@ impl Plugin for NavigationDemoPlugin {
                 None
             }
         };
+        self.query_loop = match FlightLoop::create_plugin_fn(
+            FlightLoopPhase::AfterFlightModel,
+            Self::run_queries_once,
+        ) {
+            Ok(flight_loop) => Some(flight_loop),
+            Err(e) => {
+                dbg_xp!("Failed to create the query flight loop: {e}");
+                None
+            }
+        };
     }
 
     fn plugin_stop(&mut self) {
+        self.query_loop = None;
         self.plane_lat = None;
         self.plane_lon = None;
     }
 
     fn plugin_enable(&mut self) {
-        self.log_navigation();
+        // Not now: at start-up the navaid database may still be loading (see the module docs).
+        if let Some(query_loop) = &self.query_loop {
+            query_loop.schedule_loops(1, true);
+        }
     }
 
     fn plugin_disable(&mut self) {}
