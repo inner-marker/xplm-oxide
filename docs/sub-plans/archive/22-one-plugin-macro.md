@@ -1,8 +1,8 @@
 # One plugin macro: `#[xplm_plugin(name, signature, description)]`
 
-From the task list in [TODO.md](../TODO.md) ("Merge `x_plugin_start!` into `#[xplm_plugin(…)]`"), after [04-plugin-state.md](archive/04-plugin-state.md).
+From the task list in [TODO.md](../../TODO.md) ("Merge `x_plugin_start!` into `#[xplm_plugin(…)]`"), after [04-plugin-state.md](04-plugin-state.md).
 
-**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); approved 2026-12-04; chunks 1–2 done; waiting for the in-sim checklist.**
+**Status: decisions made 2026-12-04 (see [Decisions](#decisions-2026-12-04)); done.** Approved 2026-12-04; chunks 1–2 built; in-sim checklist passed 2026-12-04.
 
 ## Why
 
@@ -99,9 +99,9 @@ Chunk 2:
 ## In-sim run (2026-12-04)
 
 - **Every checklist step passed:** Plugin Admin listed all 21 examples with their usual names and descriptions; no plugin failed to start; **Reload plugins** worked.
-- **Test bench: 177 passed, 3 failed** at first: `navigation::vors_are_listed`, `first_and_last_vor_are_vors` and `vor_frequency_is_in_vor_band` (no VORs found). Not caused by this plan: `--all` installed `ex10_navigation` for the first time, and it searched the navaid database from `XPluginEnable`, before X-Plane had loaded it, which left the VOR type search empty for the session ([SDK discrepancy 17](../sdk-discrepancies.md#17-a-navaid-type-search-during-start-up-stays-empty)). With `ex10` removed, **all 180 passed**.
+- **Test bench: 177 passed, 3 failed** at first: `navigation::vors_are_listed`, `first_and_last_vor_are_vors` and `vor_frequency_is_in_vor_band` (no VORs found). Not caused by this plan: `--all` installed `ex10_navigation` for the first time, and it searched the navaid database from `XPluginEnable`, before X-Plane had loaded it, which left the VOR type search empty for the session ([SDK discrepancy 17](../../sdk-discrepancies.md#17-a-navaid-type-search-during-start-up-stays-empty)). With `ex10` removed, **all 180 passed**.
 - **Fix (2026-12-04):** `ex10` now runs its queries once, on its first flight loop after being enabled (X-Plane runs flight loops only once a flight is loaded). The navigation module's docs, and `find_first_navaid_of_type`, `find_last_navaid_of_type` and `navaids_of_type`, warn against searching during start-up.
-- **Still to check:** with the new `ex10` installed, the test bench passes in full, and `ex10`'s log shows a VOR count above 0.
+- **Re-check passed (2026-12-04):** with the new `ex10` installed, its log shows a VOR count above 0 once the flight has loaded, and the test bench passes in full (180 tests).
 
 ## Decisions (2026-12-04)
 

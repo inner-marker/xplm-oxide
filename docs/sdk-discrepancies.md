@@ -202,7 +202,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Observed:** X-Plane loads the navaid database in the background at start-up (`I/NAVT: Navaids are done loading async...` in `Log.txt`). `ex10_navigation` searched from `XPluginEnable`, before that: it found no navaids (`VOR count: 0`, an empty first navaid). After that, **for the rest of the session**, `XPLMFindFirstNavAidOfType(xplm_Nav_VOR)` returned `XPLM_NAV_NOT_FOUND` for every plugin: the test bench's three VOR tests failed a minute later, and again on a re-run. In the same session, searches by ident (`KSEA`) and by position (the nearest airport), and `XPLMGetFirstNavAid`, worked. With `ex10` removed, all three tests passed. It looks as if the per-type range is worked out on the first call and kept, even when the database was still empty.
 
-**Found by:** [plan 22](sub-plans/22-one-plugin-macro.md)'s in-sim run (the first run with every example installed); test bench `navigation::vors_are_listed`, `first_and_last_vor_are_vors`, `vor_frequency_is_in_vor_band`.
+**Found by:** [plan 22](sub-plans/archive/22-one-plugin-macro.md)'s in-sim run (the first run with every example installed); test bench `navigation::vors_are_listed`, `first_and_last_vor_are_vors`, `vor_frequency_is_in_vor_band`.
 
 **Status:** confirmed (fails with `ex10` searching at start-up; passes without it). Worth reporting: one plugin searching too early breaks type searches for every other plugin, silently. `ex10` now waits for its first flight loop, and the navigation module's docs warn against searching during start-up.
 
