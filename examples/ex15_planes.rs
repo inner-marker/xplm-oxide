@@ -11,8 +11,9 @@
 //! - **Reload this aircraft**: `set_users_aircraft` with the aircraft's own path.
 //! - **Take AI aircraft: this aircraft as entry 0** / **… as entry 1**: take the AI aircraft,
 //!   asking X-Plane to load this aircraft as the first or the second entry of the model list (an
-//!   empty entry first). The log shows which slot each fills: the SDK doesn't say whether entry 0
-//!   is the user's aircraft (slot 0) or the first AI aircraft (slot 1).
+//!   empty entry first). The log shows each slot's model afterwards. In X-Plane 12.4.4 neither
+//!   loaded anything (see `PlanesAccess::acquire`); **AI aircraft 1: load this aircraft**
+//!   (`set_aircraft_model`) is the way to load a model.
 //! - **Release AI aircraft**, **AI aircraft 1: load this aircraft**, **AI aircraft 1: disable AI**,
 //!   **Active aircraft: 2**.
 //!

@@ -21,8 +21,9 @@
 //!   the map's up isn't always north.
 //! - **Sizes that stay the same on screen:** icon widths are in map units, so they're scaled by
 //!   `map_units_per_ui_unit` to stay a fixed number of boxels wide as the map zooms.
-//! - **Map lifetime:** the SDK doesn't say when X-Plane creates or destroys a map (only that the
-//!   map window's map exists while the window is closed). So the example logs it, with the prefix
+//! - **Map lifetime:** the SDK doesn't say when X-Plane creates or destroys a map. In X-Plane
+//!   12.4.4 the map window's map is created when the window is first opened, then kept for the
+//!   session (the `xplmwrap_map` module docs have the details). The example logs it, with the prefix
 //!   `map_trail: map`: each map X-Plane creates ([`on_map_created`]), and, checked once a second,
 //!   any change in whether each map exists ([`map_exists`]) and whether the trail layer is in it
 //!   ([`KeptMapLayer::is_shown`], false once X-Plane deletes the layer with its map).

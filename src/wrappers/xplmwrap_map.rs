@@ -15,14 +15,22 @@
 //!
 //! # Layers live and die with their map
 //!
-//! A layer belongs to X-Plane's *map*, which isn't the same as the map *window*: the map window's
-//! map exists while the window is closed (seen in X-Plane 12.4.4), and a layer in it keeps drawing
-//! whenever the window shows. When X-Plane destroys a map, it deletes every layer in it; the
-//! [`MapLayer`] then reports [`is_alive`](MapLayer::is_alive) `false`, and dropping it does
-//! nothing. (When X-Plane destroys its maps isn't documented.) To have a layer whenever its map
-//! exists, use [`MapLayerSpec::keep_in`]: it creates the layer now if the map exists, and again
-//! each time X-Plane creates the map. ([`on_map_created`] is the SDK's hook underneath, for
-//! anything else.)
+//! A layer belongs to X-Plane's *map*, which isn't the same as the map *window*. Seen in X-Plane
+//! 12.4.4 (the SDK doesn't say):
+//!
+//! - the map window's map doesn't exist until the window is **first opened**: X-Plane creates it
+//!   then;
+//! - after that it stays for the session: through closing and reopening the window, a new flight,
+//!   a change of aircraft and a scenery reload. A layer in it keeps drawing whenever the window
+//!   shows;
+//! - the instructor station's map ([`MapId::Ios`]) doesn't exist until the IOS is opened (its
+//!   lifetime after that hasn't been checked).
+//!
+//! If X-Plane does destroy a map, it deletes every layer in it; the [`MapLayer`] then reports
+//! [`is_alive`](MapLayer::is_alive) `false`, and dropping it does nothing. So to have a layer from
+//! a plugin's start, use [`MapLayerSpec::keep_in`]: it creates the layer now if the map exists,
+//! and again each time X-Plane creates the map. ([`on_map_created`] is the SDK's hook underneath,
+//! for anything else.)
 //!
 //! X-Plane's arbitrary OpenGL drawing callback for map layers isn't wrapped: this crate doesn't
 //! do OpenGL drawing.
@@ -72,7 +80,9 @@ impl MapId {
 
 /// Whether X-Plane has created a map (`XPLMMapExists`). Only then can layers be created in it.
 ///
-/// Not whether its window is showing: the map window's map exists while the window is closed.
+/// Not whether its window is showing: X-Plane creates the map window's map when the window is
+/// first opened, then keeps it while the window is closed (see the [module docs](self)). Before
+/// the user first opens the map, it's `false`.
 #[must_use]
 pub fn map_exists(map: MapId) -> bool {
     // SAFETY: a static NUL-terminated string.

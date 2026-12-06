@@ -7,6 +7,16 @@
 //! **Not** from a flight loop after the flight model, a dataref accessor, or a drawing callback.
 //! This crate can't check that; calling these from the wrong place is up to X-Plane to handle.
 //!
+//! # Messages sent during these calls
+//!
+//! Loading an aircraft ([`set_users_aircraft`], [`PlanesAccess::set_aircraft_model`], and the
+//! flight calls) makes X-Plane send its messages about it (e.g. `XPLM_MSG_PLANE_LOADED`) at once,
+//! **before the call returns**. Called from inside one of your plugin's own callbacks (a menu or
+//! command handler, a flight loop), the plugin struct is in use, so those messages can't reach
+//! `plugin_receive_message`: the crate logs `the plugin is already in use (re-entrant call)` and
+//! drops them (seen in X-Plane 12.4.4: 8 messages for one `set_users_aircraft`). A fix is planned
+//! (see `docs/TODO.md`).
+//!
 //! # Paths
 //!
 //! [`set_users_aircraft`] takes a **full** path to the `.acf` file (as the SDK requires), not one
@@ -203,6 +213,9 @@ fn init_result(raw: xplmplanes::XPLMInitResult) -> Result<(), InitFlightError> {
 ///
 /// - [`PlanesError::PathNotUtf8`] if the path isn't valid UTF-8.
 /// - [`PlanesError::ContainsNul`] if it contains a NUL byte.
+///
+/// X-Plane's messages about the reload arrive during the call; from your own callback they're
+/// dropped (see the [module docs](self#messages-sent-during-these-calls)).
 pub fn set_users_aircraft(acf: &Path) -> Result<(), PlanesError> {
     let c_path = path_to_cstring(acf)?;
     // SAFETY: a valid C string for the call; X-Plane copies what it needs.
@@ -380,12 +393,14 @@ pub struct PlanesAccess {
 }
 
 impl PlanesAccess {
-    /// Take access, loading `models` (full `.acf` paths; `None` leaves that slot's aircraft as it
-    /// is). An empty slice loads nothing.
+    /// Take access, asking X-Plane to load `models` (full `.acf` paths; `None` for a slot to
+    /// leave as it is). An empty slice asks for nothing.
     ///
-    /// **Which slot each model goes to is unconfirmed.** The SDK doesn't say, and in one test a
-    /// model given first didn't reach slot 1; the first entry may be the user's slot (0), which
-    /// X-Plane skips. To load a known slot, use [`set_aircraft_model`](Self::set_aircraft_model).
+    /// **X-Plane 12.4.4 loaded none of them** in our tests: with two AI aircraft already loaded,
+    /// a model given as entry 0, or as entry 1 after an empty entry, loaded nothing at all (no
+    /// `Loading airplane` line in `Log.txt`). To load a model, take access with an empty slice,
+    /// then use [`set_aircraft_model`](Self::set_aircraft_model), which works. See
+    /// `docs/sdk-discrepancies.md`, entry 15.
     ///
     /// # Errors
     ///
@@ -452,6 +467,9 @@ impl PlanesAccess {
 
     /// Set how many aircraft are active, including the user's (`XPLMSetActiveAircraftCount`).
     /// X-Plane uses at most [`count_aircraft`]`().total`.
+    ///
+    /// The slots past the new count stay in [`count_aircraft`]`().total`, but report no model
+    /// ([`aircraft_model`] gives `None`; seen in X-Plane 12.4.4).
     pub fn set_active_aircraft_count(&self, count: usize) {
         // SAFETY: plain call, with access held; X-Plane clamps the count.
         unsafe { xplmplanes::XPLMSetActiveAircraftCount(len_to_c_int(count)) };
@@ -459,6 +477,9 @@ impl PlanesAccess {
 
     /// Load the model at `acf` (a full `.acf` path) into AI slot `index`
     /// (`XPLMSetAircraftModel`). Slot 0 is the user's: use [`set_users_aircraft`] for that.
+    ///
+    /// The model loads at once, during the call, and X-Plane's messages about it arrive then too;
+    /// from your own callback they're dropped (see the [module docs](self#messages-sent-during-these-calls)).
     ///
     /// # Errors
     ///
@@ -474,6 +495,11 @@ impl PlanesAccess {
 
     /// Turn off X-Plane's AI for AI aircraft `index` (`XPLMDisableAIForPlane`): it's still drawn
     /// and still a real aircraft, but doesn't move itself.
+    ///
+    /// **Suspected X-Plane freeze:** once in X-Plane 12.4.4, X-Plane stopped responding just after
+    /// this call (which had returned), on an AI aircraft reloaded in the air seconds before with
+    /// [`set_aircraft_model`](Self::set_aircraft_model). With the aircraft on the ground it worked
+    /// every time. Not reproduced yet; see `docs/sdk-discrepancies.md`, entry 18.
     ///
     /// # Errors
     ///

@@ -83,10 +83,16 @@ pub trait Plugin {
     /// Called when the user disables the plugin in X-Plane's plugin manager.
     fn plugin_disable(&mut self);
 
-    /// Called when the plugin receives a message from another plugin.
+    /// Called when the plugin receives a message from another plugin, or from X-Plane.
     ///
-    /// Use this to handle inter-plugin communication. The message structure contains
-    /// the sender's plugin ID, message type, and optional data pointer.
+    /// Use this to handle inter-plugin communication and X-Plane's events (e.g. an aircraft
+    /// loaded). The message structure contains the sender's plugin ID, message type, and optional
+    /// data pointer.
+    ///
+    /// Not called for a message that arrives while the plugin is already in use further up the
+    /// call stack: e.g. X-Plane's "plane loaded" messages, sent during `set_users_aircraft` called
+    /// from your own menu handler. Those are logged as re-entrant and dropped (a fix is planned;
+    /// see `docs/TODO.md`).
     fn plugin_receive_message(&mut self, msg: PluginMessage);
 }
 

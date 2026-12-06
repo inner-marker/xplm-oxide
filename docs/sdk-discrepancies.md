@@ -19,16 +19,17 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 5 | `XPLMShareData` array size | Undocumented | Confirmed | Yes (docs) |
 | 6 | `XPLMReloadPlugins` | Undocumented | Confirmed | Yes (docs) |
 | 7 | `XPLMGetPluginInfo` during `XPluginStart` | Undocumented | Confirmed | Yes (docs) |
-| 8 | `XPLMMapExists` / map lifetime | Undocumented, misleading | Confirmed | Yes |
+| 8 | `XPLMMapExists` / map lifetime | Undocumented, misleading | Confirmed | Yes (docs) |
 | 9 | `xplm_ControlFlag` on macOS | Header wrong | Confirmed | Yes |
 | 10 | `XPLMSendMessageToPlugin` | Undocumented | Confirmed | Maybe (docs) |
 | 11 | `XPLMAppendMenuSeparator` | Undocumented | Confirmed | Yes (docs) |
 | 12 | Mouse wheel and modifiers in windows | Missing events | Confirmed | Yes |
 | 13 | Panel Graphics origin in a window | Undocumented | Confirmed | Yes (docs) |
 | 14 | `XPLMWeatherInfo_t` fields | Ambiguous | Open | Yes (docs) |
-| 15 | `XPLMAcquirePlanes` slot order | Unclear | Suspected | After checking |
+| 15 | `XPLMAcquirePlanes` model list | Ignored | Confirmed | Yes |
 | 16 | `XPUFixedLayout` | Undocumented | Confirmed | Yes (docs) |
 | 17 | `XPLMFindFirstNavAidOfType` before the navaids load | Undocumented, sticky | Confirmed | Yes |
+| 18 | `XPLMDisableAIForPlane` freeze | Hang | Suspected | After reproducing |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -104,11 +105,15 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Header** (`XPLMMap.h`): `XPLMMapExists` "Returns true if the map with the specified identifier already exists"; `XPLMCreateMapLayer` fails "most frequently because the map … doesn't exist", and `XPLMRegisterMapCreationHook` gives "a notification each time a new map is opened". This reads as though maps come and go with their window. The header doesn't say when a map is created or destroyed.
 
-**Observed:** `XPLMMapExists(XPLM_MAP_USER_INTERFACE)` is true while the map window is closed, so a layer can be created in it then (it draws once the window opens). The instructor station's map (`XPLM_MAP_IOS`) didn't exist while it was closed. When X-Plane destroys the map window's map is still unknown.
+**Observed:**
 
-**Found by:** [plan 17](sub-plans/archive/17-map.md), test bench group `map`: the first version of `layer_draws_when_the_map_opens` used `map_exists` to tell whether the window was open.
+- The map window's map (`XPLM_MAP_USER_INTERFACE`) **doesn't exist until the window is first opened**: the creation hook fires as X-Plane logs `Opened window Map Window`.
+- After that it **stays for the session**: `XPLMMapExists` stays true, and a layer in it stays alive, through closing and reopening the window, a new flight in a different aircraft, and a scenery reload. So "opened" in the hook's description means *first* opened.
+- The instructor station's map (`XPLM_MAP_IOS`) didn't exist while the IOS hadn't been opened; its lifetime after that hasn't been checked.
 
-**Status:** confirmed. Worth asking Laminar to document each map's lifetime.
+**Found by:** [plan 17](sub-plans/archive/17-map.md), test bench group `map` (the map existed with its window closed, after it had been opened once); [plan 23](sub-plans/archive/23-quick-in-sim-checks.md), `ex18`'s map lifetime log (2026-12-05).
+
+**Status:** confirmed for the map window. Worth asking Laminar to document each map's lifetime.
 
 ## 9. `xplm_ControlFlag` is the Command key on macOS
 
@@ -176,15 +181,15 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Status:** open: worth asking Laminar for the meaning and the values.
 
-## 15. `XPLMAcquirePlanes` slot order
+## 15. `XPLMAcquirePlanes` ignores its model list
 
-**Header** (`XPLMPlanes.h`): `inAircraft` is a list of models to load; "The user's aircraft is always index 0." Which slot the first model in the list goes to isn't said.
+**Header** (`XPLMPlanes.h`): `inAircraft` – "pass in an array of pointers to strings specifying the planes you want loaded. For any plane index you do not want loaded, pass a 0-length string. Other strings should be full paths with the .acf extension." It doesn't say which plane index the first string is.
 
-**Observed:** the first model in the list didn't reach slot 1. It may go to slot 0 and be skipped.
+**Observed:** with two AI aircraft already loaded, neither `["…/Cirrus SR22.acf"]` nor `["", "…/Cirrus SR22.acf"]` loaded anything: no `I/ACF: Loading airplane number …` line in `Log.txt`, and every slot's model unchanged, straight away and seconds later. Access was granted both times. `XPLMSetAircraftModel(1, path)` with access loads the model at once. (Plan 14's first sighting, that the first model "didn't reach slot 1", was this, not a slot-order question.)
 
-**Found by:** [plan 14](sub-plans/archive/14-planes.md), `ex15`; still open in [TODO](TODO.md).
+**Found by:** [plan 14](sub-plans/archive/14-planes.md); [plan 23](sub-plans/archive/23-quick-in-sim-checks.md), `ex15`'s two **Take AI aircraft** items (2026-12-05, two runs).
 
-**Status:** suspected. Check with `[None, Some(path)]` before reporting.
+**Status:** confirmed (X-Plane 12.4.4, AI aircraft already loaded; not tried with none). Worth reporting: either the list should load, or the header should say when it doesn't.
 
 ## 16. `XPUFixedLayout` keeps the bottom left
 
@@ -205,6 +210,16 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Found by:** [plan 22](sub-plans/archive/22-one-plugin-macro.md)'s in-sim run (the first run with every example installed); test bench `navigation::vors_are_listed`, `first_and_last_vor_are_vors`, `vor_frequency_is_in_vor_band`.
 
 **Status:** confirmed (fails with `ex10` searching at start-up; passes without it). Worth reporting: one plugin searching too early breaks type searches for every other plugin, silently. `ex10` now waits for its first flight loop, and the navigation module's docs warn against searching during start-up.
+
+## 18. X-Plane froze after `XPLMDisableAIForPlane`
+
+**Header** (`XPLMPlanes.h`): `XPLMDisableAIForPlane` "turns off X-Plane's AI for a given plane. The plane will continue to draw and be a real plane in X-Plane, but will not move itself."
+
+**Observed:** once, X-Plane stopped responding (a spinning cursor for minutes, then force-quit) just after `XPLMDisableAIForPlane(1)` had returned: the plugin's next log lines were written, then nothing more. AI aircraft 1 had been reloaded with `XPLMSetAircraftModel` 16 seconds before, **in the air** (`lle_air_start`, about 5,900 ft). In a second run it worked twice, both times with AI aircraft 1 **on the ground**. macOS saved no hang report.
+
+**Found by:** [plan 23](sub-plans/archive/23-quick-in-sim-checks.md), `ex15` (2026-12-05).
+
+**Status:** suspected (one occurrence; the in-the-air link is a guess). Reproduce with an airborne AI aircraft, and take a `sample` of the frozen process, before reporting. In [TODO](TODO.md).
 
 ## Reported
 
