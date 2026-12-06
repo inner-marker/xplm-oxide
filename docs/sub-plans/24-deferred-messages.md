@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("X-Plane's messages are dropped during the plugin's own callbacks"), found in [plan 23](archive/23-quick-in-sim-checks.md).
 
-**Status: decisions made 2026-12-05 (see [Decisions](#decisions-2026-12-05)); waiting for approval to start.**
+**Status: decisions made 2026-12-05 (see [Decisions](#decisions-2026-12-05)); approved 2026-12-05; chunk 1 done.**
 
 ## The problem
 
@@ -37,6 +37,18 @@ A message has a sender, a number and a parameter (a pointer-sized value).
 
 1. The queue and delivery in `src/plugin.rs`, the clearer log line, unit tests, docs.
 2. `XPLM_MSG_DATAREFS_ADDED` per decision 2; `XPLMMessage::WeatherDelivered` (decision 4); `ex15` logs messages; test bench tests; in-sim checklist.
+
+## As built
+
+Chunk 1 (`src/plugin.rs`):
+
+- **`waiting_messages`** (crate-private module): a per-thread `VecDeque<PluginMessage>` and the function that delivers it (`fn()`, registered by `run_plugin_receive_message::<T>` when it queues). `can_wait(msg)`: sender `XPLM_PLUGIN_XPLANE`, number below `0x0100_0000`, not `XPLM_MSG_DATAREFS_ADDED` (decisions 1 and 2). No log line when one is queued (decision 3).
+- **`run_plugin_receive_message`:** on `Busy`, queues a message that can wait; otherwise drops it with a log line saying why ("a message from another plugin can't be kept for later (its data is only lent for the call)").
+- **`PluginState::with_state`:** when its closure has run (the outermost call; a nested one is `Busy`), delivers what's waiting. **`deliver_waiting::<T>`** goes through the cell directly, not `with_state`, so it's the only loop delivering; each message in `catch_panic`; a message that arrives meanwhile joins the queue and is delivered in the same loop, up to `MAX_IN_A_ROW` (64), after which the rest wait for the next `with_state`. If the plugin is gone (`NotLoaded`), the queue is cleared.
+- **`run_plugin_stop`:** clears the queue, calls `plugin_stop` through the cell directly (so nothing it causes is delivered), and clears again.
+- **`run_plugin_start`** goes through `with_state`, so messages X-Plane sends during `plugin_start` are delivered just after it.
+- **Docs:** `Plugin::plugin_receive_message` (which messages arrive late, which are dropped), `with_state`, the planes module docs, `set_users_aircraft` and `set_aircraft_model`.
+- **Unit tests (5):** X-Plane's messages while busy arrive, in order, when the plugin is free; a message delivered later can cause another, delivered in the same go; a loop stops at the limit with one left waiting; stopping forgets waiting messages (and what `plugin_stop` causes); only X-Plane's own messages can wait (not another plugin's, not a plugin-defined number, not `DATAREFS_ADDED`).
 
 ## Decisions (2026-12-05)
 

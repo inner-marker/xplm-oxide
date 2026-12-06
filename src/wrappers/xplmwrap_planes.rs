@@ -11,11 +11,11 @@
 //!
 //! Loading an aircraft ([`set_users_aircraft`], [`PlanesAccess::set_aircraft_model`], and the
 //! flight calls) makes X-Plane send its messages about it (e.g. `XPLM_MSG_PLANE_LOADED`) at once,
-//! **before the call returns**. Called from inside one of your plugin's own callbacks (a menu or
-//! command handler, a flight loop), the plugin struct is in use, so those messages can't reach
-//! `plugin_receive_message`: the crate logs `the plugin is already in use (re-entrant call)` and
-//! drops them (seen in X-Plane 12.4.4: 8 messages for one `set_users_aircraft`). A fix is planned
-//! (see `docs/TODO.md`).
+//! **before the call returns** (seen in X-Plane 12.4.4: 8 messages for one `set_users_aircraft`).
+//! Called from inside one of your plugin's own callbacks (a menu or command handler, a flight
+//! loop), the plugin struct is in use then, so the crate keeps the messages and delivers them to
+//! `plugin_receive_message` **just after** that callback returns, in order. See
+//! `Plugin::plugin_receive_message`.
 //!
 //! # Paths
 //!
@@ -214,8 +214,8 @@ fn init_result(raw: xplmplanes::XPLMInitResult) -> Result<(), InitFlightError> {
 /// - [`PlanesError::PathNotUtf8`] if the path isn't valid UTF-8.
 /// - [`PlanesError::ContainsNul`] if it contains a NUL byte.
 ///
-/// X-Plane's messages about the reload arrive during the call; from your own callback they're
-/// dropped (see the [module docs](self#messages-sent-during-these-calls)).
+/// X-Plane's messages about the reload are sent during the call; from your own callback they
+/// reach `plugin_receive_message` just after it (see the [module docs](self#messages-sent-during-these-calls)).
 pub fn set_users_aircraft(acf: &Path) -> Result<(), PlanesError> {
     let c_path = path_to_cstring(acf)?;
     // SAFETY: a valid C string for the call; X-Plane copies what it needs.
@@ -478,8 +478,9 @@ impl PlanesAccess {
     /// Load the model at `acf` (a full `.acf` path) into AI slot `index`
     /// (`XPLMSetAircraftModel`). Slot 0 is the user's: use [`set_users_aircraft`] for that.
     ///
-    /// The model loads at once, during the call, and X-Plane's messages about it arrive then too;
-    /// from your own callback they're dropped (see the [module docs](self#messages-sent-during-these-calls)).
+    /// The model loads at once, during the call, and X-Plane sends its messages about it then too;
+    /// from your own callback they reach `plugin_receive_message` just after it (see the
+    /// [module docs](self#messages-sent-during-these-calls)).
     ///
     /// # Errors
     ///
