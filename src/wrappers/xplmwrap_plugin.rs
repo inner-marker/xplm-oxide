@@ -420,6 +420,7 @@ unsafe extern "C" fn feature_enumerator_trampoline(in_feature: *const i8, in_ref
 // pub use xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED;
 
 /// Enum of the pre-programmed messages that the XPLM API provides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum XPLMMessage {
     /// The user's plane crashed.
@@ -461,8 +462,23 @@ pub enum XPLMMessage {
 
     /// A dataref was added. The new count of datarefs is provided as the associated u32 value.
     ///
+    /// The header says the parameter is a *pointer* to the count; this reads it as the count
+    /// itself. Which is right is being checked in-sim (test bench
+    /// `plugin::datarefs_added_message_carries_the_count`, plan 24).
+    ///
     /// **Note:** This message is only ever sent when the `XPLM_WANTS_DATAREF_NOTIFICATIONS` feature is enabled.
     DatarefsAdded(u32) = xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
+
+    /// A new weather moment has been delivered for display. `sync` is `true` for a synchronous
+    /// update, `false` for the normal asynchronous one.
+    ///
+    /// Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
+    #[cfg(feature = "xplm430")]
+    WeatherDelivered {
+        /// Whether it was a synchronous update (the parameter is 1) rather than the normal
+        /// asynchronous one (0).
+        sync: bool,
+    } = xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED,
 }
 
 impl XPLMMessage {
@@ -497,6 +513,10 @@ impl XPLMMessage {
             xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED => {
                 Some(Self::DatarefsAdded(number))
             }
+            #[cfg(feature = "xplm430")]
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED => {
+                Some(Self::WeatherDelivered { sync: number == 1 })
+            }
             _ => None,
         }
     }
@@ -521,6 +541,10 @@ impl XPLMMessage {
             Self::FmodBankLoaded => xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_LOADED,
             Self::FmodBankUnloading => xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING,
             Self::DatarefsAdded(_) => xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
+            #[cfg(feature = "xplm430")]
+            Self::WeatherDelivered { .. } => {
+                xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED
+            }
         }
     }
 }
@@ -671,5 +695,51 @@ impl XPLMFeature {
             xplm_oxide_sys::xplm_plugin::XPLMEnableFeature(self.as_c_str(), i32::from(enable));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// X-Plane's numeric parameter, bit-cast to a pointer as X-Plane passes it.
+    fn parameter(number: usize) -> *mut ::core::ffi::c_void {
+        std::ptr::without_provenance_mut(number)
+    }
+
+    #[test]
+    fn plane_messages_carry_the_plane_index() {
+        let loaded = XPLMMessage::from_raw(
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED,
+            parameter(2),
+        );
+        assert_eq!(loaded, Some(XPLMMessage::PlaneLoaded(2)));
+        assert_eq!(
+            loaded.map(|message| message.as_raw()),
+            Some(xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED)
+        );
+    }
+
+    #[test]
+    fn plugin_defined_messages_are_not_xplanes() {
+        assert_eq!(XPLMMessage::from_raw(0x0100_0000, parameter(0)), None);
+    }
+
+    #[cfg(feature = "xplm430")]
+    #[test]
+    fn weather_delivered_says_whether_it_was_sync() {
+        let message = xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED;
+        assert_eq!(
+            XPLMMessage::from_raw(message, parameter(0)),
+            Some(XPLMMessage::WeatherDelivered { sync: false })
+        );
+        assert_eq!(
+            XPLMMessage::from_raw(message, parameter(1)),
+            Some(XPLMMessage::WeatherDelivered { sync: true })
+        );
+        assert_eq!(
+            XPLMMessage::WeatherDelivered { sync: true }.as_raw(),
+            message
+        );
     }
 }

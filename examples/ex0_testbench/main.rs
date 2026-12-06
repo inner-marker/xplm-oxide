@@ -110,6 +110,45 @@ pub struct StateProbe {
     flight_loop_ran: bool,
     /// Read and written by the `published_datarefs` tests' `*_plugin_fn` closures.
     published_value: i32,
+    /// What the last `XPLM_MSG_DATAREFS_ADDED` carried (`plugin::datarefs_added_message_*`).
+    datarefs_added: Option<DatarefsAddedSeen>,
+}
+
+/// What an `XPLM_MSG_DATAREFS_ADDED` message carried, read when it arrived.
+///
+/// The header says its parameter is "a pointer to an integer containing the new number of
+/// datarefs"; `XPLMMessage::from_raw` reads it as the number itself. This records both
+/// readings, so the test can tell which is true (plan 24).
+#[derive(Debug, Clone, Copy)]
+pub struct DatarefsAddedSeen {
+    /// The parameter, as a number.
+    raw: usize,
+    /// The `int` it points to, read during the call, if it can be a pointer at all.
+    pointed_to: Option<i32>,
+    /// `count_datarefs()` when it arrived.
+    count: u32,
+}
+
+/// On 64-bit macOS the lowest 4 GiB of an app's address space are never mapped (`__PAGEZERO`),
+/// so a parameter below this is a number, not a pointer.
+const LOWEST_POINTER: usize = 0x1_0000_0000;
+
+impl DatarefsAddedSeen {
+    fn read(msg: &PluginMessage) -> Self {
+        let pointer = msg.as_ptr();
+        let raw = pointer.addr();
+        let pointed_to = (raw >= LOWEST_POINTER && raw.is_multiple_of(4)).then(|| {
+            // SAFETY: test code finding out what X-Plane passes. Above `LOWEST_POINTER` and
+            // aligned, it can only be a pointer; the header says it points to an `int` valid
+            // during this call, which this is.
+            unsafe { *pointer.cast::<i32>() }
+        });
+        Self {
+            raw,
+            pointed_to,
+            count: count_datarefs(),
+        }
+    }
 }
 
 impl TestBench {
@@ -220,6 +259,13 @@ impl Plugin for TestBench {
     // Test runs are only ever started from the menu, so no message starts one. The only message
     // handled is the `plugin` tests' `ADD_ONE_MESSAGE`.
     fn plugin_receive_message(&mut self, msg: PluginMessage) {
+        if matches!(
+            XPLMMessage::from_raw(msg.message, msg.as_ptr()),
+            Some(XPLMMessage::DatarefsAdded(_))
+        ) {
+            self.probe.datarefs_added = Some(DatarefsAddedSeen::read(&msg));
+            return;
+        }
         if msg.message != ADD_ONE_MESSAGE {
             return;
         }

@@ -17,6 +17,10 @@
 //! - **Release AI aircraft**, **AI aircraft 1: load this aircraft**, **AI aircraft 1: disable AI**,
 //!   **Active aircraft: 2**.
 //!
+//! X-Plane's messages are logged as they arrive (`planes: X-Plane says PlaneLoaded(1)`, …). Loading
+//! an aircraft makes X-Plane send them during the call, while the menu handler is still running;
+//! the crate delivers them just after it returns.
+//!
 //! The aircraft used everywhere is the one you're flying, so the example works with any
 //! installation. Starting or changing a flight is allowed from a menu handler, which is where all
 //! of these run (see the `xplmwrap_planes` module docs for where else).
@@ -376,10 +380,16 @@ impl Plugin for PlanesExample {
 
     /// Another plugin asking for the AI aircraft: an example yields.
     fn plugin_receive_message(&mut self, msg: PluginMessage) {
-        if matches!(
-            XPLMMessage::from_raw(msg.message, msg.as_ptr()),
-            Some(XPLMMessage::ReleasePlanes)
-        ) {
+        let message = XPLMMessage::from_raw(msg.message, msg.as_ptr());
+        // X-Plane's messages about the aircraft (loaded, unloaded, livery). Those sent during a
+        // menu action (e.g. Reload this aircraft) arrive just after the action finishes.
+        if msg.from == XPLM_PLUGIN_XPLANE {
+            match message {
+                Some(known) => log!("planes: X-Plane says {known:?}\n"),
+                None => log!("planes: X-Plane sent message {:#x}\n", msg.message),
+            }
+        }
+        if matches!(message, Some(XPLMMessage::ReleasePlanes)) {
             log!(
                 "planes: plugin {} asked for the AI aircraft; releasing\n",
                 msg.from

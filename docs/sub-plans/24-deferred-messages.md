@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("X-Plane's messages are dropped during the plugin's own callbacks"), found in [plan 23](archive/23-quick-in-sim-checks.md).
 
-**Status: decisions made 2026-12-05 (see [Decisions](#decisions-2026-12-05)); approved 2026-12-05; chunk 1 done.**
+**Status: decisions made 2026-12-05 (see [Decisions](#decisions-2026-12-05)); approved 2026-12-05; chunks 1–2 done; waiting for the in-sim checklist.**
 
 ## The problem
 
@@ -49,6 +49,30 @@ Chunk 1 (`src/plugin.rs`):
 - **`run_plugin_start`** goes through `with_state`, so messages X-Plane sends during `plugin_start` are delivered just after it.
 - **Docs:** `Plugin::plugin_receive_message` (which messages arrive late, which are dropped), `with_state`, the planes module docs, `set_users_aircraft` and `set_aircraft_model`.
 - **Unit tests (5):** X-Plane's messages while busy arrive, in order, when the plugin is free; a message delivered later can cause another, delivered in the same go; a loop stops at the limit with one left waiting; stopping forgets waiting messages (and what `plugin_stop` causes); only X-Plane's own messages can wait (not another plugin's, not a plugin-defined number, not `DATAREFS_ADDED`).
+
+Chunk 2:
+
+- **`XPLMMessage::WeatherDelivered { sync }`** (decision 4), behind `xplm430`; `XPLMMessage` now derives `Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`. 3 unit tests for the decoding (the first for `from_raw`).
+- **`XPLM_MSG_DATAREFS_ADDED` check (decision 2):** test bench `plugin::datarefs_added_message_carries_the_count` (async, 3 s) turns on `XPLM_WANTS_DATAREF_NOTIFICATIONS` (restored afterwards), registers a dataref with a name new to the session, and waits for the message. The test bench's `plugin_receive_message` records the parameter as a number, what it points to (read only if it can be a pointer: above 4 GiB on 64-bit macOS, aligned) and `count_datarefs()`. The test passes if either reading is the count, and logs which. `from_raw` is fixed after the run if the header is right.
+- **Test bench `plugin::message_from_a_plugin_while_busy_is_dropped`:** this plugin sends itself `ADD_ONE_MESSAGE` from inside `with_state`; the receiver runs neither then nor later.
+- **`ex15`:** `plugin_receive_message` logs every message from X-Plane (`planes: X-Plane says PlaneLoaded(1)`); the module docs say they arrive just after a menu action.
+- `docs/testbench.md`: the `plugin` row.
+
+## In-sim checklist
+
+1. **Intended behaviour:** X-Plane's messages sent during the plugin's own callbacks reach `plugin_receive_message` just after the callback; other plugins' messages while busy are dropped with a reason; `DATAREFS_ADDED`'s parameter is identified.
+2. **Setup:** install both:
+   ```sh
+   python3 scripts/install_plugin.py ex0_testbench
+   python3 scripts/install_plugin.py ex15_planes
+   ```
+   Start a flight (AI aircraft not needed, but at least 1 makes step 4 possible).
+3. **Steps:**
+   1. Test bench → **Run all tests**. Expected: 0 failed (182 tests), including `plugin::message_from_a_plugin_while_busy_is_dropped` and `plugin::datarefs_added_message_carries_the_count`. In `Log.txt`: one `dropped: the plugin is in use` line; `XPLM_MSG_DATAREFS_ADDED carried …` and a line saying whether the parameter is the count or points to it. **Copy those two lines.**
+   2. **Planes Example → Reload this aircraft.** Expected: `planes: X-Plane says …` lines (e.g. `PlaneUnloaded(0)`, `PlaneLoaded(0)`, `LiveryLoaded(0)`) right after `planes: ReloadAircraft`, and **no** `XPluginReceiveMessage: the plugin is already in use` lines.
+   3. **Take AI aircraft: this aircraft as entry 0**, then **AI aircraft 1: load this aircraft.** Expected: `X-Plane says PlaneLoaded(1)` (and any others) after the action, no `already in use` lines. Then **Release AI aircraft**.
+   4. Optional: if the weather changes (e.g. **Update flight: real weather**), a `X-Plane says WeatherDelivered { sync: … }` line.
+4. **If a step fails, capture:** `Log.txt` (search `planes:`, `[testbench]`, `[xplm-oxide]`) and the test bench's `results.json`.
 
 ## Decisions (2026-12-05)
 
