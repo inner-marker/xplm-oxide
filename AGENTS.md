@@ -29,7 +29,9 @@ Your training data may describe older APIs. **Don't write code from memory** for
 ## Git: the user runs it
 
 - You may run `git status`, `git diff`, `git log` and `git show`.
-- Never run git commands that change anything: `add`, `commit`, `push`, `pull`, `fetch`, `checkout`, `switch`, `restore`, `reset`, `stash`, `merge`, `rebase`, `cherry-pick`, `tag`, `branch` (create or delete), `rm`, `mv`, `clean`, or any `gh` command.
+- You may run **read-only `gh` commands**, which only look things up on GitHub: for example `gh run list`, `gh run view` (including `--log` and `--log-failed`), `gh pr view`, `gh pr checks`, `gh pr diff`, `gh issue view`, `gh workflow list`, `gh release view`, and `gh api` GET requests.
+- Never run git commands that change anything: `add`, `commit`, `push`, `pull`, `fetch`, `checkout`, `switch`, `restore`, `reset`, `stash`, `merge`, `rebase`, `cherry-pick`, `tag`, `branch` (create or delete), `rm`, `mv`, `clean`.
+- Never run `gh` commands that change anything on GitHub or locally: creating, editing, commenting on, reviewing, merging or closing pull requests and issues; `gh workflow run`, `enable` or `disable`; `gh run rerun`, `cancel` or `delete`; releases, labels, secrets, variables, caches and repository settings; `gh repo clone`, `fork` or `sync`; `gh auth`; and `gh api` with any method but GET (`-X POST` and the others, or `-f` / `-F` fields, which make it a POST). When one is needed, hand it over like a git command (below).
 - When one is needed, give the exact command in a code block and explain in plain words:
   - what it does;
   - what it changes (files, history, remote);
