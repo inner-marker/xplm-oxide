@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Finish the window API"). Everything in `XPLMDisplay.h` that isn't wrapped yet, except browser (CEF) windows, which are [plan 28](../TODO.md) (decided 2026-12-10), and the avionics API (a later plan).
 
-**Status: approved 2026-12-10 (decisions all as recommended). Chunks 1–2 built 2026-12-10 (need its first in-sim run, with the checklist at the end of the plan).**
+**Status: approved 2026-12-10 (decisions all as recommended). Chunks 1–3 built 2026-12-10 (need its first in-sim run, with the checklist at the end of the plan).**
 
 ## What's missing
 
@@ -82,7 +82,7 @@ All in `src/wrappers/xplmwrap_display.rs` (one module per header). The file is a
 
 1. **Done 2026-12-10.** **Window placement and behaviour:** the `WindowRef` methods, `WindowGravity`, the `WindowError` changes (decision 2), unit tests, test bench tests, `PROGRESS.md`.
 2. **Done 2026-12-10.** **Screen and monitors:** `get_screen_size`, `monitors_global`, `monitors_os`, `Monitor`, test bench tests, `PROGRESS.md` (including the ❌ rows for the legacy calls and the refcon).
-3. **Key sniffers and hot keys:** `KeySniffer`, `HotKey`, `HotKeyRef`, `all_hot_keys`, `KeyError`, `VirtualKey::as_event_byte`, unit and test bench tests, `PROGRESS.md`.
+3. **Done 2026-12-10.** **Key sniffers and hot keys:** `KeySniffer`, `HotKey`, `HotKeyRef`, `all_hot_keys`, `KeyError`, `VirtualKey::as_event_byte`, unit and test bench tests, `PROGRESS.md`.
 4. **`ex21_windows`**, module docs, README examples list, the in-sim checklist.
 
 ## As built
@@ -101,3 +101,12 @@ Chunk 2 (`src/wrappers/xplmwrap_display.rs`):
 - **`get_screen_size() -> (i32, i32)`**, **`Monitor { index, bounds }`**, **`monitors_global()`** and **`monitors_os()`**. Not feature-gated (XPLM 3.0). One trampoline, `receive_monitor`, serves both SDK calls (their callback types have the same signature); it pushes into the `Vec` passed as the refcon, inside `catch_panic`.
 - `PROGRESS.md`: the five rows ticked; `XPLMCreateWindow`, `XPLMGetMouseLocation` and the two window refcon calls marked ❌ with the reason.
 - **Test bench (3, group `display`):** `screen_size_is_positive`; `monitors_global_are_inside_the_screen_bounds` (passes when empty, i.e. X-Plane in a window); `monitors_os_are_listed` (at least one, none empty, every full-screen monitor's index is in the OS list). Both monitor tests log the lists, for the in-sim run.
+
+Chunk 3 (`src/wrappers/xplmwrap_display/keys.rs`, a private submodule re-exported from `xplmwrap_display`, so the public paths are as planned):
+
+- **`KeySniffer`** (`register(SniffOrder, closure)`, unregisters and frees on drop), **`SniffOrder`**, **`SniffResult`** (`PassOn` / `Consume`), **`SniffedKey`** (decision 3). A panic or a re-entrant call passes the key on.
+- **`HotKey`** (`register(virtual_key, flags, description, closure)`, unregisters and frees on drop; derefs to `HotKeyRef`), **`HotKeyRef`** (`as_raw`, `is_registered`, `info`, `set_combination`; each checks the hot key is still in X-Plane's list), **`HotKeyInfo`**, **`all_hot_keys()`**, **`KeyError`** (`#[non_exhaustive]`).
+- **`VirtualKey::as_event_byte()`** in `xplmwrap_defs` (the reverse of `from_event_byte`; no `as`).
+- `c_char_to_u8` in `xplmwrap_display` is no longer behind `xplm440` (the sniffers use it, and they aren't gated).
+- **Unit tests (5):** `SniffResult` and `SniffOrder` match the SDK's ints, the description checks, every virtual key survives the C `char`, every virtual key fits in a byte.
+- **Test bench (3, group `display`):** `hot_key_registers_and_is_listed` (Control+Option+Shift+F12: listed, `info` matches, remapped to F11, gone after drop with `HotKeyGone`), `invalid_hot_key_descriptions_are_refused`, `key_sniffer_registers_and_unregisters` (both orders; the callback itself is checked in-sim).

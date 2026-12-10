@@ -344,22 +344,22 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| | XPLMKeySniffer_f | |
-| | XPLMRegisterKeySniffer | |
-| | XPLMUnregisterKeySniffer | |
+| ✅ | XPLMKeySniffer_f | `KeySniffer::register` closure: `FnMut(SniffedKey) -> SniffResult` |
+| ✅ | XPLMRegisterKeySniffer | `KeySniffer::register(SniffOrder, …)` |
+| ✅ | XPLMUnregisterKeySniffer | `Drop` for `KeySniffer` |
 
 #### HOT KEYS
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| | XPLMHotKey_f | |
-| | XPLMHotKeyID | |
-| | XPLMRegisterHotKey | |
-| | XPLMUnregisterHotKey | |
-| | XPLMCountHotKeys | |
-| | XPLMGetNthHotKey | |
-| | XPLMGetHotKeyInfo | |
-| | XPLMSetHotKeyCombination | |
+| ✅ | XPLMHotKey_f | `HotKey::register` closure |
+| ✅ | XPLMHotKeyID | `HotKeyRef::as_raw()` |
+| ✅ | XPLMRegisterHotKey | `HotKey::register` (description checked: no NUL, at most 511 bytes) |
+| ✅ | XPLMUnregisterHotKey | `Drop` for `HotKey` |
+| ✅ | XPLMCountHotKeys | `all_hot_keys()` |
+| ✅ | XPLMGetNthHotKey | `all_hot_keys()` |
+| ✅ | XPLMGetHotKeyInfo | `HotKeyRef::info() -> HotKeyInfo` (any plugin's; checked still registered) |
+| ✅ | XPLMSetHotKeyCombination | `HotKeyRef::set_combination` (any plugin's; checked still registered) |
 
 ---
 

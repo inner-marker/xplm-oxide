@@ -1,11 +1,12 @@
 //! Wrappers for the `XPLMDisplay` C header.
 //!
-//! So far: `Window`s, screen, monitor and mouse queries, and the live modifier keys. Windows are
-//! drawn with Panel Graphics, the only `WindowContentType` so far; the legacy OpenGL bridge is not
-//! wrapped (see `PROGRESS.md`).
+//! So far: `Window`s, screen, monitor and mouse queries, the live modifier keys, and key
+//! sniffers and hot keys (in the `keys` submodule, re-exported here). Windows are drawn with Panel
+//! Graphics, the only `WindowContentType` so far; the legacy OpenGL bridge is not wrapped (see
+//! `PROGRESS.md`).
 //!
 //! Windows and the modifier keys require X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`); the
-//! screen, monitor and mouse queries work on any X-Plane 12.
+//! screen, monitor and mouse queries, key sniffers and hot keys work on any X-Plane 12.
 //!
 //! Coordinates are in global desktop *boxels*: X grows to the right and Y grows upward, and the
 //! origin is not guaranteed to be (0, 0) on multi-monitor setups. The exception is the functions
@@ -89,16 +90,18 @@
 //! }
 //! ```
 
-use core::ffi::{c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 
 use xplm_oxide_sys::xplm_display;
+
+mod keys;
+pub use keys::*;
 
 // Used only by windows, which need XPLM 4.4.
 #[cfg(feature = "xplm440")]
 use {
     crate::utils::struct_size,
     crate::wrappers::xplmwrap_defs::{CursorStatus, KeyFlags, MouseStatus, VirtualKey},
-    core::ffi::c_char,
     std::{cell::RefCell, ffi::CString, ops::Deref, ptr::NonNull},
     xplm_oxide_sys::xplm_defs::{XPLMCursorStatus, XPLMKeyFlags, XPLMMouseStatus},
     xplm_oxide_sys::{xplm_display::XPLMWindowID, xplm_panel_graphics as xplmpg},
@@ -1078,7 +1081,6 @@ fn with_callbacks<R>(
 }
 
 /// The byte value of a C `char`, which is signed on some platforms and unsigned on others.
-#[cfg(feature = "xplm440")]
 fn c_char_to_u8(value: c_char) -> u8 {
     u8::from_ne_bytes(value.to_ne_bytes())
 }
@@ -1276,7 +1278,6 @@ mod tests {
         assert_eq!(rect.height(), None);
     }
 
-    #[cfg(feature = "xplm440")]
     #[test]
     fn c_char_bytes_survive_sign() {
         assert_eq!(c_char_to_u8(c_char::from_ne_bytes([0xE9])), 0xE9);

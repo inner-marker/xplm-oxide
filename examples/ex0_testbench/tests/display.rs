@@ -29,6 +29,9 @@ pub fn cases() -> Vec<TestCase> {
         window_pops_out_and_back async(5),
         gravity_and_resizing_limits_are_accepted,
         invalid_gravity_and_limits_are_refused,
+        hot_key_registers_and_is_listed,
+        invalid_hot_key_descriptions_are_refused,
+        key_sniffer_registers_and_unregisters,
     )
 }
 
@@ -358,5 +361,71 @@ fn invalid_gravity_and_limits_are_refused() -> TestResult {
         window.set_resizing_limits((-1, 50), (800, 600)),
         Err(WindowError::InvalidLimits)
     );
+    Ok(())
+}
+
+/// Every modifier at once, so the test hot key is unlikely to clash with a real one.
+fn all_modifiers() -> KeyFlags {
+    KeyFlags::SHIFT | KeyFlags::OPTION | KeyFlags::CONTROL
+}
+
+fn hot_key_registers_and_is_listed() -> TestResult {
+    let description = "xplm-oxide test bench: test hot key";
+    let hot_key = check_ok!(HotKey::register(
+        VirtualKey::F12,
+        all_modifiers(),
+        description,
+        || {}
+    ));
+    let handle = *hot_key;
+    check!(
+        all_hot_keys().contains(&handle),
+        "the new hot key isn't in all_hot_keys()"
+    );
+
+    let info = check_ok!(hot_key.info());
+    check_eq!(info.virtual_key, Some(VirtualKey::F12));
+    check_eq!(info.flags, all_modifiers());
+    check_eq!(info.description.as_str(), description);
+    check_eq!(info.plugin, get_plugin_id());
+
+    check_ok!(hot_key.set_combination(VirtualKey::F11, all_modifiers()));
+    check_eq!(check_ok!(hot_key.info()).virtual_key, Some(VirtualKey::F11));
+
+    drop(hot_key); // unregisters it
+    check!(
+        !handle.is_registered(),
+        "the hot key is still registered after drop"
+    );
+    check_eq!(handle.info(), Err(KeyError::HotKeyGone));
+    check_eq!(
+        handle.set_combination(VirtualKey::F12, all_modifiers()),
+        Err(KeyError::HotKeyGone)
+    );
+    Ok(())
+}
+
+fn invalid_hot_key_descriptions_are_refused() -> TestResult {
+    let register = |description: &str| {
+        HotKey::register(VirtualKey::F12, all_modifiers(), description, || {}).map(|_| ())
+    };
+    check_eq!(
+        register("bad\0description"),
+        Err(KeyError::DescriptionContainsNul)
+    );
+    check_eq!(
+        register(&"x".repeat(512)),
+        Err(KeyError::DescriptionTooLong)
+    );
+    Ok(())
+}
+
+fn key_sniffer_registers_and_unregisters() -> TestResult {
+    // X-Plane can't be made to type a key from a test, so the callback is checked in-sim
+    // (`ex21_windows`). This checks both orders register, and that dropping unregisters cleanly.
+    for order in [SniffOrder::AfterWindows, SniffOrder::BeforeWindows] {
+        let sniffer = check_ok!(KeySniffer::register(order, |_| SniffResult::PassOn));
+        drop(sniffer);
+    }
     Ok(())
 }

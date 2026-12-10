@@ -428,6 +428,16 @@ impl VirtualKey {
     pub fn from_event_byte(code: u8) -> Option<Self> {
         Self::from_raw(u32::from(code))
     }
+
+    /// The key's virtual key code as a byte, the reverse of
+    /// [`from_event_byte`](Self::from_event_byte). Used for calls that take a key as a C `char`
+    /// (e.g. hot keys).
+    #[must_use]
+    pub fn as_event_byte(self) -> u8 {
+        // Every SDK key code is at most 0xFF (a unit test checks them all), so this never falls
+        // back.
+        u8::try_from(self.as_raw()).unwrap_or_default()
+    }
 }
 
 // ==============================================================
@@ -512,6 +522,15 @@ mod tests {
         assert_eq!(VirtualKey::ALL.len(), 111);
         for &key in VirtualKey::ALL {
             assert_eq!(VirtualKey::from_raw(key.as_raw()), Some(key));
+        }
+    }
+
+    #[test]
+    fn every_virtual_key_fits_in_an_event_byte() {
+        // `as_event_byte` falls back to 0 for a code above 0xFF; no SDK key has one.
+        for &key in VirtualKey::ALL {
+            assert_eq!(u32::from(key.as_event_byte()), key.as_raw());
+            assert_eq!(VirtualKey::from_event_byte(key.as_event_byte()), Some(key));
         }
     }
 
