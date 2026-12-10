@@ -1,8 +1,8 @@
 # Deliver X-Plane's messages that arrive while the plugin is busy
 
-From the task list in [TODO.md](../TODO.md) ("X-Plane's messages are dropped during the plugin's own callbacks"), found in [plan 23](archive/23-quick-in-sim-checks.md).
+From the task list in [TODO.md](../../TODO.md) ("X-Plane's messages are dropped during the plugin's own callbacks"), found in [plan 23](23-quick-in-sim-checks.md).
 
-**Status: decisions made 2026-12-05 (see [Decisions](#decisions-2026-12-05)); approved 2026-12-05; chunks 1–2 done; waiting for the in-sim checklist.**
+**Status: done.** Decisions made 2026-12-05 (see [Decisions](#decisions-2026-12-05)); approved 2026-12-05; chunks 1–2 built; in-sim checklist passed 2026-12-10 (run 2).
 
 ## The problem
 
@@ -81,8 +81,16 @@ Chunk 2:
 - **`DATAREFS_ADDED`:** `DatarefsAddedSeen { raw: 6094744680, pointed_to: Some(7579), count: 7579 }`: the parameter **points to** the count, as the header says. So `XPLMMessage::DatarefsAdded(u32)` always held the pointer's address cut to `u32::MAX`: a bug. **Fix (decided 2026-12-05):** `DatarefsAdded` carries no value (breaking); its docs say to call `count_datarefs()`. `from_raw` can't read through the pointer soundly (it's a safe function taking any pointer). The test bench test now requires the pointer reading, and fails with a specific message if X-Plane ever passes the number instead. Unit test `datarefs_added_ignores_its_pointer`.
 - **Dropped while busy:** `message 0x1000e01 from plugin 5 dropped: the plugin is in use, and a message from another plugin can't be kept for later …`, as designed.
 - **`ex15`'s logging:** during flight start, `WeatherDelivered { sync: true }`, `PlaneUnloaded(0)`, `FmodBankUnloading`, `PlaneLoaded(0)`, `FmodBankLoaded` (×2), `LiveryLoaded(0)`, `SceneryLoaded`, `AirportLoaded`, `PlaneLoaded(1)`/`LiveryLoaded(1)`, `PlaneLoaded(2)`/`LiveryLoaded(2)`; later `WillWritePrefs` and `WeatherDelivered { sync: false }`. So `WeatherDelivered` decodes both ways.
-- **Undocumented message 116 (`0x74`)** from X-Plane at start-up: [SDK discrepancy 19](../sdk-discrepancies.md#19-x-plane-sends-an-undocumented-message-116).
+- **Undocumented message 116 (`0x74`)** from X-Plane at start-up: [SDK discrepancy 19](../../sdk-discrepancies.md#19-x-plane-sends-an-undocumented-message-116).
 - **Not run yet:** checklist steps 2 and 3 (messages during `ex15`'s menu actions), the point of the plan. Next run, with `ex14` installed.
+
+## In-sim run 2 (2026-12-10): passed
+
+- **Test bench: 182 passed, 0 failed** (with `ex14` installed). `DatarefsAddedSeen { raw: 6104362104, pointed_to: Some(7580), count: 7580 }`: the pointer again. One `dropped: the plugin is in use` line, as expected.
+- **Reload this aircraft:** X-Plane reloaded the aircraft inside the menu handler (its own log lines come between `planes: ReloadAircraft` and the messages). Then `PlaneUnloaded(0)`, `FmodBankUnloading` (×2), `PlaneLoaded(0)`, `FmodBankLoaded` (×2), `LiveryLoaded(0)` and `AirportLoaded` reached `plugin_receive_message` just after the handler finished. There were no `XPluginReceiveMessage: the plugin is already in use` lines. In plan 23, the same action dropped 8 messages.
+- **AI aircraft 1: load this aircraft:** the handler's own slot listing comes first, then `PlaneLoaded(1)` and `LiveryLoaded(1)`: delivered after the handler, as designed. **Release AI aircraft** worked.
+- **`WeatherDelivered`:** `{ sync: true }` and `{ sync: false }` both seen again.
+- The only `already in use` lines were the test bench's own re-entrancy tests (`command handler`, and the `plugin_busy` published dataref), which are expected.
 
 ## Decisions (2026-12-05)
 

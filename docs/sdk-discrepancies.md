@@ -228,7 +228,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Observed:** at start-up, X-Plane 12.4.4 sent a plugin message **116** (`0x74`) from `XPLM_PLUGIN_XPLANE`. Its meaning and parameter are unknown; it arrived before the flight loaded. The crate passes it on as a plain `PluginMessage` (`XPLMMessage::from_raw` gives `None`), and, being from X-Plane, it would wait like the others if it arrived while the plugin was busy (plan 24's rule: any X-Plane message below `0x0100_0000` except 114).
 
-**Found by:** [plan 24](sub-plans/24-deferred-messages.md), `ex15` logging every message from X-Plane (2026-12-05).
+**Found by:** [plan 24](sub-plans/archive/24-deferred-messages.md), `ex15` logging every message from X-Plane (2026-12-05).
 
 **Status:** seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
 
