@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("A Rust tool to build and install plugins").
 
-**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–4 built; the [in-sim checklist](#in-sim-checklist-mac) is next.
+**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–4 done, [in-sim checklist](#in-sim-checklist-mac) passed 2026-12-10; chunk 5 (removing the Python script) waits for a CI bundle run on all three platforms.
 
 ## Goal
 
@@ -131,6 +131,8 @@ First match wins:
 
 ## In-sim checklist (Mac)
 
+**Passed 2026-12-10** (all items, reported by the user). Item 4 answers the open question: X-Plane 12.4.4 loads a plugin from a scenery package's `plugins/` folder, and ex18 found its icon sheet there.
+
 Run at the end of chunk 4, on a Mac with X-Plane 12.4.4 and the `dev` branch with chunks 1–4. The commands run in the repository folder, in Terminal (the picker needs a real terminal).
 
 **Common setup:** quit X-Plane unless a step says otherwise. Note which X-Plane folder the tool prints in step 1.1; the other steps use the same one. The recent targets are kept in `~/Library/Application Support/xplm-install/recent.toml`; delete it first for a clean start.
@@ -166,7 +168,7 @@ Run at the end of chunk 4, on a Mac with X-Plane 12.4.4 and the `dev` branch wit
 
 ### 4. A plugin in a scenery package (ex18)
 
-**Intended behaviour:** a plugin in a scenery package's `plugins/` folder loads with the package and finds its icon sheet. (Not yet confirmed: that X-Plane 12 loads plugins from scenery packages at all. If it doesn't, the tool's scenery scope needs rethinking.)
+**Intended behaviour:** a plugin in a scenery package's `plugins/` folder loads with the package and finds its icon sheet. (Confirmed by this item, 2026-12-10: X-Plane 12.4.4 loads plugins from scenery packages.)
 
 1. **Setup:** move `Resources/plugins/ex18_map_trail/` out of `Resources/plugins/` if it exists. Run `cargo xtask install ex18_map_trail` and pick **A scenery package…**, then any package (for example one you use at the airport you'll fly from). **Expected:** installed under `Custom Scenery/<package>/plugins/ex18_map_trail/`, with `assets/trail_icons.png`.
 2. Start X-Plane and a flight. **Expected:** **Plugins → Map Trail Example** exists. Open the map: the **Breadcrumb trail** layer is listed and draws the arrow icon at the aircraft (not a blank or missing icon). `Log.txt` has no `map_trail: bad icon sheet path` or `can't find this plugin's folder` line. Note whether `Log.txt` mentions the plugin being loaded from the scenery package.
@@ -201,7 +203,7 @@ Needs `rustup target add x86_64-apple-darwin` first (changes your Rust setup, no
 | 1 | Core crate: building (`cargo_metadata`, `--universal`), layout, atomic replace, assets, X-Plane folder resolution, global scope, `--out-dir`. Unit tests. | Done (2026-12-10): 21 unit tests. Checked with `--out-dir`: ex1 and ex17 build (ex17's `required-features` added automatically), and `check_exports.py` passes on the `.xpl`. `--universal` not yet run: `x86_64-apple-darwin` isn't installed on this Mac. |
 | 2 | `xtask` with everything the Python script does; `.cargo/config.toml` alias. Switch CI's bundle job and the docs to `cargo xtask` (README, CONTRIBUTING, AGENTS.md, `docs/testbench.md`, doc comments in ex0, ex11, ex12, ex13, ex17 and ex18, `02-ci.md`). The Python script stays for now. | Done (2026-12-10). Parity checked on macOS: `--all --out-dir` gives the same files and assets as the Python script, and the same example list; `check_exports.py` passes on every plugin. CI's bundle job runs `cargo xtask install` (not yet run on GitHub). |
 | 3 | ex13, ex17, ex18 find their assets from `plugin_path` (decision 2). Object and map icon paths must be relative to the X-Plane folder (`XPLMScenery.h`, `XPLMMap.h`), so the plugin folder is made relative to `get_system_path()`. Works in every scope, since aircraft and scenery are inside the X-Plane folder. | Code done (2026-12-10). `plugin_folder()` and `FilePathUtilities::xplane_relative_path` (decision 7), unit tests, test bench test `plugin::plugin_folder_holds_this_plugin`. ex13, ex17 and ex18 build their asset paths from them and still load in `plugin_start` (X-Plane knows the plugin's path there: ex17 logged `Some(…/Resources/plugins/ex17_jumping_giant/mac_x64/ex17_jumping_giant.xpl)`); ex17's thud and the test bench's beep use `plugin_folder()`. In-sim: the new test and the beep need a run with a fresh test bench; ex13, ex17, ex18 in an aircraft and a scenery package go in the chunk 4 checklist. |
-| 4 | Aircraft and scenery scopes, picker, recent targets. Write the in-sim checklist. | Code done (2026-12-10). `scope`, `picker`, `recent` and `destination` modules; `DestinationArgs` (the destination flags) is shared by both front ends; 17 new unit tests. Checked without X-Plane against a made-up X-Plane folder: aircraft, scenery and global installs land in the right `plugins/` folder (with ex13's assets), no terminal means global, wrong flags are refused, and the recent targets file is written. The picker itself and the in-sim behaviour are in the checklist above. |
+| 4 | Aircraft and scenery scopes, picker, recent targets. Write the in-sim checklist. | Done (2026-12-10); in-sim checklist passed. Documented: [crates/cargo-xplm-install/README.md](../../crates/cargo-xplm-install/README.md), [xtask/README.md](../../xtask/README.md); the main README's Quick start, Building and installing, and Examples sections; the `xplm-oxide` crate docs; CONTRIBUTING, AGENTS.md and `docs/testbench.md`. |
 | 5 | After the Mac in-sim pass and a CI bundle run on all three platforms: delete `scripts/install_plugin.py` and remove what's left of its mentions. | Not started |
 
 `scripts/check_exports.py` and `scripts/check_xplane_version.py` stay in Python. They could become subcommands later; that isn't part of this plan.

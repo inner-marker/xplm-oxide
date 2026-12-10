@@ -24,7 +24,11 @@ use clap::{Args, Parser};
 
 /// The command line as cargo passes it: `cargo-xplm-install xplm-install <args>`.
 #[derive(Parser)]
-#[command(name = "cargo", bin_name = "cargo")]
+#[command(
+    name = "cargo",
+    bin_name = "cargo",
+    about = "Cargo subcommand: run it as `cargo xplm-install`"
+)]
 enum Cargo {
     /// Build an X-Plane plugin and install it into X-Plane.
     #[command(name = "xplm-install", version)]

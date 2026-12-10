@@ -26,7 +26,11 @@ const EXAMPLES_PACKAGE: &str = "xplm-oxide";
 
 /// The tasks.
 #[derive(Parser)]
-#[command(name = "cargo xtask", bin_name = "cargo xtask")]
+#[command(
+    name = "cargo xtask",
+    bin_name = "cargo xtask",
+    about = "xplm-oxide's repository tasks (see xtask/README.md)"
+)]
 enum Task {
     /// Build example plugins and install them into X-Plane (or an output folder).
     Install(InstallArgs),

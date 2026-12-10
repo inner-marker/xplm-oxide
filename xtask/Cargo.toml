@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "Repository tasks: build the example plugins and install them into X-Plane"
+readme = "README.md"
 publish = false
 
 [dependencies]

@@ -12,7 +12,7 @@ Do these once, before starting work on a new machine.
 |---|---|---|
 | **Rust** (via `rustup`) | Building. The exact toolchain, with `clippy` and `rustfmt`, is pinned in `rust-toolchain.toml` and installs itself the first time you run `cargo`. | <https://rustup.rs> |
 | **A C/C++ compiler and libclang** | `bindgen` (in `xplm-oxide-sys`) needs libclang to read the SDK headers; `dear-imgui-rs` compiles Dear ImGui from source. | macOS: `xcode-select --install`. Linux: `sudo apt install build-essential libclang-dev` (or your distribution's equivalent). Windows: Visual Studio Build Tools (C++) and LLVM, then set `LIBCLANG_PATH` to LLVM's `bin` folder (e.g. `C:\Program Files\LLVM\bin`). |
-| **Python 3** | The scripts in `scripts/` (installing examples, generating test assets, checking a plugin's minimum X-Plane). Standard library only. | Usually installed already; otherwise <https://www.python.org> |
+| **Python 3** | The scripts in `scripts/` (generating test assets, checking a plugin's exports and minimum X-Plane). Standard library only. Installing the examples is done in Rust, with `cargo xtask install`. | Usually installed already; otherwise <https://www.python.org> |
 | **cargo-deny** | The licence and advisory check, when dependencies change. | `cargo install cargo-deny --locked` |
 | **X-Plane 12** (12.4.4 or newer) | Running the examples and the in-sim test bench. | <https://www.x-plane.com> |
 
@@ -33,9 +33,11 @@ cp "$HOME/X-Plane 12/Resources/plugins/DataRefs.txt" "$HOME/X-Plane 12/Resources
 
 (Change the path if X-Plane is somewhere else.)
 
-### 3. Point the scripts at X-Plane
+### 3. Point the install tool at X-Plane
 
-`cargo xtask install` looks for X-Plane in the `--xplane PATH` flag, then the `XPLANE_DIR` environment variable, then the X-Plane installer's list of installs (`x-plane_install_12.txt`), then `~/X-Plane 12` (`C:\X-Plane 12` on Windows), and prints which folder it chose. If it picks the wrong one, set `XPLANE_DIR` (for example in your shell profile), or pass `--xplane PATH` each time.
+`cargo xtask install` (see [xtask/README.md](xtask/README.md)) looks for X-Plane in the `--xplane PATH` flag, then the `XPLANE_DIR` environment variable, then the X-Plane installer's list of installs (`x-plane_install_12.txt`), then `~/X-Plane 12` (`C:\X-Plane 12` on Windows), and prints which folder it chose. If it picks the wrong one, set `XPLANE_DIR` (for example in your shell profile), or pass `--xplane PATH` each time.
+
+With no scope flag it asks where to install (globally, an aircraft or a scenery package); `--global` skips the question. Your recent choices are kept outside the repository, in your OS's config folder (see [Recent targets](crates/cargo-xplm-install/README.md#recent-targets)).
 
 ### 4. Git identity
 
@@ -50,7 +52,7 @@ git config user.email "<id>+<username>@users.noreply.github.com"
 ```sh
 cargo build --examples --all-features
 cargo test --workspace --all-features
-cargo xtask install ex0_testbench
+cargo xtask install ex0_testbench --global
 ```
 
 Then start X-Plane and run **Plugins → XPLM Oxide Test Bench → Run all tests**. See [docs/testbench.md](docs/testbench.md).

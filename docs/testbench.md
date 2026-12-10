@@ -5,8 +5,10 @@
 ## Running it
 
 ```sh
-cargo xtask install ex0_testbench
+cargo xtask install ex0_testbench --global
 ```
+
+Install it globally (`Resources/plugins/`): it should load for every aircraft, and some tests talk to `ex14_shared_data`, also installed globally. Without `--global`, `cargo xtask install` asks where ([xtask/README.md](../xtask/README.md)).
 
 Start X-Plane and **load a flight first**: most tests need an aircraft, scenery and nav data. The FMS tests need an aircraft with a GPS or FMS. Runs are always started by hand; nothing runs automatically.
 
