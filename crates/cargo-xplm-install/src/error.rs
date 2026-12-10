@@ -80,6 +80,23 @@ pub enum Error {
     },
     /// The installed plugin couldn't be replaced because something has it open.
     InUse(PathBuf),
+    /// `--aircraft` (or a recent target) names a folder that doesn't hold an `.acf` file.
+    AircraftNotFound(PathBuf),
+    /// `--scenery` (or a recent target) names a scenery package folder that doesn't exist.
+    SceneryNotFound(PathBuf),
+    /// The picker has nothing to offer, e.g. no aircraft were found.
+    NothingToPick(String),
+    /// The user cancelled the picker (Esc or Ctrl-C).
+    Cancelled,
+    /// The picker couldn't run (a terminal error).
+    Prompt(String),
+    /// The recent targets file isn't valid, or the targets can't be written to it.
+    RecentFile {
+        /// The file.
+        path: PathBuf,
+        /// What's wrong.
+        message: String,
+    },
 }
 
 impl fmt::Display for Error {
@@ -155,6 +172,18 @@ impl fmt::Display for Error {
                     "\nPass --xplane PATH or set the XPLANE_DIR environment variable."
                 )
             }
+            Self::AircraftNotFound(folder) => write!(
+                f,
+                "no aircraft at {} (a folder under Aircraft/ that holds an .acf file)",
+                folder.display()
+            ),
+            Self::SceneryNotFound(folder) => {
+                write!(f, "no scenery package at {}", folder.display())
+            }
+            Self::NothingToPick(what) => write!(f, "found no {what} to choose from"),
+            Self::Cancelled => write!(f, "cancelled; nothing was installed"),
+            Self::Prompt(message) => write!(f, "the picker failed: {message}"),
+            Self::RecentFile { path, message } => write!(f, "{}: {message}", path.display()),
             Self::InUse(path) => write!(
                 f,
                 "can't replace {}: it's in use. Quit X-Plane (or disable the plugin) and retry.",
@@ -183,7 +212,13 @@ impl std::error::Error for Error {
             | Self::UnsupportedPlatform
             | Self::NotXPlaneFolder { .. }
             | Self::XPlaneNotFound { .. }
-            | Self::InUse(_) => None,
+            | Self::InUse(_)
+            | Self::AircraftNotFound(_)
+            | Self::SceneryNotFound(_)
+            | Self::NothingToPick(_)
+            | Self::Cancelled
+            | Self::Prompt(_)
+            | Self::RecentFile { .. } => None,
         }
     }
 }

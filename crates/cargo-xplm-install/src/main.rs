@@ -1,11 +1,15 @@
 //! `cargo xplm-install`: build the plugin in the current package and install it into X-Plane.
 //!
 //! ```text
-//! cargo xplm-install                       # debug build, installed into Resources/plugins/
-//! cargo xplm-install --release             # optimized build
+//! cargo xplm-install                       # debug build; the picker asks where to install
+//! cargo xplm-install --release --global    # optimized build, into Resources/plugins/
+//! cargo xplm-install --aircraft "Laminar Research/Cessna 172 SP"
+//! cargo xplm-install --scenery "KSEA Demo"
 //! cargo xplm-install --example demo        # an example built as a cdylib
 //! cargo xplm-install --out-dir dist        # write the plugin folder under dist/ instead
 //! ```
+//!
+//! Without a scope flag and without a terminal (CI, scripts), it installs globally.
 //!
 //! Cargo runs a subcommand `cargo-<name>` as `cargo-<name> <name> <args>`, so the first argument
 //! is the subcommand's own name; the `Cargo` enum below accepts it.
@@ -14,7 +18,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use cargo_xplm_install::{
-    BuildOptions, Destination, Error, Platform, PluginTarget, build, install,
+    BuildOptions, Destination, DestinationArgs, Error, Platform, PluginTarget, build, install,
 };
 use clap::{Args, Parser};
 
@@ -54,27 +58,14 @@ struct InstallArgs {
     #[arg(long)]
     no_default_features: bool,
 
-    // `help` rather than doc comments here and below: the text is shown as is in `--help`, so
-    // it has no backticks (which Clippy's `doc_markdown` wants around names) and uses `<name>`
-    // (which rustdoc reads as an HTML tag).
+    // `help` rather than a doc comment: the text is shown as is in `--help`, so it has no
+    // backticks (which Clippy's `doc_markdown` wants around names).
     #[arg(long, help = "macOS only: build an arm64 + x86_64 universal plugin")]
     universal: bool,
 
-    #[arg(
-        long,
-        value_name = "PATH",
-        conflicts_with = "out_dir",
-        help = "The X-Plane folder (default: $XPLANE_DIR, the X-Plane installer's list, then \
-                ~/X-Plane 12)"
-    )]
-    xplane: Option<PathBuf>,
-
-    #[arg(
-        long,
-        value_name = "PATH",
-        help = "Write <name>/<platform>/<name>.xpl under PATH instead of installing into X-Plane"
-    )]
-    out_dir: Option<PathBuf>,
+    /// Where to install (`--xplane`, `--out-dir`, the scope flags, `--exact`).
+    #[command(flatten)]
+    destination: DestinationArgs,
 }
 
 fn main() -> ExitCode {
@@ -93,11 +84,12 @@ fn run(args: InstallArgs) -> Result<(), Error> {
     let platform = Platform::current().ok_or(Error::UnsupportedPlatform)?;
 
     // Chosen before building, so a wrong X-Plane folder is reported before a long build.
-    let destination = Destination::choose(args.xplane.clone(), args.out_dir.clone())?;
+    let destination = Destination::choose(&args.destination)?;
     println!("{destination}");
 
     let plugin = build(&build_options(args), platform)?;
     let installed = install(&plugin, &destination.plugins_dir(), platform)?;
+    destination.remember();
 
     println!("\n{installed}");
     if let Some(note) = destination.after_install_note() {

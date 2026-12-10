@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("A Rust tool to build and install plugins").
 
-**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–3 built (chunk 3 waits for an in-sim run).
+**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–4 built; the [in-sim checklist](#in-sim-checklist-mac) is next.
 
 ## Goal
 
@@ -90,7 +90,7 @@ First match wins:
 | Scenery | `Custom Scenery/<package>/plugins/` | `--scenery <package>` |
 
 - **Aircraft:** any folder under `Aircraft/` that contains an `.acf` file (aircraft are nested, e.g. `Aircraft/Laminar Research/Cessna 172 SP/`). Several `.acf` files in one folder are one aircraft. `--aircraft` takes the path under `Aircraft/`, since folder names alone aren't unique.
-- **Scenery:** the top-level folders in `Custom Scenery/`, including symlinks and Windows shortcuts that resolve to folders.
+- **Scenery:** the top-level folders in `Custom Scenery/`, including symlinks (and Windows junctions) to folders. Windows `.lnk` shortcuts and macOS Finder aliases are files, so they're skipped: resolving them would need another dependency (changed in chunk 4).
 - **No scope flag:** the picker if there's a terminal (decision 3), otherwise global.
 
 ### Picker
@@ -131,14 +131,68 @@ First match wins:
 
 ## In-sim checklist (Mac)
 
-Written out in full (intended behaviour, setup, steps with expected results, what to capture) when chunk 4 is done. It will cover:
+Run at the end of chunk 4, on a Mac with X-Plane 12.4.4 and the `dev` branch with chunks 1–4. The commands run in the repository folder, in Terminal (the picker needs a real terminal).
 
-- `cargo xtask install ex0_testbench` installs globally, and the test bench runs.
-- Reinstalling ex0 while X-Plane is running doesn't crash X-Plane (atomic replace), and **Reload plugins** loads the new build.
-- ex13, ex17 and ex18 installed globally, into an aircraft and into a scenery package each find their assets.
-- The picker: filtering, backspace, recent targets listed first, the chosen X-Plane folder printed.
-- `--universal --release` produces a plugin that loads.
-- No terminal (`cargo xtask install ex1_bare_bones < /dev/null | cat`) installs globally without prompting.
+**Common setup:** quit X-Plane unless a step says otherwise. Note which X-Plane folder the tool prints in step 1.1; the other steps use the same one. The recent targets are kept in `~/Library/Application Support/xplm-install/recent.toml`; delete it first for a clean start.
+
+**If anything fails, capture:** the terminal output, `Log.txt` (X-Plane's folder), and for the test bench its result file and the `[testbench]` lines.
+
+### 1. The picker
+
+**Intended behaviour:** with no scope flag and a terminal, the tool asks where to install: recent targets first, then Global, An aircraft…, A scenery package…. Typing filters each list on every keystroke (fuzzy; `--exact` makes it a plain substring); backspace widens it again. Esc cancels without installing. Nothing is installed into a folder that doesn't hold an aircraft.
+
+1. Run `cargo xtask install ex1_bare_bones`. **Expected:** the first lines say `X-Plane: <folder> (from …)`, naming where it was found (the installer's list, `XPLANE_DIR`, or the default). Then a list: `Global (Resources/plugins)`, `An aircraft…`, `A scenery package…` (no `Recent:` rows with a fresh `recent.toml`).
+2. Choose **An aircraft…** and type `172`. **Expected:** the list shrinks to the Cessna 172 (and any other aircraft matching). Press backspace three times: the full list is back.
+3. Type `172` again and press Enter on `Laminar Research/Cessna 172 SP`. **Expected:** `Installing: aircraft Laminar Research/Cessna 172 SP`, then `Installed ex1_bare_bones as:` a path ending `Aircraft/Laminar Research/Cessna 172 SP/plugins/ex1_bare_bones/mac_x64/ex1_bare_bones.xpl`.
+4. Run `cargo xtask install ex1_bare_bones` again. **Expected:** the first row is `Recent: aircraft Laminar Research/Cessna 172 SP`. Press Esc. **Expected:** `error: cancelled; nothing was installed`, and no build ran.
+5. Run `cargo xtask install ex1_bare_bones --exact`, choose **An aircraft…**, type `lr172`. **Expected:** no rows (it's not a substring of any name). Without `--exact`, the same typing matches `Laminar Research/Cessna 172 SP` (fuzzy). Esc to cancel.
+6. **Clean-up:** delete `Aircraft/Laminar Research/Cessna 172 SP/plugins/ex1_bare_bones/` (and the aircraft's `plugins/` folder, if the tool created it).
+
+### 2. No terminal
+
+**Intended behaviour:** without a terminal (CI, scripts) there's no prompt, and the install is global.
+
+1. Run `cargo xtask install ex1_bare_bones < /dev/null | cat`. **Expected:** no prompt; `Installing: global (Resources/plugins)`; installed under `Resources/plugins/ex1_bare_bones/mac_x64/`.
+2. Run `cargo xtask install ex1_bare_bones --aircraft "No Such Plane"`. **Expected:** `error: no aircraft at …/Aircraft/No Such Plane (a folder under Aircraft/ that holds an .acf file)`, and no build.
+
+### 3. A plugin in an aircraft (ex13)
+
+**Intended behaviour:** a plugin in an aircraft's `plugins/` folder loads with that aircraft only, and finds its assets in its own folder (plan 25 decision 2).
+
+1. **Setup:** if `Resources/plugins/ex13_instances/` exists, move it out of `Resources/plugins/` (so only the aircraft's copy can load). Run `cargo xtask install ex13_instances --aircraft "Laminar Research/Cessna 172 SP"`. **Expected:** the `.xpl` and `assets/` (giant.obj and two PNGs) under the aircraft's `plugins/ex13_instances/`.
+2. Start X-Plane and a flight in the Cessna 172 SP. **Expected:** the giants appear ahead of the aircraft; **Plugins → Instances Example** exists; `Log.txt` has no `ex13_instances: could not load` or `can't find this plugin's folder` line.
+3. Change aircraft to another one. **Expected:** the Instances Example menu goes away (the plugin is unloaded with the aircraft).
+4. **Clean-up:** quit X-Plane, delete the aircraft's `plugins/ex13_instances/`, and move the global copy back if you moved one.
+
+### 4. A plugin in a scenery package (ex18)
+
+**Intended behaviour:** a plugin in a scenery package's `plugins/` folder loads with the package and finds its icon sheet. (Not yet confirmed: that X-Plane 12 loads plugins from scenery packages at all. If it doesn't, the tool's scenery scope needs rethinking.)
+
+1. **Setup:** move `Resources/plugins/ex18_map_trail/` out of `Resources/plugins/` if it exists. Run `cargo xtask install ex18_map_trail` and pick **A scenery package…**, then any package (for example one you use at the airport you'll fly from). **Expected:** installed under `Custom Scenery/<package>/plugins/ex18_map_trail/`, with `assets/trail_icons.png`.
+2. Start X-Plane and a flight. **Expected:** **Plugins → Map Trail Example** exists. Open the map: the **Breadcrumb trail** layer is listed and draws the arrow icon at the aircraft (not a blank or missing icon). `Log.txt` has no `map_trail: bad icon sheet path` or `can't find this plugin's folder` line. Note whether `Log.txt` mentions the plugin being loaded from the scenery package.
+3. **If the plugin doesn't load at all:** capture `Log.txt` and the package's name; that answers the open question above.
+4. **Clean-up:** quit X-Plane, delete `Custom Scenery/<package>/plugins/ex18_map_trail/`, and move the global copy back if you moved one.
+
+### 5. ex17 and the test bench, globally
+
+**Intended behaviour:** global installs still work, and the plan 25 chunk 3 changes pass in-sim.
+
+1. Run `cargo xtask install ex17_jumping_giant --global` and `cargo xtask install ex0_testbench --global`. Start X-Plane and a flight. **Expected:** ex17's giant jumps and its thud is heard (`jumping_giant: loaded the thud` in `Log.txt`).
+2. Run the whole test bench. **Expected:** everything passes, including `plugin::plugin_folder_holds_this_plugin` and `sound::beep_plays_and_completes` (the beep is heard).
+
+### 6. Reinstalling while X-Plane runs
+
+**Intended behaviour:** the `.xpl` is replaced atomically, so a running X-Plane that has it loaded isn't killed.
+
+1. With X-Plane still running from step 5, run `cargo xtask install ex0_testbench --global`. **Expected:** it installs; X-Plane keeps running.
+2. In the test bench, use **Reload plugins**. **Expected:** the test bench loads again (its start-up lines in `Log.txt` after the reload), and a run passes.
+
+### 7. Universal build (optional)
+
+Needs `rustup target add x86_64-apple-darwin` first (changes your Rust setup, not the repository).
+
+1. Run `cargo xtask install ex1_bare_bones --global --release --universal`. **Expected:** two `cargo build` lines (aarch64 and x86_64) and a `lipo` line; `lipo -archs` on the installed `.xpl` prints `x86_64 arm64`.
+2. Start X-Plane. **Expected:** ex1 loads (its line in `Log.txt`).
 
 ## Chunks
 
@@ -147,7 +201,7 @@ Written out in full (intended behaviour, setup, steps with expected results, wha
 | 1 | Core crate: building (`cargo_metadata`, `--universal`), layout, atomic replace, assets, X-Plane folder resolution, global scope, `--out-dir`. Unit tests. | Done (2026-12-10): 21 unit tests. Checked with `--out-dir`: ex1 and ex17 build (ex17's `required-features` added automatically), and `check_exports.py` passes on the `.xpl`. `--universal` not yet run: `x86_64-apple-darwin` isn't installed on this Mac. |
 | 2 | `xtask` with everything the Python script does; `.cargo/config.toml` alias. Switch CI's bundle job and the docs to `cargo xtask` (README, CONTRIBUTING, AGENTS.md, `docs/testbench.md`, doc comments in ex0, ex11, ex12, ex13, ex17 and ex18, `02-ci.md`). The Python script stays for now. | Done (2026-12-10). Parity checked on macOS: `--all --out-dir` gives the same files and assets as the Python script, and the same example list; `check_exports.py` passes on every plugin. CI's bundle job runs `cargo xtask install` (not yet run on GitHub). |
 | 3 | ex13, ex17, ex18 find their assets from `plugin_path` (decision 2). Object and map icon paths must be relative to the X-Plane folder (`XPLMScenery.h`, `XPLMMap.h`), so the plugin folder is made relative to `get_system_path()`. Works in every scope, since aircraft and scenery are inside the X-Plane folder. | Code done (2026-12-10). `plugin_folder()` and `FilePathUtilities::xplane_relative_path` (decision 7), unit tests, test bench test `plugin::plugin_folder_holds_this_plugin`. ex13, ex17 and ex18 build their asset paths from them and still load in `plugin_start` (X-Plane knows the plugin's path there: ex17 logged `Some(…/Resources/plugins/ex17_jumping_giant/mac_x64/ex17_jumping_giant.xpl)`); ex17's thud and the test bench's beep use `plugin_folder()`. In-sim: the new test and the beep need a run with a fresh test bench; ex13, ex17, ex18 in an aircraft and a scenery package go in the chunk 4 checklist. |
-| 4 | Aircraft and scenery scopes, picker, recent targets. Write the in-sim checklist. | Not started |
+| 4 | Aircraft and scenery scopes, picker, recent targets. Write the in-sim checklist. | Code done (2026-12-10). `scope`, `picker`, `recent` and `destination` modules; `DestinationArgs` (the destination flags) is shared by both front ends; 17 new unit tests. Checked without X-Plane against a made-up X-Plane folder: aircraft, scenery and global installs land in the right `plugins/` folder (with ex13's assets), no terminal means global, wrong flags are refused, and the recent targets file is written. The picker itself and the in-sim behaviour are in the checklist above. |
 | 5 | After the Mac in-sim pass and a CI bundle run on all three platforms: delete `scripts/install_plugin.py` and remove what's left of its mentions. | Not started |
 
 `scripts/check_exports.py` and `scripts/check_xplane_version.py` stay in Python. They could become subcommands later; that isn't part of this plan.
@@ -163,12 +217,14 @@ Checked first (2026-12-10): X-Plane knows the plugin's path during `plugin_start
 
 Not known: whether X-Plane on Windows accepts the `/`-joined relative paths (it's the form X-Plane's own relative paths use). Needs a Windows in-sim run.
 
-## Notes from chunks 1 and 2
+## Notes from chunks 1 to 4
 
 - `cargo xplm-install` (no `--package`) builds the package whose folder contains the current folder, the innermost one, as cargo does. `cargo metadata --no-deps` alone would give the workspace's root package.
 - An example's `required-features` are added by the library, so `cargo xplm-install --example …` gets them too, not just the xtask.
 - `--global` comes with the other scope flags in chunk 4; until then every install is global.
 - The library gained what the xtask needs, so the two front ends share it: `plugin_examples` (an example list in natural order), `Destination` (X-Plane or `--out-dir`, and what to print) and a `Display` for `Installed`.
+- Chunk 4: `Destination` moved to its own module; scopes are named `aircraft <path>` / `scenery package <name>` in the output. Without a terminal, if the installer lists several X-Plane folders, the first valid one is used (as before); with one, the picker asks.
+- Chunk 4: adding `serde` moved it from 1.0.229 (yanked, which `cargo deny` reported) to 1.0.230. The three `serde_json` 1.0.154 advisories are still there (not part of this plan).
 - Adding `clap` also moved `syn` (3.0.3 → 3.0.10) and `proc-macro2` (1.0.106 → 1.0.107) in `Cargo.lock`: `clap_derive` 4.6.9 needs them.
 
 ## Still open

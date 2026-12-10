@@ -122,11 +122,7 @@ pub fn find_xplane(places: &SearchPlaces) -> Result<XPlaneFolder, Error> {
 
     let mut tried = Vec::new();
     if let Some(list) = &places.installer_file {
-        // A missing or unreadable list just means the installer hasn't run here.
-        let entries = std::fs::read_to_string(list)
-            .map(|text| parse_installer_file(&text))
-            .unwrap_or_default();
-        for entry in entries {
+        for entry in installer_entries(list) {
             if is_xplane_folder(&entry) {
                 return Ok(XPlaneFolder {
                     path: entry,
@@ -146,6 +142,24 @@ pub fn find_xplane(places: &SearchPlaces) -> Result<XPlaneFolder, Error> {
         tried.push(path.clone());
     }
     Err(Error::XPlaneNotFound { tried })
+}
+
+/// The folders in the installer's list `list` that are X-Plane folders, in order. Empty if the
+/// list is missing or can't be read.
+#[must_use]
+pub fn valid_installer_entries(list: &Path) -> Vec<PathBuf> {
+    installer_entries(list)
+        .into_iter()
+        .filter(|entry| is_xplane_folder(entry))
+        .collect()
+}
+
+/// Every folder in the installer's list `list`. A missing or unreadable list just means the
+/// installer hasn't run here, so it gives none.
+fn installer_entries(list: &Path) -> Vec<PathBuf> {
+    std::fs::read_to_string(list)
+        .map(|text| parse_installer_file(&text))
+        .unwrap_or_default()
 }
 
 /// The folders listed in the installer's `x-plane_install_12.txt`, in order.
@@ -294,6 +308,20 @@ mod tests {
         let found = find_xplane(&places).unwrap();
         assert_eq!(found.path, second);
         assert_eq!(found.source, XPlaneSource::InstallerFile(list));
+    }
+
+    #[test]
+    fn valid_installer_entries_skip_missing_folders() {
+        let dir = TempDir::new("valid-entries");
+        let (gone, kept) = (dir.path().join("deleted"), dir.path().join("kept"));
+        make_xplane_folder(&kept);
+        let list = dir.path().join(INSTALLER_FILE);
+        write_file(&list, &format!("{}\n{}", gone.display(), kept.display()));
+        assert_eq!(valid_installer_entries(&list), [kept]);
+        assert_eq!(
+            valid_installer_entries(&dir.path().join("none.txt")),
+            Vec::<PathBuf>::new()
+        );
     }
 
     #[test]

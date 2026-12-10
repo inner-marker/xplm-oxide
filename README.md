@@ -167,7 +167,8 @@ Each example is a complete plugin in [`examples/`](examples):
 Build and install one with a single command:
 
 ```sh
-cargo xtask install ex1_bare_bones             # debug build
+cargo xtask install ex1_bare_bones             # debug build; asks where to install
+cargo xtask install ex1_bare_bones --global    # into Resources/plugins, no questions
 cargo xtask install ex1_bare_bones --release   # optimized build
 cargo xtask install                            # list the examples
 ```
@@ -177,7 +178,8 @@ With the default features every example builds. Some need a feature: `ex10_navig
 **Run the examples on the newest X-Plane.** They're weak-linked to the X-Plane libraries (macOS), or delay-load them (Windows), because they're built in the same package as the crate's unit tests, which need that to start outside X-Plane (see `build.rs`). So on an X-Plane older than an example needs, the example loads, and then crashes X-Plane when it calls a function that X-Plane doesn't have, instead of X-Plane refusing to load it. **Your own plugin isn't affected:** in its own crate, it links normally, and X-Plane refuses to load it if a function it uses is missing (or, with `Plugin::MINIMUM_SDK`, it refuses to start and says why).
 
 `cargo xtask install` builds the example and copies it into the correct folder (with its `assets/` folder, if it has one), e.g. `X-Plane 12/Resources/plugins/ex1_bare_bones/mac_x64/ex1_bare_bones.xpl`. It also turns on any cargo features the example needs (its `required-features` in `Cargo.toml`, e.g. `imgui` for `ex0_testbench`). Building by hand, add them yourself: `cargo build --example ex0_testbench --features imgui`. Plain `cargo build --examples` skips examples whose features aren't enabled.
-- **X-Plane location:** defaults to `~/X-Plane 12` (`C:\X-Plane 12` on Windows). Use `--xplane PATH` or set `XPLANE_DIR` to point elsewhere.
+- **Where:** without a flag, a picker asks: globally (`Resources/plugins/`), an aircraft, or a scenery package, with your recent choices first. `--global`, `--aircraft "Laminar Research/Cessna 172 SP"` (the folder under `Aircraft/`) or `--scenery <package>` skip it. Without a terminal (scripts, CI) it installs globally.
+- **X-Plane location:** `--xplane PATH`, then `XPLANE_DIR`, then the X-Plane installer's list of installs, then `~/X-Plane 12` (`C:\X-Plane 12` on Windows). It prints which it chose.
 - **macOS universal build:** `--universal` builds an arm64 + x86_64 plugin, for running X-Plane under Rosetta. It needs `rustup target add x86_64-apple-darwin` first.
 
 Restart X-Plane to load a newly installed plugin.

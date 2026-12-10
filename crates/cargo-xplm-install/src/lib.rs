@@ -4,26 +4,35 @@
 //! plugins) and this repository's `cargo xtask` (its examples). The steps are separate so each
 //! caller can fill in its own conventions:
 //!
-//! 1. [`find_xplane`]: which X-Plane folder to install into ([`xplane`] has the search order);
+//! 1. [`Destination::choose`]: which X-Plane folder ([`xplane`] has the search order) and where
+//!    in it ([`scope`]: globally, an aircraft or a scenery package), asking with the
+//!    [`picker`] when the command line doesn't say and there's a terminal;
 //! 2. [`build`]: run `cargo build` and find the built library ([`builder`]);
 //! 3. [`install()`]: copy it into a plugins folder in X-Plane's layout, with its assets
-//!    ([`install`](mod@install) has the layout).
+//!    ([`install`](mod@install) has the layout);
+//! 4. [`Destination::remember`]: add the target to the [`recent`] ones the picker shows first.
 //!
 //! The tool builds for the platform it runs on; there's no cross-compiling.
 //!
 //! Working name (plan 25): the published name is still to be decided.
 
 pub mod builder;
+pub mod destination;
 pub mod error;
 pub mod install;
+pub mod picker;
 pub mod platform;
+pub mod recent;
+pub mod scope;
 pub mod xplane;
 
 #[cfg(test)]
 mod test_support;
 
 pub use builder::{BuildOptions, BuiltPlugin, PluginTarget, build, plugin_examples};
+pub use destination::{Destination, DestinationArgs};
 pub use error::Error;
-pub use install::{Destination, Installed, install};
+pub use install::{Installed, install};
 pub use platform::Platform;
+pub use scope::Scope;
 pub use xplane::{SearchPlaces, XPlaneFolder, XPlaneSource, find_xplane};

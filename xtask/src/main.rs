@@ -2,8 +2,9 @@
 //!
 //! ```text
 //! cargo xtask install                                      # list the examples
-//! cargo xtask install ex1_bare_bones                       # debug build, installed into X-Plane
-//! cargo xtask install ex1_bare_bones --release             # optimized build
+//! cargo xtask install ex1_bare_bones                       # debug build; the picker asks where
+//! cargo xtask install ex1_bare_bones --release --global    # optimized build, Resources/plugins
+//! cargo xtask install ex13_instances --aircraft "Laminar Research/Cessna 172 SP"
 //! cargo xtask install --all --release --out-dir dist       # every example, bundled (CI)
 //! ```
 //!
@@ -15,7 +16,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use cargo_xplm_install::{
-    BuildOptions, Destination, Error, Platform, PluginTarget, build, install, plugin_examples,
+    BuildOptions, Destination, DestinationArgs, Error, Platform, PluginTarget, build, install,
+    plugin_examples,
 };
 use clap::{Args, Parser};
 
@@ -44,27 +46,14 @@ struct InstallArgs {
     #[arg(long)]
     release: bool,
 
-    // `help` rather than doc comments here and below: the text is shown as is in `--help`, so
-    // it has no backticks (which Clippy's `doc_markdown` wants around names) and uses `<name>`
-    // (which rustdoc reads as an HTML tag).
+    // `help` rather than a doc comment: the text is shown as is in `--help`, so it has no
+    // backticks (which Clippy's `doc_markdown` wants around names).
     #[arg(long, help = "macOS only: build an arm64 + x86_64 universal plugin")]
     universal: bool,
 
-    #[arg(
-        long,
-        value_name = "PATH",
-        conflicts_with = "out_dir",
-        help = "The X-Plane folder (default: $XPLANE_DIR, the X-Plane installer's list, then \
-                ~/X-Plane 12)"
-    )]
-    xplane: Option<PathBuf>,
-
-    #[arg(
-        long,
-        value_name = "PATH",
-        help = "Write <name>/<platform>/<name>.xpl under PATH instead of installing into X-Plane"
-    )]
-    out_dir: Option<PathBuf>,
+    /// Where to install (`--xplane`, `--out-dir`, the scope flags, `--exact`).
+    #[command(flatten)]
+    destination: DestinationArgs,
 }
 
 fn main() -> ExitCode {
@@ -101,7 +90,7 @@ fn install_examples(args: &InstallArgs) -> Result<(), Error> {
     };
 
     let platform = Platform::current().ok_or(Error::UnsupportedPlatform)?;
-    let destination = Destination::choose(args.xplane.clone(), args.out_dir.clone())?;
+    let destination = Destination::choose(&args.destination)?;
     println!("{destination}");
 
     for name in names {
@@ -111,6 +100,8 @@ fn install_examples(args: &InstallArgs) -> Result<(), Error> {
         let installed = install(&plugin, &destination.plugins_dir(), platform)?;
         println!("\n{installed}\n");
     }
+    // Only once everything is installed: a failed `--all` run isn't a target worth offering.
+    destination.remember();
     if let Some(note) = destination.after_install_note() {
         println!("{note}");
     }

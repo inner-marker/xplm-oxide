@@ -6,7 +6,7 @@
 //! ```
 //!
 //! The plugins folder is `Resources/plugins/` for a global install, or `--out-dir` for a bundle
-//! (see [`Destination`]).
+//! (see [`Destination`](crate::Destination)).
 
 use std::fmt;
 use std::io;
@@ -16,69 +16,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::builder::BuiltPlugin;
 use crate::error::{Error, io_error};
 use crate::platform::Platform;
-use crate::xplane::{SearchPlaces, XPlaneFolder, find_xplane};
 
 /// The name of the assets folder inside the plugin's folder.
 pub const ASSETS_FOLDER: &str = "assets";
-
-/// Where plugins are installed: an X-Plane folder, or an output folder for a bundle.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Destination {
-    /// The X-Plane folder's `Resources/plugins/`.
-    XPlane(XPlaneFolder),
-    /// An output folder (`--out-dir`), written in the same layout. No X-Plane folder is needed.
-    OutDir(PathBuf),
-}
-
-impl Destination {
-    /// `out_dir` if it's given; otherwise the X-Plane folder found from `xplane` (`--xplane`) and
-    /// the other usual places (see [`find_xplane`]).
-    ///
-    /// Call it before building, so a wrong folder is reported before a long build.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`find_xplane`], when there's no `out_dir`.
-    pub fn choose(xplane: Option<PathBuf>, out_dir: Option<PathBuf>) -> Result<Self, Error> {
-        match out_dir {
-            Some(out_dir) => Ok(Self::OutDir(out_dir)),
-            None => find_xplane(&SearchPlaces::from_system(xplane)).map(Self::XPlane),
-        }
-    }
-
-    /// The plugins folder to install into.
-    #[must_use]
-    pub fn plugins_dir(&self) -> PathBuf {
-        match self {
-            Self::XPlane(xplane) => xplane.plugins_dir(),
-            Self::OutDir(out_dir) => out_dir.clone(),
-        }
-    }
-
-    /// What to tell the user once the plugins are installed, if anything.
-    #[must_use]
-    pub fn after_install_note(&self) -> Option<&'static str> {
-        match self {
-            Self::XPlane(_) => Some(
-                "Restart X-Plane to load it (or reload plugins in a running X-Plane, e.g. with \
-                 reload_this_plugin).",
-            ),
-            Self::OutDir(_) => None,
-        }
-    }
-}
-
-impl fmt::Display for Destination {
-    /// One line for the user: which X-Plane folder and why, or the output folder.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::XPlane(XPlaneFolder { path, source }) => {
-                write!(f, "X-Plane: {} (from {source})", path.display())
-            }
-            Self::OutDir(out_dir) => write!(f, "Output folder: {}", out_dir.display()),
-        }
-    }
-}
 
 /// What [`install`] wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
