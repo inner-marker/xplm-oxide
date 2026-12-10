@@ -8,6 +8,9 @@
 //! Windows and the modifier keys require X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`); the
 //! screen, monitor and mouse queries, key sniffers and hot keys work on any X-Plane 12.
 //!
+//! The `ex21_windows` example shows window placement, monitors, gravity, resizing limits, a hot key
+//! and a key sniffer.
+//!
 //! Coordinates are in global desktop *boxels*: X grows to the right and Y grows upward, and the
 //! origin is not guaranteed to be (0, 0) on multi-monitor setups. The exception is the functions
 //! with `_os` in their name (e.g. `WindowRef::geometry_os` for popped-out windows), which use

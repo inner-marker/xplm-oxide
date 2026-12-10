@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Finish the window API"). Everything in `XPLMDisplay.h` that isn't wrapped yet, except browser (CEF) windows, which are [plan 28](../TODO.md) (decided 2026-12-10), and the avionics API (a later plan).
 
-**Status: approved 2026-12-10 (decisions all as recommended). Chunks 1–3 built 2026-12-10 (need its first in-sim run, with the checklist at the end of the plan).**
+**Status: approved 2026-12-10 (decisions all as recommended). Chunks 1–4 built 2026-12-10; waiting for the [in-sim checklist](#in-sim-checklist).**
 
 ## What's missing
 
@@ -83,7 +83,7 @@ All in `src/wrappers/xplmwrap_display.rs` (one module per header). The file is a
 1. **Done 2026-12-10.** **Window placement and behaviour:** the `WindowRef` methods, `WindowGravity`, the `WindowError` changes (decision 2), unit tests, test bench tests, `PROGRESS.md`.
 2. **Done 2026-12-10.** **Screen and monitors:** `get_screen_size`, `monitors_global`, `monitors_os`, `Monitor`, test bench tests, `PROGRESS.md` (including the ❌ rows for the legacy calls and the refcon).
 3. **Done 2026-12-10.** **Key sniffers and hot keys:** `KeySniffer`, `HotKey`, `HotKeyRef`, `all_hot_keys`, `KeyError`, `VirtualKey::as_event_byte`, unit and test bench tests, `PROGRESS.md`.
-4. **`ex21_windows`**, module docs, README examples list, the in-sim checklist.
+4. **Done 2026-12-10.** **`ex21_windows`**, module docs, README examples list, the in-sim checklist.
 
 ## As built
 
@@ -110,3 +110,33 @@ Chunk 3 (`src/wrappers/xplmwrap_display/keys.rs`, a private submodule re-exporte
 - `c_char_to_u8` in `xplmwrap_display` is no longer behind `xplm440` (the sniffers use it, and they aren't gated).
 - **Unit tests (5):** `SniffResult` and `SniffOrder` match the SDK's ints, the description checks, every virtual key survives the C `char`, every virtual key fits in a byte.
 - **Test bench (3, group `display`):** `hot_key_registers_and_is_listed` (Control+Option+Shift+F12: listed, `info` matches, remapped to F11, gone after drop with `HotKeyGone`), `invalid_hot_key_descriptions_are_refused`, `key_sniffer_registers_and_unregisters` (both orders; the callback itself is checked in-sim).
+
+Chunk 4:
+
+- **`examples/ex21_windows.rs`** (`required-features = ["xplm440"]`): a blue window, **Plugins → Windows Example** (show/hide, pop out, back in, resize a popped-out window to 600 x 400 OS pixels, centre on the next monitor, VR, log window and monitors, four gravities, resizing limits, log all hot keys, log keys after/before windows, stop), and the Shift+F8 hot key. The hot key's closure captures a copy of the `WindowRef`; `plugin_stop` drops the hot key before the window.
+- The header doesn't say which way Y grows in OS pixels, so the resize keeps the window's own orientation (bottom on the same side of top as now). The log line shows both rectangles: the in-sim run answers it.
+- README examples table and the `xplm440` list; the module docs of `xplmwrap_display` point to the example.
+
+## In-sim checklist
+
+1. **Intended behaviour:**
+   - The 13 new `display` test bench tests pass.
+   - A window pops out into its own OS window and comes back; its OS geometry can be read and set only while popped out.
+   - Monitors are listed in both coordinate systems with matching indexes.
+   - Gravity changes how the window follows X-Plane's window when that's resized; resizing limits stop a drag.
+   - The hot key toggles the window, is listed with its description in X-Plane's keyboard settings, and still works after being remapped there.
+   - A key sniffer logs keys and passes them on; after windows it doesn't see keys typed into a focused text field, before windows it does.
+   - Refused: OS resize of a window that isn't popped out (a log line, nothing moves).
+2. **Setup:** `cargo xtask install ex0_testbench --global` and `cargo xtask install ex21_windows --global`. Any aircraft, any flight. X-Plane in a window for steps 1–7; step 8 needs X-Plane full screen; step 10 needs a VR headset (skip if none).
+3. **Steps:**
+   1. Test bench → **Run all tests**. Expected: 0 failed, including the 13 new `display` tests. During `window_pops_out_and_back`, a small window briefly appears outside X-Plane. In `Log.txt`: `display: popped-out window at …` and the two monitor lists.
+   2. The blue **Windows Example** window is open at start-up. Press **Shift+F8** twice. Expected: it hides, then shows.
+   3. **Log all hot keys.** Expected: a line with `SHIFT` + `Some(F8)` and `"Windows Example: show or hide the window"`, and the plugin's ID. Open X-Plane's **Settings → Keyboard**, search for "Windows Example". Expected: the hot key is listed there. Remap it to another key, close settings, press the new key. Expected: the window toggles. **Log all hot keys** again. Expected: the new key. (Remap it back afterwards.)
+   4. **Pop out.** Expected: the window moves into its own OS window. **Log the window and the monitors.** Expected: `popped out true` and a `(OS pixels)` window line. **Popped out: make it 600 x 400.** Expected: the OS window becomes 600 x 400 with its top-left corner in place (note whether it grew down or up; the log shows both rectangles). **Back into X-Plane.** Expected: back inside X-Plane, `popped out false` when logged.
+   5. With the window inside X-Plane, **Popped out: make it 600 x 400.** Expected: `ex21: not popped out: the window isn't popped out`, nothing moves.
+   6. **Gravity: top right**, then resize X-Plane's own window (drag its corner). Expected: the blue window keeps its distance from X-Plane's right edge. **Gravity: top, full width**, resize again. Expected: the window gets wider and narrower with X-Plane's window. **Gravity: top left** restores the default.
+   7. **Resizing limits: 200 x 100 to 600 x 400**, then drag the blue window's corner. Expected: it can't be made smaller than 200 x 100 or larger than 600 x 400.
+   8. Full screen (one or more monitors): **Log the window and the monitors**, then **Centre on the next monitor** a few times. Expected: the full-screen monitors are listed in boxels and in OS pixels with the same indexes, and the window centres on each in turn. (In a window, the full-screen list is empty and the window centres on the main monitor.)
+   9. **Log keys (after windows)**, type a few keys in the sim, then click into a text field that takes keyboard focus and type: the search box in **Settings → Keyboard**, and (if installed) `ex19_widgets`' text field, a plugin window. Note which of the two the sniffer sees. Expected: `ex21: key …` lines for the sim keys but not for the text field; X-Plane's own shortcuts still work. **Log keys (before windows)** and repeat. Expected: lines for both. **Stop logging keys.** Expected: no more lines.
+   10. VR only: **Move to VR.** Expected: `in VR: true`, the window in the headset; **Log the window and the monitors** shows a `VR size` line. Without a headset: `in VR: false`, nothing moves.
+4. **If a step fails, capture:** `Log.txt` (search `ex21:`, `display:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and a screenshot for steps 4, 6 and 7.
