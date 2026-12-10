@@ -13,6 +13,9 @@ pub fn cases() -> Vec<TestCase> {
     cases!("display":
         screen_bounds_are_not_empty,
         mouse_location_is_reported,
+        screen_size_is_positive,
+        monitors_global_are_inside_the_screen_bounds,
+        monitors_os_are_listed,
         modifier_keys_have_no_event_bits,
         window_create_destroy,
         window_geometry_round_trips,
@@ -43,6 +46,51 @@ fn mouse_location_is_reported() -> TestResult {
         x.checked_abs().is_some() && y.checked_abs().is_some(),
         "implausible mouse location {x}, {y}"
     );
+    Ok(())
+}
+
+fn screen_size_is_positive() -> TestResult {
+    let (width, height) = get_screen_size();
+    check!(width > 0 && height > 0, "screen size {width} x {height}");
+    Ok(())
+}
+
+fn monitors_global_are_inside_the_screen_bounds() -> TestResult {
+    // Empty when X-Plane runs in a window (only full-screen monitors are listed), which passes.
+    let screen = get_screen_bounds_global();
+    let monitors = monitors_global();
+    log!(
+        "display: {} full-screen monitor(s) in boxels: {monitors:?}\n",
+        monitors.len()
+    );
+    for monitor in &monitors {
+        let bounds = monitor.bounds;
+        let inside = screen.contains(bounds.left, bounds.top)
+            && screen.contains(bounds.right, bounds.bottom);
+        check!(
+            inside && !bounds.is_empty(),
+            "monitor {monitor:?} is empty or outside the global desktop {screen:?}"
+        );
+    }
+    Ok(())
+}
+
+fn monitors_os_are_listed() -> TestResult {
+    // X-Plane is on at least one monitor, and every full-screen monitor has the same index in
+    // both lists (the header says the indexes match).
+    let os = monitors_os();
+    log!("display: {} monitor(s) in OS pixels: {os:?}\n", os.len());
+    check!(!os.is_empty(), "no monitors listed");
+    for monitor in &os {
+        check!(!monitor.bounds.is_empty(), "monitor {monitor:?} is empty");
+    }
+    for global in monitors_global() {
+        check!(
+            os.iter().any(|monitor| monitor.index == global.index),
+            "full-screen monitor {} isn't in the OS list {os:?}",
+            global.index
+        );
+    }
     Ok(())
 }
 

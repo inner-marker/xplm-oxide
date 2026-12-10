@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Finish the window API"). Everything in `XPLMDisplay.h` that isn't wrapped yet, except browser (CEF) windows, which are [plan 28](../TODO.md) (decided 2026-12-10), and the avionics API (a later plan).
 
-**Status: approved 2026-12-10 (decisions all as recommended). Chunk 1 built 2026-12-10 (needs its first in-sim run, with the checklist at the end of the plan).**
+**Status: approved 2026-12-10 (decisions all as recommended). Chunks 1–2 built 2026-12-10 (need its first in-sim run, with the checklist at the end of the plan).**
 
 ## What's missing
 
@@ -81,7 +81,7 @@ All in `src/wrappers/xplmwrap_display.rs` (one module per header). The file is a
 ## Chunks
 
 1. **Done 2026-12-10.** **Window placement and behaviour:** the `WindowRef` methods, `WindowGravity`, the `WindowError` changes (decision 2), unit tests, test bench tests, `PROGRESS.md`.
-2. **Screen and monitors:** `get_screen_size`, `monitors_global`, `monitors_os`, `Monitor`, test bench tests, `PROGRESS.md` (including the ❌ rows for the legacy calls and the refcon).
+2. **Done 2026-12-10.** **Screen and monitors:** `get_screen_size`, `monitors_global`, `monitors_os`, `Monitor`, test bench tests, `PROGRESS.md` (including the ❌ rows for the legacy calls and the refcon).
 3. **Key sniffers and hot keys:** `KeySniffer`, `HotKey`, `HotKeyRef`, `all_hot_keys`, `KeyError`, `VirtualKey::as_event_byte`, unit and test bench tests, `PROGRESS.md`.
 4. **`ex21_windows`**, module docs, README examples list, the in-sim checklist.
 
@@ -95,3 +95,9 @@ Chunk 1 (`src/wrappers/xplmwrap_display.rs`):
 - Module docs: which functions use OS pixels instead of boxels.
 - **Unit tests (4):** gravity clamping, NaN refused, the default gravity, the resizing-limit checks.
 - **Test bench (7, group `display`):** `new_window_is_not_popped_out_or_in_vr`, `geometry_os_of_a_floating_window_is_none`, `set_geometry_os_refuses_a_floating_window`, `vr_size_refuses_a_window_outside_vr`, `window_pops_out_and_back` (async, 5 s: pops a visible window out, checks and re-sets its OS geometry, puts it back; a window briefly appears on screen), `gravity_and_resizing_limits_are_accepted` (X-Plane has no getters, so only that the calls are accepted and don't move the window), `invalid_gravity_and_limits_are_refused`.
+
+Chunk 2 (`src/wrappers/xplmwrap_display.rs`):
+
+- **`get_screen_size() -> (i32, i32)`**, **`Monitor { index, bounds }`**, **`monitors_global()`** and **`monitors_os()`**. Not feature-gated (XPLM 3.0). One trampoline, `receive_monitor`, serves both SDK calls (their callback types have the same signature); it pushes into the `Vec` passed as the refcon, inside `catch_panic`.
+- `PROGRESS.md`: the five rows ticked; `XPLMCreateWindow`, `XPLMGetMouseLocation` and the two window refcon calls marked ❌ with the reason.
+- **Test bench (3, group `display`):** `screen_size_is_positive`; `monitors_global_are_inside_the_screen_bounds` (passes when empty, i.e. X-Plane in a window); `monitors_os_are_listed` (at least one, none empty, every full-screen monitor's index is in the OS list). Both monitor tests log the lists, for the in-sim run.

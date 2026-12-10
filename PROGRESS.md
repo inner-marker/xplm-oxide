@@ -302,20 +302,20 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMCreateWindow_t.browserLoadFinishedFunc | 🆕 new struct field |
 | | XPLMCreateWindow_t.browserLoadErrorFunc | 🆕 new struct field |
 | ✅ | XPLMCreateWindowEx | `Window::create` |
-| | XPLMCreateWindow | |
+| ❌ | XPLMCreateWindow | legacy (pre-XPLM300 windows); use `Window::create` (`XPLMCreateWindowEx`) |
 | ✅ | XPLMDestroyWindow | `Drop` for `Window` |
 | | XPLMWindowSetURL | 🆕 |
 | | XPLMWindowRefresh | 🆕 |
 | | XPLMWindowInjectScript | 🆕 |
 | | XPLMBrowserCallback_f | 🆕 |
 | | XPLMWindowAddBrowserFunction | 🆕 |
-| | XPLMGetScreenSize | |
+| ✅ | XPLMGetScreenSize | `get_screen_size() -> (i32, i32)`, the main window in pixels |
 | ✅ | XPLMGetScreenBoundsGlobal | `get_screen_bounds_global() -> Rect` |
-| | XPLMReceiveMonitorBoundsGlobal_f | |
-| | XPLMGetAllMonitorBoundsGlobal | |
-| | XPLMReceiveMonitorBoundsOS_f | |
-| | XPLMGetAllMonitorBoundsOS | |
-| | XPLMGetMouseLocation | |
+| ✅ | XPLMReceiveMonitorBoundsGlobal_f | internal; collected into `monitors_global()` |
+| ✅ | XPLMGetAllMonitorBoundsGlobal | `monitors_global() -> Vec<Monitor>` (boxels; full-screen monitors only) |
+| ✅ | XPLMReceiveMonitorBoundsOS_f | internal; collected into `monitors_os()` |
+| ✅ | XPLMGetAllMonitorBoundsOS | `monitors_os() -> Vec<Monitor>` (OS pixels; every monitor) |
+| ❌ | XPLMGetMouseLocation | deprecated in XPLM300; use `get_mouse_location_global()` |
 | ✅ | XPLMGetMouseLocationGlobal | `get_mouse_location_global()` |
 | ✅ | XPLMGetModifierKeys | 🆕 `get_modifier_keys() -> KeyFlags`, the live modifier state |
 | ✅ | XPLMGetWindowGeometry | `WindowRef::geometry` |
@@ -333,8 +333,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ✅ | XPLMWindowPositioningMode | `WindowPositioningMode` enum |
 | ✅ | XPLMSetWindowPositioningMode | `WindowRef::set_positioning_mode` |
 | ✅ | XPLMSetWindowTitle | `WindowRef::set_title` |
-| | XPLMGetWindowRefCon | |
-| | XPLMSetWindowRefCon | |
+| ❌ | XPLMGetWindowRefCon | the crate uses the refcon for a window's callbacks; closures capture what they need |
+| ❌ | XPLMSetWindowRefCon | as `XPLMGetWindowRefCon`: setting it would break the window's callbacks |
 | ✅ | XPLMTakeKeyboardFocus | `WindowRef::take_keyboard_focus`, `release_keyboard_focus()` |
 | ✅ | XPLMHasKeyboardFocus | `WindowRef::has_keyboard_focus` |
 | ✅ | XPLMBringWindowToFront | `WindowRef::bring_to_front` |

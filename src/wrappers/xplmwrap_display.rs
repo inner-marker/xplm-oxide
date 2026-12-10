@@ -1,11 +1,11 @@
 //! Wrappers for the `XPLMDisplay` C header.
 //!
-//! So far: `Window`s, screen and mouse queries, and the live modifier keys. Windows are drawn
-//! with Panel Graphics, the only `WindowContentType` so far; the legacy OpenGL bridge is not
+//! So far: `Window`s, screen, monitor and mouse queries, and the live modifier keys. Windows are
+//! drawn with Panel Graphics, the only `WindowContentType` so far; the legacy OpenGL bridge is not
 //! wrapped (see `PROGRESS.md`).
 //!
 //! Windows and the modifier keys require X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`); the
-//! screen and mouse queries work on any X-Plane 12.
+//! screen, monitor and mouse queries work on any X-Plane 12.
 //!
 //! Coordinates are in global desktop *boxels*: X grows to the right and Y grows upward, and the
 //! origin is not guaranteed to be (0, 0) on multi-monitor setups. The exception is the functions
@@ -89,7 +89,7 @@
 //! }
 //! ```
 
-use core::ffi::c_int;
+use core::ffi::{c_int, c_void};
 
 use xplm_oxide_sys::xplm_display;
 
@@ -98,7 +98,7 @@ use xplm_oxide_sys::xplm_display;
 use {
     crate::utils::struct_size,
     crate::wrappers::xplmwrap_defs::{CursorStatus, KeyFlags, MouseStatus, VirtualKey},
-    core::ffi::{c_char, c_void},
+    core::ffi::c_char,
     std::{cell::RefCell, ffi::CString, ops::Deref, ptr::NonNull},
     xplm_oxide_sys::xplm_defs::{XPLMCursorStatus, XPLMKeyFlags, XPLMMouseStatus},
     xplm_oxide_sys::{xplm_display::XPLMWindowID, xplm_panel_graphics as xplmpg},
@@ -252,6 +252,91 @@ pub fn get_mouse_location_global() -> (i32, i32) {
         xplm_display::XPLMGetMouseLocationGlobal(&raw mut x, &raw mut y);
     }
     (x, y)
+}
+
+/// The size of X-Plane's main window, as `(width, height)` in pixels.
+///
+/// This knows only about the main window. For multi-monitor setups and window placement, use
+/// [`get_screen_bounds_global`] and [`monitors_global`] instead. Call from the main thread only.
+#[must_use]
+pub fn get_screen_size() -> (i32, i32) {
+    let (mut width, mut height): (c_int, c_int) = (0, 0);
+    // SAFETY: both pointers point at live, writable `c_int`s for the duration of the call.
+    unsafe {
+        xplm_display::XPLMGetScreenSize(&raw mut width, &raw mut height);
+    }
+    (width, height)
+}
+
+/// One monitor, from [`monitors_global`] or [`monitors_os`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Monitor {
+    /// X-Plane's index for the monitor: the same in both lists, and the one
+    /// `WindowRef::set_positioning_mode` takes.
+    pub index: i32,
+    /// The monitor's bounds: boxels in X-Plane's global desktop from [`monitors_global`], OS
+    /// pixels from [`monitors_os`].
+    pub bounds: Rect,
+}
+
+/// The monitors X-Plane is running full screen on, with their bounds in X-Plane's global desktop
+/// (boxels, the coordinates windows use).
+///
+/// A monitor without a full-screen X-Plane window isn't listed, so this is empty when X-Plane runs
+/// in a window. Call from the main thread only.
+#[must_use]
+pub fn monitors_global() -> Vec<Monitor> {
+    let mut monitors = Vec::new();
+    // SAFETY: X-Plane calls the trampoline synchronously, once per monitor, before returning; the
+    // refcon is `monitors`, which outlives the call and isn't otherwise used meanwhile.
+    unsafe {
+        xplm_display::XPLMGetAllMonitorBoundsGlobal(
+            Some(receive_monitor),
+            (&raw mut monitors).cast::<c_void>(),
+        );
+    }
+    monitors
+}
+
+/// Every monitor the operating system knows about, with its bounds in OS pixels, including
+/// monitors with no X-Plane window on them.
+///
+/// The indexes match [`monitors_global`]'s, but the coordinates don't: the OS desktop may be laid
+/// out differently, and a boxel can be bigger than a pixel when the OS scales the display. Call
+/// from the main thread only.
+#[must_use]
+pub fn monitors_os() -> Vec<Monitor> {
+    let mut monitors = Vec::new();
+    // SAFETY: as in `monitors_global`.
+    unsafe {
+        xplm_display::XPLMGetAllMonitorBoundsOS(
+            Some(receive_monitor),
+            (&raw mut monitors).cast::<c_void>(),
+        );
+    }
+    monitors
+}
+
+/// Collects one monitor for [`monitors_global`] and [`monitors_os`] (both SDK callback types have
+/// the same signature). `refcon` is the `Vec<Monitor>` being filled.
+unsafe extern "C" fn receive_monitor(
+    index: c_int,
+    left: c_int,
+    top: c_int,
+    right: c_int,
+    bottom: c_int,
+    refcon: *mut c_void,
+) {
+    // SAFETY: the refcon is the `Vec<Monitor>` the caller is waiting on (see `monitors_global`);
+    // no other reference to it exists during the call.
+    let Some(monitors) = (unsafe { refcon.cast::<Vec<Monitor>>().as_mut() }) else {
+        return;
+    };
+    let monitor = Monitor {
+        index,
+        bounds: Rect::new(left, top, right, bottom),
+    };
+    crate::utils::catch_panic("monitor bounds", (), || monitors.push(monitor));
 }
 
 /// The modifier keys held down right now.
