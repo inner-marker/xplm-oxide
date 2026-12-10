@@ -22,6 +22,8 @@ pub fn cases() -> Vec<TestCase> {
         other_thread_sees_no_plugin,
         flight_loop_plugin_fn_reaches_state async(3),
         message_lends_data_to_the_receiver,
+        message_from_a_plugin_while_busy_is_dropped,
+        datarefs_added_message_carries_the_count async(3),
         plugin_path_is_this_plugins_file,
     )
 }
@@ -203,6 +205,93 @@ fn message_lends_data_to_the_receiver() -> TestResult {
     send_plugin_message(get_plugin_id(), ADD_ONE_MESSAGE, Some(&mut value));
     check_eq!(value, 42);
     Ok(())
+}
+
+/// A plugin's message that arrives while this plugin is in use is dropped, not delivered later:
+/// its data (here an `i32`) is only lent for the call, so it can't be kept (plan 24). Only
+/// X-Plane's own messages wait. Expected in `Log.txt`: one "dropped: the plugin is in use" line.
+fn message_from_a_plugin_while_busy_is_dropped() -> TestResult {
+    let mut value: i32 = 41;
+    check_ok!(TestBench::with_state(|_| {
+        send_plugin_message(get_plugin_id(), ADD_ONE_MESSAGE, Some(&mut value));
+    }));
+    // Not run during the call (busy), nor afterwards (not kept).
+    check_eq!(value, 41);
+    Ok(())
+}
+
+/// Turns `XPLM_WANTS_DATAREF_NOTIFICATIONS` back to how it was however the test ends.
+struct DatarefNotifications {
+    was_enabled: bool,
+}
+
+impl Drop for DatarefNotifications {
+    fn drop(&mut self) {
+        let _ = XPLMFeature::WantsDatarefNotifications.set_enabled(self.was_enabled);
+    }
+}
+
+/// Waits for the `XPLM_MSG_DATAREFS_ADDED` that registering a dataref causes.
+struct DatarefsAddedMessage {
+    _notifications: DatarefNotifications,
+    /// Registered for the test; unregistered when it ends.
+    _dataref: DataRefInt,
+}
+
+/// With dataref notifications on, registering a dataref makes X-Plane send
+/// `XPLM_MSG_DATAREFS_ADDED` (at most once a frame). Its parameter is "a pointer to an integer
+/// containing the new number of datarefs", as the header says (confirmed in plan 24), which is
+/// why `XPLMMessage::DatarefsAdded` carries no count. Fails if that ever changes.
+fn datarefs_added_message_carries_the_count() -> Result<Box<dyn AsyncTest>, String> {
+    let feature = XPLMFeature::WantsDatarefNotifications;
+    let notifications = DatarefNotifications {
+        was_enabled: check_ok!(feature.is_enabled()),
+    };
+    check_ok!(feature.set_enabled(true));
+    check_ok!(TestBench::with_state(
+        |bench| bench.probe.datarefs_added = None
+    ));
+    // A name new to this X-Plane session, so the dataref count really goes up.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let dataref = check_ok!(DataRefInt::create(
+        &format!("xplm_oxide/testbench/datarefs_added_{stamp}"),
+        0
+    ));
+    Ok(Box::new(DatarefsAddedMessage {
+        _notifications: notifications,
+        _dataref: dataref,
+    }))
+}
+
+impl AsyncTest for DatarefsAddedMessage {
+    fn poll(&mut self) -> Poll<TestResult> {
+        let seen = match TestBench::with_state(|bench| bench.probe.datarefs_added) {
+            Ok(Some(seen)) => seen,
+            Ok(None) => return Poll::Pending,
+            Err(err) => return Poll::Ready(Err(format!("could not reach the plugin: {err}"))),
+        };
+        log!("[testbench] XPLM_MSG_DATAREFS_ADDED carried {seen:?}\n");
+        let count = i32::try_from(seen.count).unwrap_or(i32::MAX);
+        if seen.pointed_to == Some(count) {
+            Poll::Ready(Ok(()))
+        } else if usize::try_from(count).is_ok_and(|count| seen.raw == count) {
+            Poll::Ready(Err(format!(
+                "X-Plane now passes the count itself, not a pointer to it: `DatarefsAdded` could \
+                 carry it again ({seen:?})"
+            )))
+        } else {
+            Poll::Ready(Err(format!(
+                "the parameter doesn't point to the dataref count {count} (X-Plane changed?): \
+                 {seen:?}"
+            )))
+        }
+    }
+
+    fn progress(&self) -> Option<String> {
+        Some("no XPLM_MSG_DATAREFS_ADDED yet".to_owned())
+    }
 }
 
 /// `plugin_path` asks for the path alone, and agrees with `get_plugin_info`.

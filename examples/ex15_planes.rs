@@ -9,8 +9,17 @@
 //!   this aircraft from a typed [`Flight`] description.
 //! - **Update flight: night** / **Update flight: real weather**: change the current flight.
 //! - **Reload this aircraft**: `set_users_aircraft` with the aircraft's own path.
-//! - **Take AI aircraft** (loading this aircraft as the first model), **Release AI aircraft**,
-//!   **AI aircraft 1: load this aircraft**, **AI aircraft 1: disable AI**, **Active aircraft: 2**.
+//! - **Take AI aircraft: this aircraft as entry 0** / **… as entry 1**: take the AI aircraft,
+//!   asking X-Plane to load this aircraft as the first or the second entry of the model list (an
+//!   empty entry first). The log shows each slot's model afterwards. In X-Plane 12.4.4 neither
+//!   loaded anything (see `PlanesAccess::acquire`); **AI aircraft 1: load this aircraft**
+//!   (`set_aircraft_model`) is the way to load a model.
+//! - **Release AI aircraft**, **AI aircraft 1: load this aircraft**, **AI aircraft 1: disable AI**,
+//!   **Active aircraft: 2**.
+//!
+//! X-Plane's messages are logged as they arrive (`planes: X-Plane says PlaneLoaded(1)`, …). Loading
+//! an aircraft makes X-Plane send them during the call, while the menu handler is still running;
+//! the crate delivers them just after it returns.
 //!
 //! The aircraft used everywhere is the one you're flying, so the example works with any
 //! installation. Starting or changing a flight is allowed from a menu handler, which is where all
@@ -31,7 +40,10 @@ enum Action {
     UpdateNight,
     UpdateRealWeather,
     ReloadAircraft,
-    TakeAiAircraft,
+    /// Take the AI aircraft, loading this aircraft as model list entry `entry`.
+    TakeAiAircraft {
+        entry: usize,
+    },
     ReleaseAiAircraft,
     /// Needs the access `TakeAiAircraft` gets.
     WithAccess(AccessAction),
@@ -55,7 +67,14 @@ const MENU: &[(&str, Action)] = &[
     ("Update flight: night", Action::UpdateNight),
     ("Update flight: real weather", Action::UpdateRealWeather),
     ("Reload this aircraft", Action::ReloadAircraft),
-    ("Take AI aircraft", Action::TakeAiAircraft),
+    (
+        "Take AI aircraft: this aircraft as entry 0",
+        Action::TakeAiAircraft { entry: 0 },
+    ),
+    (
+        "Take AI aircraft: this aircraft as entry 1",
+        Action::TakeAiAircraft { entry: 1 },
+    ),
     ("Release AI aircraft", Action::ReleaseAiAircraft),
     (
         "AI aircraft 1: load this aircraft",
@@ -131,7 +150,7 @@ impl PlanesExample {
                     log_err(set_users_aircraft(&model.path));
                 }
             }
-            Action::TakeAiAircraft => self.take_ai_aircraft(),
+            Action::TakeAiAircraft { entry } => self.take_ai_aircraft(entry),
             Action::ReleaseAiAircraft => {
                 // Dropping the access releases it.
                 let had_it = self.access.take().is_some();
@@ -141,18 +160,25 @@ impl PlanesExample {
         }
     }
 
-    /// Take the AI aircraft, asking X-Plane to load this aircraft as the first model. Log which
-    /// slot it went into (the SDK doesn't say whether the first model is slot 1).
-    fn take_ai_aircraft(&mut self) {
+    /// Take the AI aircraft, asking X-Plane to load this aircraft as model list entry `entry`
+    /// (the entries before it empty, so they load nothing). Log which slot it went into: the SDK
+    /// doesn't say whether entry 0 is the user's slot (0) or the first AI aircraft (1).
+    fn take_ai_aircraft(&mut self, entry: usize) {
         let Some(model) = aircraft_model(USER_AIRCRAFT) else {
             log!("planes: the user's aircraft has no model\n");
             return;
         };
+        let mut models: Vec<Option<&Path>> = vec![None; entry];
+        models.push(Some(model.path.as_path()));
         let wait = || log!("planes: another plugin released the AI aircraft; take them again\n");
-        match PlanesAccess::acquire_or_wait(&[Some(model.path.as_path())], wait) {
+        match PlanesAccess::acquire_or_wait(&models, wait) {
             Ok(access) => {
                 self.access = Some(access);
-                log!("planes: took the AI aircraft\n");
+                log!(
+                    "planes: took the AI aircraft, with {} as entry {entry}; slots now (a model may \
+                     take a moment to load; Log aircraft again):\n",
+                    model.file_name
+                );
                 log_aircraft();
             }
             Err(err) => log!("planes: could not take the AI aircraft: {err}\n"),
@@ -354,10 +380,16 @@ impl Plugin for PlanesExample {
 
     /// Another plugin asking for the AI aircraft: an example yields.
     fn plugin_receive_message(&mut self, msg: PluginMessage) {
-        if matches!(
-            XPLMMessage::from_raw(msg.message, msg.as_ptr()),
-            Some(XPLMMessage::ReleasePlanes)
-        ) {
+        let message = XPLMMessage::from_raw(msg.message, msg.as_ptr());
+        // X-Plane's messages about the aircraft (loaded, unloaded, livery). Those sent during a
+        // menu action (e.g. Reload this aircraft) arrive just after the action finishes.
+        if msg.from == XPLM_PLUGIN_XPLANE {
+            match message {
+                Some(known) => log!("planes: X-Plane says {known:?}\n"),
+                None => log!("planes: X-Plane sent message {:#x}\n", msg.message),
+            }
+        }
+        if matches!(message, Some(XPLMMessage::ReleasePlanes)) {
             log!(
                 "planes: plugin {} asked for the AI aircraft; releasing\n",
                 msg.from

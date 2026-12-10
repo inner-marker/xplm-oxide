@@ -3,7 +3,8 @@
 
 use crate::xplmwrap_defs::XPLMPluginID;
 use crate::xplmwrap_utilities::SdkVersion;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::fmt;
 use std::mem::ManuallyDrop;
@@ -83,10 +84,22 @@ pub trait Plugin {
     /// Called when the user disables the plugin in X-Plane's plugin manager.
     fn plugin_disable(&mut self);
 
-    /// Called when the plugin receives a message from another plugin.
+    /// Called when the plugin receives a message from another plugin, or from X-Plane.
     ///
-    /// Use this to handle inter-plugin communication. The message structure contains
-    /// the sender's plugin ID, message type, and optional data pointer.
+    /// Use this to handle inter-plugin communication and X-Plane's events (e.g. an aircraft
+    /// loaded). The message structure contains the sender's plugin ID, message type, and optional
+    /// data pointer.
+    ///
+    /// **Messages that arrive while the plugin is in use** (further up the call stack) can't be
+    /// delivered then:
+    ///
+    /// - **X-Plane's own** are delivered **just after**, when that use ends, in the order they
+    ///   came, before control returns to X-Plane. For example, `set_users_aircraft` called from
+    ///   your menu handler makes X-Plane send "plane loaded" during the call; this method gets it
+    ///   as soon as the menu handler returns. (`XPLM_MSG_DATAREFS_ADDED` is the exception: its
+    ///   data is only valid during the call, so it's dropped.)
+    /// - **Other plugins'** are dropped, with a log line: their data is usually a pointer lent for
+    ///   the call only, so they can't be kept.
     fn plugin_receive_message(&mut self, msg: PluginMessage);
 }
 
@@ -204,10 +217,19 @@ pub trait PluginState: Sized + 'static {
     /// - [`StateError::Busy`] if the plugin is already in use further up the call stack. Code that
     ///   runs inside `with_state` and makes X-Plane call back synchronously (`Command::once`,
     ///   writing a dataref that has an accessor) gets this in the callback.
+    ///
+    /// When `f` has run, any of X-Plane's messages that arrived while the plugin was in use (and
+    /// so couldn't reach `plugin_receive_message` then) are delivered, before this returns. See
+    /// [`Plugin::plugin_receive_message`].
     fn with_state<R>(f: impl FnOnce(&mut Self) -> R) -> Result<R, StateError> {
-        Self::cell()
+        let result = Self::cell()
             .try_with(|cell| cell.with(f))
-            .unwrap_or(Err(StateError::NotLoaded))
+            .unwrap_or(Err(StateError::NotLoaded));
+        // Only an outermost call succeeds (a nested one is `Busy`), so the plugin is free now.
+        if result.is_ok() {
+            deliver_waiting_messages();
+        }
+        result
     }
 
     /// Store the plugin. Used by `XPluginStart`.
@@ -286,9 +308,16 @@ pub fn run_plugin_start<T: Plugin + PluginState>(instance: T) -> bool {
 /// `XPluginStop`: call the plugin's `plugin_stop`, then remove and drop it, so every handle it
 /// owns is destroyed while X-Plane is still running.
 pub fn run_plugin_stop<T: Plugin + PluginState>() {
-    if let Err(err) = T::with_state(Plugin::plugin_stop) {
+    // Nothing is delivered to a stopping plugin: forget what's waiting, and call `plugin_stop`
+    // through the cell directly, so `with_state` doesn't deliver what `plugin_stop` causes.
+    waiting_messages::clear();
+    let stopped = T::cell()
+        .try_with(|cell| cell.with(Plugin::plugin_stop))
+        .unwrap_or(Err(StateError::NotLoaded));
+    if let Err(err) = stopped {
         log_state_error("XPluginStop", err);
     }
+    waiting_messages::clear();
     drop(T::take_state());
 }
 
@@ -307,9 +336,144 @@ pub fn run_plugin_disable<T: Plugin + PluginState>() {
 }
 
 /// `XPluginReceiveMessage`: pass the message to the plugin's `plugin_receive_message`.
+///
+/// If the plugin is in use further up the call stack, one of X-Plane's own messages is kept and
+/// delivered when that use ends (see `waiting_messages` in this module); any other message is dropped, with a
+/// log line saying why.
 pub fn run_plugin_receive_message<T: Plugin + PluginState>(msg: PluginMessage) {
-    if let Err(err) = T::with_state(|plugin| plugin.plugin_receive_message(msg)) {
-        log_state_error("XPluginReceiveMessage", err);
+    match T::with_state(|plugin| plugin.plugin_receive_message(msg)) {
+        Ok(()) => {}
+        Err(StateError::Busy) if waiting_messages::can_wait(&msg) => {
+            waiting_messages::push(msg, deliver_waiting::<T>);
+        }
+        Err(StateError::Busy) => crate::utils::log(&format!(
+            "[xplm-oxide] XPluginReceiveMessage: message {:#x} from plugin {} dropped: the plugin \
+             is in use, and a message from another plugin can't be kept for later (its data is \
+             only lent for the call)\n",
+            msg.message, msg.from
+        )),
+        Err(err) => log_state_error("XPluginReceiveMessage", err),
+    }
+}
+
+/// Deliver the messages that arrived while a plugin was in use (`run_plugin_receive_message`
+/// registers this, for its plugin type, when it keeps one).
+fn deliver_waiting_messages() {
+    if let Some(deliver) = waiting_messages::deliverer() {
+        deliver();
+    }
+}
+
+/// Deliver waiting messages to plugin `T`, oldest first, until none are left or
+/// [`waiting_messages::MAX_IN_A_ROW`] have been delivered (the rest wait for the next
+/// `with_state`), so messages that cause more messages can't loop forever.
+///
+/// Each goes through the cell directly, not `with_state`, so this loop is the only one
+/// delivering. A message that arrives meanwhile (the handler made X-Plane send another) finds the
+/// plugin in use and joins the queue, and this loop delivers it too.
+fn deliver_waiting<T: Plugin + PluginState>() {
+    for _ in 0..waiting_messages::MAX_IN_A_ROW {
+        let Some(msg) = waiting_messages::pop() else {
+            return;
+        };
+        let delivered = T::cell()
+            .try_with(|cell| {
+                cell.with(|plugin| {
+                    crate::utils::catch_panic("plugin_receive_message", (), || {
+                        plugin.plugin_receive_message(msg);
+                    });
+                })
+            })
+            .unwrap_or(Err(StateError::NotLoaded));
+        match delivered {
+            Ok(()) => {}
+            // In use after all: put it back for the next `with_state`.
+            Err(StateError::Busy) => {
+                waiting_messages::push_front(msg);
+                return;
+            }
+            // Gone (stopped): nothing more to deliver to.
+            Err(StateError::NotLoaded) => {
+                waiting_messages::clear();
+                return;
+            }
+        }
+    }
+}
+
+/// X-Plane's messages that arrived while the plugin was in use, waiting to be delivered.
+///
+/// X-Plane sends some messages *during* calls a plugin makes: `set_users_aircraft` from a menu
+/// handler makes it send "plane unloaded", "plane loaded" and more before the call returns. The
+/// plugin struct is in use then, so the message can't reach `plugin_receive_message`. X-Plane's
+/// own messages carry a plain number (a plane index, a bank ID) or nothing, so they can be kept
+/// and delivered once the plugin is free: [`PluginState::with_state`] does that when its closure
+/// has run. Other plugins' messages usually lend a pointer to their data for the call only, so
+/// they can't be kept.
+///
+/// Per thread, like the plugin itself (X-Plane calls plugins on its main thread only).
+pub(crate) mod waiting_messages {
+    use super::{Cell, PluginMessage, RefCell, VecDeque};
+    use crate::wrappers::xplmwrap_defs::XPLM_PLUGIN_XPLANE;
+
+    /// Plugin-defined messages start here; X-Plane's own are below (`XPLMPlugin.h`).
+    const PLUGIN_MESSAGES_START: u32 = 0x0100_0000;
+
+    /// The most waiting messages delivered in one go.
+    pub(super) const MAX_IN_A_ROW: usize = 64;
+
+    thread_local! {
+        static QUEUE: RefCell<VecDeque<PluginMessage>> = const { RefCell::new(VecDeque::new()) };
+        /// Delivers the queue to the plugin; set when a message is queued.
+        static DELIVER: Cell<Option<fn()>> = const { Cell::new(None) };
+    }
+
+    /// Whether `msg` can wait to be delivered: one of X-Plane's own messages, whose parameter is
+    /// a plain number (or unused), so it means the same later. `XPLM_MSG_DATAREFS_ADDED` is the
+    /// exception: its parameter points at X-Plane's count, valid during the call only.
+    #[must_use]
+    pub(crate) fn can_wait(msg: &PluginMessage) -> bool {
+        msg.from == XPLM_PLUGIN_XPLANE
+            && msg.message < PLUGIN_MESSAGES_START
+            && msg.message != xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED
+    }
+
+    /// Queue `msg`, to be delivered by `deliver` when the plugin is free.
+    pub(super) fn push(msg: PluginMessage, deliver: fn()) {
+        DELIVER.with(|slot| slot.set(Some(deliver)));
+        QUEUE.with(|queue| queue.borrow_mut().push_back(msg));
+    }
+
+    /// Put `msg` back at the front (it couldn't be delivered yet).
+    pub(super) fn push_front(msg: PluginMessage) {
+        QUEUE.with(|queue| queue.borrow_mut().push_front(msg));
+    }
+
+    /// The oldest waiting message.
+    pub(super) fn pop() -> Option<PluginMessage> {
+        QUEUE.with(|queue| queue.borrow_mut().pop_front())
+    }
+
+    /// The function that delivers the queue, if anything is waiting.
+    pub(super) fn deliverer() -> Option<fn()> {
+        let waiting = QUEUE.with(|queue| !queue.borrow().is_empty());
+        if waiting {
+            DELIVER.with(Cell::get)
+        } else {
+            None
+        }
+    }
+
+    /// Forget every waiting message.
+    pub(super) fn clear() {
+        QUEUE.with(|queue| queue.borrow_mut().clear());
+    }
+
+    /// How many messages are waiting.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn len() -> usize {
+        QUEUE.with(|queue| queue.borrow().len())
     }
 }
 
@@ -678,5 +842,141 @@ mod tests {
             metadata("Test", TOO_LONG).to_c_strings().err().as_deref(),
             Some("the plugin signature is 256 bytes; X-Plane takes at most 255")
         );
+    }
+
+    // Messages that arrive while the plugin is busy. These tests make no X-Plane calls: the
+    // queue's paths don't log (only a dropped message does, and that's tested through
+    // `can_wait`).
+
+    /// Records each message number it receives; `reply` makes it "send" another X-Plane message
+    /// from inside its handler, as X-Plane would during a call the handler makes: once, or every
+    /// time with `keep_replying`.
+    struct MessagePlugin {
+        received: Rc<RefCell<Vec<u32>>>,
+        reply: Option<u32>,
+        keep_replying: bool,
+    }
+
+    impl Plugin for MessagePlugin {
+        fn plugin_start(&mut self) {}
+        fn plugin_stop(&mut self) {
+            // As if stopping made X-Plane send something: it mustn't be delivered.
+            run_plugin_receive_message::<Self>(from_xplane(PLANE_UNLOADED));
+        }
+        fn plugin_enable(&mut self) {}
+        fn plugin_disable(&mut self) {}
+        fn plugin_receive_message(&mut self, msg: PluginMessage) {
+            self.received.borrow_mut().push(msg.message);
+            let reply = if self.keep_replying {
+                self.reply
+            } else {
+                self.reply.take()
+            };
+            if let Some(reply) = reply {
+                run_plugin_receive_message::<Self>(from_xplane(reply));
+            }
+        }
+    }
+
+    thread_local! {
+        static MESSAGE_PLUGIN: PluginCell<MessagePlugin> = const { PluginCell::new() };
+    }
+
+    impl PluginState for MessagePlugin {
+        fn cell() -> &'static LocalKey<PluginCell<Self>> {
+            &MESSAGE_PLUGIN
+        }
+    }
+
+    const PLANE_LOADED: u32 = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED;
+    const PLANE_UNLOADED: u32 = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_UNLOADED;
+    const LIVERY_LOADED: u32 = xplm_oxide_sys::xplm_plugin::XPLM_MSG_LIVERY_LOADED;
+
+    fn from_xplane(message: u32) -> PluginMessage {
+        PluginMessage::new(
+            crate::wrappers::xplmwrap_defs::XPLM_PLUGIN_XPLANE,
+            message,
+            std::ptr::null_mut(),
+        )
+    }
+
+    /// Store a `MessagePlugin`; returns what it receives.
+    fn store_message_plugin(reply: Option<u32>, keep_replying: bool) -> Rc<RefCell<Vec<u32>>> {
+        let received = Rc::new(RefCell::new(Vec::new()));
+        let plugin = MessagePlugin {
+            received: Rc::clone(&received),
+            reply,
+            keep_replying,
+        };
+        assert!(MessagePlugin::store_state(plugin).is_ok());
+        received
+    }
+
+    #[test]
+    fn xplane_messages_while_busy_arrive_when_the_plugin_is_free() {
+        let received = store_message_plugin(None, false);
+        let during = MessagePlugin::with_state(|_| {
+            // X-Plane sends these during a call the plugin makes (e.g. reloading an aircraft).
+            run_plugin_receive_message::<MessagePlugin>(from_xplane(PLANE_UNLOADED));
+            run_plugin_receive_message::<MessagePlugin>(from_xplane(PLANE_LOADED));
+            received.borrow().len()
+        });
+        assert_eq!(during, Ok(0));
+        assert_eq!(*received.borrow(), vec![PLANE_UNLOADED, PLANE_LOADED]);
+        assert_eq!(waiting_messages::len(), 0);
+        drop(MessagePlugin::take_state());
+    }
+
+    #[test]
+    fn a_message_delivered_later_can_cause_another() {
+        // Delivered later, the plane message's handler makes X-Plane send a livery message,
+        // which is delivered in the same go.
+        let received = store_message_plugin(Some(LIVERY_LOADED), false);
+        let _ = MessagePlugin::with_state(|_| {
+            run_plugin_receive_message::<MessagePlugin>(from_xplane(PLANE_LOADED));
+        });
+        assert_eq!(*received.borrow(), vec![PLANE_LOADED, LIVERY_LOADED]);
+        assert_eq!(waiting_messages::len(), 0);
+        drop(MessagePlugin::take_state());
+    }
+
+    #[test]
+    fn a_message_loop_stops_at_the_limit() {
+        // Every message causes another: the loop stops after `MAX_IN_A_ROW`, one left waiting.
+        let received = store_message_plugin(Some(PLANE_LOADED), true);
+        let _ = MessagePlugin::with_state(|_| {
+            run_plugin_receive_message::<MessagePlugin>(from_xplane(PLANE_LOADED));
+        });
+        assert_eq!(received.borrow().len(), waiting_messages::MAX_IN_A_ROW);
+        assert_eq!(waiting_messages::len(), 1);
+        waiting_messages::clear();
+        drop(MessagePlugin::take_state());
+    }
+
+    #[test]
+    fn stopping_forgets_waiting_messages() {
+        let received = store_message_plugin(None, false);
+        waiting_messages::push(from_xplane(PLANE_LOADED), deliver_waiting::<MessagePlugin>);
+        run_plugin_stop::<MessagePlugin>();
+        // Neither the waiting message nor the one `plugin_stop` caused was delivered.
+        assert!(received.borrow().is_empty());
+        assert_eq!(waiting_messages::len(), 0);
+    }
+
+    #[test]
+    fn only_xplanes_own_messages_can_wait() {
+        assert!(waiting_messages::can_wait(&from_xplane(PLANE_LOADED)));
+        // Another plugin's message (sender 7): its data may be a lent pointer.
+        assert!(!waiting_messages::can_wait(&PluginMessage::new(
+            7,
+            PLANE_LOADED,
+            std::ptr::null_mut()
+        )));
+        // A plugin-defined number, even from X-Plane's ID.
+        assert!(!waiting_messages::can_wait(&from_xplane(0x0100_0000)));
+        // Its parameter points at X-Plane's count, valid during the call only.
+        assert!(!waiting_messages::can_wait(&from_xplane(
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED
+        )));
     }
 }
