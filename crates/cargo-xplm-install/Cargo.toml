@@ -1,0 +1,16 @@
+[package]
+name = "cargo-xplm-install"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Build an X-Plane plugin written with xplm-oxide and install it into X-Plane"
+# Working name (plan 25, decision 1): not published until the name is settled.
+publish = false
+
+[dependencies]
+cargo_metadata = "0.23.1"
+clap = { version = "4.6.10", features = ["derive"] }
+directories = "6.0.0"
+
+[lints]
+workspace = true

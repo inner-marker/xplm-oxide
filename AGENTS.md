@@ -6,7 +6,7 @@ The code must stay **human-readable and human-maintainable**, even though agents
 
 ## Project
 
-xplm-oxide provides safe Rust wrappers for the X-Plane 12 plugin SDK (XPLM 4.4.0), plus the `#[xplm_plugin]` macro. The workspace has three crates: the root crate (`xplm-oxide`), `crates/xplm-oxide-macro` (the procedural macro), and `crates/xplm-oxide-sys` (bindgen bindings and the vendored SDK). See [Workspace layout](README.md#workspace-layout) in the README for details.
+xplm-oxide provides safe Rust wrappers for the X-Plane 12 plugin SDK (XPLM 4.4.0), plus the `#[xplm_plugin]` macro. The workspace has four crates: the root crate (`xplm-oxide`), `crates/xplm-oxide-macro` (the procedural macro), `crates/xplm-oxide-sys` (bindgen bindings and the vendored SDK), and `crates/cargo-xplm-install` (the build and install tool, plan 25). See [Workspace layout](README.md#workspace-layout) in the README for details.
 
 Setting up a new computer (tools, the X-Plane files to copy in, git identity): [CONTRIBUTING.md](CONTRIBUTING.md#setting-up-a-new-computer).
 

@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/xplm-oxide-macro", "crates/xplm-oxide-sys"]
+members = [".", "crates/cargo-xplm-install", "crates/xplm-oxide-macro", "crates/xplm-oxide-sys"]
 
 [package]
 name = "xplm-oxide"

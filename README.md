@@ -190,6 +190,7 @@ Restart X-Plane to load a newly installed plugin.
 | `src/plugin.rs`, `src/macros.rs` | The `Plugin` trait, what the generated entry points call, and the logging macros |
 | `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK |
 | `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points |
+| `crates/cargo-xplm-install` | Builds a plugin and installs it into X-Plane (`cargo xplm-install`; working name, not yet published). See [plan 25](docs/sub-plans/25-install-tool.md) |
 | `scripts/` | Developer scripts, e.g. `install_plugin.py` to build and install an example |
 | `docs/` | Developer notes |
 
