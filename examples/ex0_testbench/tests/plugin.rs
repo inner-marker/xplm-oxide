@@ -240,8 +240,8 @@ struct DatarefsAddedMessage {
 
 /// With dataref notifications on, registering a dataref makes X-Plane send
 /// `XPLM_MSG_DATAREFS_ADDED` (at most once a frame). Its parameter is "a pointer to an integer
-/// containing the new number of datarefs" (header), but `XPLMMessage::from_raw` reads it as the
-/// number itself; this finds out which, and logs it (plan 24).
+/// containing the new number of datarefs", as the header says (confirmed in plan 24), which is
+/// why `XPLMMessage::DatarefsAdded` carries no count. Fails if that ever changes.
 fn datarefs_added_message_carries_the_count() -> Result<Box<dyn AsyncTest>, String> {
     let feature = XPLMFeature::WantsDatarefNotifications;
     let notifications = DatarefNotifications {
@@ -273,21 +273,18 @@ impl AsyncTest for DatarefsAddedMessage {
             Err(err) => return Poll::Ready(Err(format!("could not reach the plugin: {err}"))),
         };
         log!("[testbench] XPLM_MSG_DATAREFS_ADDED carried {seen:?}\n");
-        let count = usize::try_from(seen.count).unwrap_or(usize::MAX);
-        let count_i32 = i32::try_from(seen.count).unwrap_or(i32::MAX);
-        if seen.raw == count {
-            log!(
-                "[testbench] DATAREFS_ADDED's parameter is the count itself (the header is wrong)\n"
-            );
+        let count = i32::try_from(seen.count).unwrap_or(i32::MAX);
+        if seen.pointed_to == Some(count) {
             Poll::Ready(Ok(()))
-        } else if seen.pointed_to == Some(count_i32) {
-            log!(
-                "[testbench] DATAREFS_ADDED's parameter points to the count (as the header says)\n"
-            );
-            Poll::Ready(Ok(()))
+        } else if usize::try_from(count).is_ok_and(|count| seen.raw == count) {
+            Poll::Ready(Err(format!(
+                "X-Plane now passes the count itself, not a pointer to it: `DatarefsAdded` could \
+                 carry it again ({seen:?})"
+            )))
         } else {
             Poll::Ready(Err(format!(
-                "neither the parameter nor what it points to is the dataref count {count}: {seen:?}"
+                "the parameter doesn't point to the dataref count {count} (X-Plane changed?): \
+                 {seen:?}"
             )))
         }
     }

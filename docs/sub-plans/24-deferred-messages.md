@@ -61,18 +61,28 @@ Chunk 2:
 ## In-sim checklist
 
 1. **Intended behaviour:** X-Plane's messages sent during the plugin's own callbacks reach `plugin_receive_message` just after the callback; other plugins' messages while busy are dropped with a reason; `DATAREFS_ADDED`'s parameter is identified.
-2. **Setup:** install both:
+2. **Setup:** install all three (`ex14` for the `data_access` tests that talk to it):
    ```sh
    python3 scripts/install_plugin.py ex0_testbench
+   python3 scripts/install_plugin.py ex14_shared_data
    python3 scripts/install_plugin.py ex15_planes
    ```
    Start a flight (AI aircraft not needed, but at least 1 makes step 4 possible).
 3. **Steps:**
-   1. Test bench → **Run all tests**. Expected: 0 failed (182 tests), including `plugin::message_from_a_plugin_while_busy_is_dropped` and `plugin::datarefs_added_message_carries_the_count`. In `Log.txt`: one `dropped: the plugin is in use` line; `XPLM_MSG_DATAREFS_ADDED carried …` and a line saying whether the parameter is the count or points to it. **Copy those two lines.**
+   1. Test bench → **Run all tests**. Expected: 0 failed (182 tests), including `plugin::message_from_a_plugin_while_busy_is_dropped` and `plugin::datarefs_added_message_carries_the_count`. In `Log.txt`: one `dropped: the plugin is in use` line, and `XPLM_MSG_DATAREFS_ADDED carried …`.
    2. **Planes Example → Reload this aircraft.** Expected: `planes: X-Plane says …` lines (e.g. `PlaneUnloaded(0)`, `PlaneLoaded(0)`, `LiveryLoaded(0)`) right after `planes: ReloadAircraft`, and **no** `XPluginReceiveMessage: the plugin is already in use` lines.
    3. **Take AI aircraft: this aircraft as entry 0**, then **AI aircraft 1: load this aircraft.** Expected: `X-Plane says PlaneLoaded(1)` (and any others) after the action, no `already in use` lines. Then **Release AI aircraft**.
    4. Optional: if the weather changes (e.g. **Update flight: real weather**), a `X-Plane says WeatherDelivered { sync: … }` line.
 4. **If a step fails, capture:** `Log.txt` (search `planes:`, `[testbench]`, `[xplm-oxide]`) and the test bench's `results.json`.
+
+## In-sim run 1 (2026-12-05)
+
+- **Test bench: 179 passed, 3 failed.** The three were `data_access` tests that need `ex14_shared_data`, which wasn't installed (setup, not code). Both new tests passed.
+- **`DATAREFS_ADDED`:** `DatarefsAddedSeen { raw: 6094744680, pointed_to: Some(7579), count: 7579 }`: the parameter **points to** the count, as the header says. So `XPLMMessage::DatarefsAdded(u32)` always held the pointer's address cut to `u32::MAX`: a bug. **Fix (decided 2026-12-05):** `DatarefsAdded` carries no value (breaking); its docs say to call `count_datarefs()`. `from_raw` can't read through the pointer soundly (it's a safe function taking any pointer). The test bench test now requires the pointer reading, and fails with a specific message if X-Plane ever passes the number instead. Unit test `datarefs_added_ignores_its_pointer`.
+- **Dropped while busy:** `message 0x1000e01 from plugin 5 dropped: the plugin is in use, and a message from another plugin can't be kept for later …`, as designed.
+- **`ex15`'s logging:** during flight start, `WeatherDelivered { sync: true }`, `PlaneUnloaded(0)`, `FmodBankUnloading`, `PlaneLoaded(0)`, `FmodBankLoaded` (×2), `LiveryLoaded(0)`, `SceneryLoaded`, `AirportLoaded`, `PlaneLoaded(1)`/`LiveryLoaded(1)`, `PlaneLoaded(2)`/`LiveryLoaded(2)`; later `WillWritePrefs` and `WeatherDelivered { sync: false }`. So `WeatherDelivered` decodes both ways.
+- **Undocumented message 116 (`0x74`)** from X-Plane at start-up: [SDK discrepancy 19](../sdk-discrepancies.md#19-x-plane-sends-an-undocumented-message-116).
+- **Not run yet:** checklist steps 2 and 3 (messages during `ex15`'s menu actions), the point of the plan. Next run, with `ex14` installed.
 
 ## Decisions (2026-12-05)
 

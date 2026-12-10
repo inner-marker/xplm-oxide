@@ -30,6 +30,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 16 | `XPUFixedLayout` | Undocumented | Confirmed | Yes (docs) |
 | 17 | `XPLMFindFirstNavAidOfType` before the navaids load | Undocumented, sticky | Confirmed | Yes |
 | 18 | `XPLMDisableAIForPlane` freeze | Hang | Suspected | After reproducing |
+| 19 | Message 116 (`0x74`) | Undocumented | Seen | Yes (docs) |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -220,6 +221,16 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Found by:** [plan 23](sub-plans/archive/23-quick-in-sim-checks.md), `ex15` (2026-12-05).
 
 **Status:** suspected (one occurrence; the in-the-air link is a guess). Reproduce with an airborne AI aircraft, and take a `sample` of the frozen process, before reporting. In [TODO](TODO.md).
+
+## 19. X-Plane sends an undocumented message, 116
+
+**Header** (`XPLMPlugin.h`): X-Plane's own messages are numbered 101 (`XPLM_MSG_PLANE_CRASHED`) to 115 (`XPLM_MSG_WEATHER_DELIVERED`, XPLM 4.3); nothing above.
+
+**Observed:** at start-up, X-Plane 12.4.4 sent a plugin message **116** (`0x74`) from `XPLM_PLUGIN_XPLANE`. Its meaning and parameter are unknown; it arrived before the flight loaded. The crate passes it on as a plain `PluginMessage` (`XPLMMessage::from_raw` gives `None`), and, being from X-Plane, it would wait like the others if it arrived while the plugin was busy (plan 24's rule: any X-Plane message below `0x0100_0000` except 114).
+
+**Found by:** [plan 24](sub-plans/24-deferred-messages.md), `ex15` logging every message from X-Plane (2026-12-05).
+
+**Status:** seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
 
 ## Reported
 

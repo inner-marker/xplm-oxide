@@ -460,14 +460,15 @@ pub enum XPLMMessage {
     /// FMOD sound banks are about to be unloaded: release anything that uses them.
     FmodBankUnloading = xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING,
 
-    /// A dataref was added. The new count of datarefs is provided as the associated u32 value.
+    /// Datarefs were added (at most once a frame). Call [`count_datarefs`] for the new count.
     ///
-    /// The header says the parameter is a *pointer* to the count; this reads it as the count
-    /// itself. Which is right is being checked in-sim (test bench
-    /// `plugin::datarefs_added_message_carries_the_count`, plan 24).
+    /// X-Plane passes a pointer to the count, valid only during the call (confirmed in-sim, plan
+    /// 24), which a decoded message can't safely keep; `count_datarefs` returns the same number.
     ///
-    /// **Note:** This message is only ever sent when the `XPLM_WANTS_DATAREF_NOTIFICATIONS` feature is enabled.
-    DatarefsAdded(u32) = xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
+    /// Only sent when the `XPLM_WANTS_DATAREF_NOTIFICATIONS` feature is enabled.
+    ///
+    /// [`count_datarefs`]: crate::wrappers::xplmwrap_data_access::count_datarefs
+    DatarefsAdded = xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
 
     /// A new weather moment has been delivered for display. `sync` is `true` for a synchronous
     /// update, `false` for the normal asynchronous one.
@@ -510,9 +511,7 @@ impl XPLMMessage {
             xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING => {
                 Some(Self::FmodBankUnloading)
             }
-            xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED => {
-                Some(Self::DatarefsAdded(number))
-            }
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED => Some(Self::DatarefsAdded),
             #[cfg(feature = "xplm430")]
             xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED => {
                 Some(Self::WeatherDelivered { sync: number == 1 })
@@ -540,7 +539,7 @@ impl XPLMMessage {
             Self::ReleasePlanes => xplm_oxide_sys::xplm_plugin::XPLM_MSG_RELEASE_PLANES,
             Self::FmodBankLoaded => xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_LOADED,
             Self::FmodBankUnloading => xplm_oxide_sys::xplm_plugin::XPLM_MSG_FMOD_BANK_UNLOADING,
-            Self::DatarefsAdded(_) => xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
+            Self::DatarefsAdded => xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED,
             #[cfg(feature = "xplm430")]
             Self::WeatherDelivered { .. } => {
                 xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED
@@ -718,6 +717,17 @@ mod tests {
             loaded.map(|message| message.as_raw()),
             Some(xplm_oxide_sys::xplm_plugin::XPLM_MSG_PLANE_LOADED)
         );
+    }
+
+    #[test]
+    fn datarefs_added_ignores_its_pointer() {
+        // The parameter points to X-Plane's count; decoding never reads it.
+        let message = xplm_oxide_sys::xplm_plugin::XPLM_MSG_DATAREFS_ADDED;
+        assert_eq!(
+            XPLMMessage::from_raw(message, parameter(0x1_6B4A_1F00)),
+            Some(XPLMMessage::DatarefsAdded)
+        );
+        assert_eq!(XPLMMessage::DatarefsAdded.as_raw(), message);
     }
 
     #[test]

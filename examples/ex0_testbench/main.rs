@@ -117,8 +117,8 @@ pub struct StateProbe {
 /// What an `XPLM_MSG_DATAREFS_ADDED` message carried, read when it arrived.
 ///
 /// The header says its parameter is "a pointer to an integer containing the new number of
-/// datarefs"; `XPLMMessage::from_raw` reads it as the number itself. This records both
-/// readings, so the test can tell which is true (plan 24).
+/// datarefs" (confirmed in plan 24, so `XPLMMessage::DatarefsAdded` carries no count). This
+/// records both readings, so the test notices if X-Plane ever passes the number instead.
 #[derive(Debug, Clone, Copy)]
 pub struct DatarefsAddedSeen {
     /// The parameter, as a number.
@@ -261,7 +261,7 @@ impl Plugin for TestBench {
     fn plugin_receive_message(&mut self, msg: PluginMessage) {
         if matches!(
             XPLMMessage::from_raw(msg.message, msg.as_ptr()),
-            Some(XPLMMessage::DatarefsAdded(_))
+            Some(XPLMMessage::DatarefsAdded)
         ) {
             self.probe.datarefs_added = Some(DatarefsAddedSeen::read(&msg));
             return;
