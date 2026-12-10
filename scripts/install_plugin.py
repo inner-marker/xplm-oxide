@@ -2,6 +2,9 @@
 """
 Build an xplm-oxide example plugin and install it into X-Plane.
 
+Superseded by `cargo xtask install` (docs/sub-plans/25-install-tool.md), which takes the same
+options. Kept until the Rust tool has passed its checks (plan 25, chunk 5), then deleted.
+
 Usage:
     python3 scripts/install_plugin.py                       # list available examples
     python3 scripts/install_plugin.py ex7_menus             # debug build + install

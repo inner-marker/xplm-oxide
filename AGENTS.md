@@ -49,7 +49,7 @@ Use `rg`, not `grep`, for searching.
 - `cargo doc --workspace --no-deps --all-features` (and once with neither flag and once with `--no-default-features`, to catch doc links to feature-gated items)
 - `cargo package -p xplm-oxide-sys`
 - `cargo deny check` (when dependencies change)
-- `python3 scripts/install_plugin.py <example>` (builds an example and installs it into X-Plane)
+- `cargo xtask install <example>` (builds an example and installs it into X-Plane; `cargo xtask install` lists them)
 - `python3 scripts/check_xplane_version.py <plugin or folder>` (the oldest X-Plane a built plugin loads in, from the SDK functions it imports)
 
 ## Code rules

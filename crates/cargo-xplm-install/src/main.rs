@@ -14,8 +14,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use cargo_xplm_install::{
-    BuildOptions, Error, Platform, PluginTarget, SearchPlaces, XPlaneFolder, build, find_xplane,
-    install,
+    BuildOptions, Destination, Error, Platform, PluginTarget, build, install,
 };
 use clap::{Args, Parser};
 
@@ -55,8 +54,9 @@ struct InstallArgs {
     #[arg(long)]
     no_default_features: bool,
 
-    // `help` rather than a doc comment: the text is shown as is in `--help`, so it has no
-    // backticks (which Clippy's `doc_markdown` would want around the names).
+    // `help` rather than doc comments here and below: the text is shown as is in `--help`, so
+    // it has no backticks (which Clippy's `doc_markdown` wants around names) and uses `<name>`
+    // (which rustdoc reads as an HTML tag).
     #[arg(long, help = "macOS only: build an arm64 + x86_64 universal plugin")]
     universal: bool,
 
@@ -69,8 +69,11 @@ struct InstallArgs {
     )]
     xplane: Option<PathBuf>,
 
-    /// Write <name>/<platform>/<name>.xpl under PATH instead of installing into X-Plane.
-    #[arg(long, value_name = "PATH")]
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Write <name>/<platform>/<name>.xpl under PATH instead of installing into X-Plane"
+    )]
     out_dir: Option<PathBuf>,
 }
 
@@ -89,38 +92,16 @@ fn main() -> ExitCode {
 fn run(args: InstallArgs) -> Result<(), Error> {
     let platform = Platform::current().ok_or(Error::UnsupportedPlatform)?;
 
-    // Find X-Plane before building, so a wrong folder is reported before a long build.
-    let xplane = match &args.out_dir {
-        Some(_) => None,
-        None => Some(find_xplane(&SearchPlaces::from_system(
-            args.xplane.clone(),
-        ))?),
-    };
-    if let Some(XPlaneFolder { path, source }) = &xplane {
-        println!("X-Plane: {} (from {source})", path.display());
-    }
-    let plugins_dir = match (&xplane, &args.out_dir) {
-        (Some(xplane), _) => xplane.plugins_dir(),
-        (None, Some(out_dir)) => out_dir.clone(),
-        (None, None) => return Err(Error::XPlaneNotFound { tried: Vec::new() }),
-    };
+    // Chosen before building, so a wrong X-Plane folder is reported before a long build.
+    let destination = Destination::choose(args.xplane.clone(), args.out_dir.clone())?;
+    println!("{destination}");
 
     let plugin = build(&build_options(args), platform)?;
-    let installed = install(&plugin, &plugins_dir, platform)?;
+    let installed = install(&plugin, &destination.plugins_dir(), platform)?;
 
-    println!(
-        "\nInstalled {} as:\n  {}",
-        plugin.name,
-        installed.xpl.display()
-    );
-    if let Some(assets) = &installed.assets {
-        println!("Copied its assets to:\n  {}", assets.display());
-    }
-    if xplane.is_some() {
-        println!(
-            "Restart X-Plane to load it (or reload plugins in a running X-Plane, e.g. with \
-             reload_this_plugin)."
-        );
+    println!("\n{installed}");
+    if let Some(note) = destination.after_install_note() {
+        println!("{note}");
     }
     Ok(())
 }

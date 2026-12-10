@@ -20,14 +20,14 @@
 //! - **Animating an instance:** the jump is the instance's position, set every frame; the squat is
 //!   the giant's `crouch` dataref (see `scripts/make_giant.py`), set per instance.
 //!
-//! Install with `python3 scripts/install_plugin.py ex17_jumping_giant`, which copies the giant and
+//! Install with `cargo xtask install ex17_jumping_giant`, which copies the giant and
 //! the thud into the plugin's `assets/` folder.
 
 use std::f64::consts::PI;
 
 use xplm_oxide::prelude::*;
 
-/// The giant, relative to the X-Plane folder (where `install_plugin.py` copies it).
+/// The giant, relative to the X-Plane folder (where `cargo xtask install` copies it).
 const OBJECT_PATH: &str = "Resources/plugins/ex17_jumping_giant/assets/giant.obj";
 
 /// The giant's custom datarefs, in the order the instance lists them (see `make_giant.py`).
@@ -462,7 +462,7 @@ impl Plugin for JumpingGiantExample {
         match load_object(OBJECT_PATH) {
             Ok(object) => self.object = Some(object),
             Err(err) => log!(
-                "jumping_giant: could not load {OBJECT_PATH}: {err} (installed with scripts/install_plugin.py?)\n"
+                "jumping_giant: could not load {OBJECT_PATH}: {err} (installed with `cargo xtask install`?)\n"
             ),
         }
         // Not loaded here (see `load_thud_once`). Logged, to find out whether X-Plane knows the

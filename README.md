@@ -155,11 +155,11 @@ Each example is a complete plugin in [`examples/`](examples):
 | `ex10_navigation` | Navaid database queries and FMS flight plans |
 | `ex11_imgui` | A Dear ImGui window: a button, a slider bound to a custom dataref, a live sim value. Needs the `imgui` feature. |
 | `ex12_panel_graphics` | An airspeed gauge in a window: polygons, lines, text, a rotated needle, a scissor and a touch button |
-| `ex13_instances` | Animated 30 m giants drawn with the instance API: per-instance dataref values, a multi-object instance and one in aircraft space. A terrain probe stands each giant on the ground. Uses the generated object in `examples/ex13_instances_assets/` (copied by `install_plugin.py`). |
+| `ex13_instances` | Animated 30 m giants drawn with the instance API: per-instance dataref values, a multi-object instance and one in aircraft space. A terrain probe stands each giant on the ground. Uses the generated object in `examples/ex13_instances_assets/` (copied by `cargo xtask install`). |
 | `ex14_shared_data` | Sharing a counter with other plugins: change notifications, a menu item to increment it, and a plugin message that asks it to (used by the test bench) |
 | `ex15_planes` | Starting a flight from a typed description, updating it, moving the user's aircraft, and taking the AI aircraft (load a model, disable its AI). Needs `xplm430`. |
 | `ex16_weather` | Reading the weather and the nearest METAR, and setting then erasing weather (fog at an airport, a storm at the aircraft), from a before-flight-model flight loop. Needs `xplm420`. |
-| `ex17_jumping_giant` | The sound API: a giant squats, jumps and lands with a 3-D thud from its feet (`PcmSound::from_wav`, `set_position`, `set_fade_distance`). Uses the giant and `thud.wav` from `examples/ex17_jumping_giant_assets/` (copied by `install_plugin.py`). Needs `xplm420`. |
+| `ex17_jumping_giant` | The sound API: a giant squats, jumps and lands with a 3-D thud from its feet (`PcmSound::from_wav`, `set_position`, `set_fade_distance`). Uses the giant and `thud.wav` from `examples/ex17_jumping_giant_assets/` (copied by `cargo xtask install`). Needs `xplm420`. |
 | `ex18_map_trail` | The map API: a breadcrumb trail of the aircraft's path in the map window and the IOS, with icons from a generated sheet (`examples/ex18_map_trail_assets/`), an arrow turned to the aircraft's track, two labels, and a layer checkbox. |
 | `ex19_widgets` | The widget API: a "flight notes" dialog from X-Plane's own widgets (a text field, a check box, radio buttons, a slider driving a progress bar, push buttons), with events on the window, and a Pop out button that moves it into its own OS window. Needs `xplm440` (for `WindowRef`). |
 | `ex20_closure_datarefs` | Datarefs backed by closures (`PublishedDataRef`): values computed when read, a setting whose write closure clamps it (in the plugin struct, via `*_plugin_fn`), read-only datarefs, one readable as both int and float, a float array and a string stored by a flight loop, and a log of how often a dataref is read. Watch them in `DataRefTool`. |
@@ -167,9 +167,9 @@ Each example is a complete plugin in [`examples/`](examples):
 Build and install one with a single command:
 
 ```sh
-python3 scripts/install_plugin.py ex1_bare_bones             # debug build
-python3 scripts/install_plugin.py ex1_bare_bones --release   # optimized build
-python3 scripts/install_plugin.py                            # list the examples
+cargo xtask install ex1_bare_bones             # debug build
+cargo xtask install ex1_bare_bones --release   # optimized build
+cargo xtask install                            # list the examples
 ```
 
 With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances` and `ex19_widgets` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
@@ -191,7 +191,8 @@ Restart X-Plane to load a newly installed plugin.
 | `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK |
 | `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points |
 | `crates/cargo-xplm-install` | Builds a plugin and installs it into X-Plane (`cargo xplm-install`; working name, not yet published). See [plan 25](docs/sub-plans/25-install-tool.md) |
-| `scripts/` | Developer scripts, e.g. `install_plugin.py` to build and install an example |
+| `xtask/` | Repository tasks (`cargo xtask install` builds and installs the examples) |
+| `scripts/` | Developer scripts, e.g. `check_xplane_version.py` |
 | `docs/` | Developer notes |
 
 Not every C API will be wrapped. Legacy and deprecated functionality (for example the old flight loop registration and simulated key presses) is deliberately left out in favour of the modern APIs. See [PROGRESS.md](PROGRESS.md) for the per-symbol status and reasoning.
@@ -210,7 +211,7 @@ Tests run outside of X-Plane. The crate's `build.rs` makes the X-Plane libraries
 
 This means pure-Rust logic (type conversions, string handling, error mapping) can be unit-tested normally. Code that actually calls an XPLM function needs a running X-Plane, so exercise it with a plugin such as the examples.
 
-The in-sim test bench, `examples/ex0_testbench`, runs runtime tests against the real wrappers inside X-Plane: menus, flight loops, navigation and FMS, datarefs and more. Install it with `python3 scripts/install_plugin.py ex0_testbench` and start a run from the Plugins menu. See [docs/testbench.md](docs/testbench.md).
+The in-sim test bench, `examples/ex0_testbench`, runs runtime tests against the real wrappers inside X-Plane: menus, flight loops, navigation and FMS, datarefs and more. Install it with `cargo xtask install ex0_testbench` and start a run from the Plugins menu. See [docs/testbench.md](docs/testbench.md).
 
 ## Lint policy
 

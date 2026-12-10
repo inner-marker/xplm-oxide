@@ -80,7 +80,11 @@ pub fn build(options: &BuildOptions, platform: Platform) -> Result<BuiltPlugin, 
         return Err(Error::UniversalNeedsMac);
     }
     let metadata = metadata_command(options.manifest_path.as_deref()).exec()?;
-    let package = select_package(&metadata, options)?;
+    let package = select_package(
+        &metadata,
+        options.manifest_path.as_deref(),
+        options.package.as_deref(),
+    )?;
     let target = select_target(package, &options.target)?;
     let assets = assets_folder(package)?;
 
@@ -102,6 +106,73 @@ pub fn build(options: &BuildOptions, platform: Platform) -> Result<BuiltPlugin, 
     })
 }
 
+/// The names of the package's examples that are plugins (`cdylib`s), in natural order (`ex2`
+/// before `ex10`).
+///
+/// `manifest_path` and `package` choose the package as in [`BuildOptions`].
+///
+/// # Errors
+///
+/// [`Error::Metadata`] if `cargo metadata` fails, and [`Error::NoPackage`] or
+/// [`Error::PackageNotFound`] if the package can't be found.
+pub fn plugin_examples(
+    manifest_path: Option<&Path>,
+    package: Option<&str>,
+) -> Result<Vec<String>, Error> {
+    let metadata = metadata_command(manifest_path).exec()?;
+    let package = select_package(&metadata, manifest_path, package)?;
+    let mut names: Vec<String> = package
+        .targets
+        .iter()
+        .filter(|target| {
+            target.kind.contains(&TargetKind::Example)
+                && target.crate_types.contains(&CrateType::CDyLib)
+        })
+        .map(|target| target.name.clone())
+        .collect();
+    names.sort_by_cached_key(|name| natural_key(name));
+    Ok(names)
+}
+
+/// One run of a name split for natural sorting: digits compare as numbers, the rest as text.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum NamePart {
+    /// A run of non-digits.
+    Text(String),
+    /// A run of digits (as text if it doesn't fit a `u64`).
+    Number(u64),
+}
+
+/// `name` split into runs of digits and non-digits, so `ex2` sorts before `ex10`.
+fn natural_key(name: &str) -> Vec<NamePart> {
+    let mut parts = Vec::new();
+    let mut run = String::new();
+    for character in name.chars() {
+        // A run ends where the character switches between digit and non-digit.
+        let switches = run
+            .chars()
+            .last()
+            .is_some_and(|last| last.is_ascii_digit() != character.is_ascii_digit());
+        if switches {
+            parts.push(name_part(std::mem::take(&mut run)));
+        }
+        run.push(character);
+    }
+    if !run.is_empty() {
+        parts.push(name_part(run));
+    }
+    parts
+}
+
+/// A run from [`natural_key`]: a number if it's all digits (and fits), otherwise text.
+fn name_part(run: String) -> NamePart {
+    if run.chars().all(|character| character.is_ascii_digit()) {
+        run.parse().map_or(NamePart::Text(run), NamePart::Number)
+    } else {
+        NamePart::Text(run)
+    }
+}
+
 /// `cargo metadata --no-deps` (workspace members only: quick, and no network).
 fn metadata_command(manifest_path: Option<&Path>) -> MetadataCommand {
     let mut command = MetadataCommand::new();
@@ -112,20 +183,22 @@ fn metadata_command(manifest_path: Option<&Path>) -> MetadataCommand {
     command
 }
 
-/// The package to build: the one `--package` names; otherwise the package of `--manifest-path`,
-/// or the one whose folder contains the current folder (the innermost, as cargo does).
+/// The package to build: the one `package` (`--package`) names; otherwise the package of
+/// `manifest_path`, or the one whose folder contains the current folder (the innermost, as
+/// cargo does).
 fn select_package<'m>(
     metadata: &'m Metadata,
-    options: &BuildOptions,
+    manifest_path: Option<&Path>,
+    package: Option<&str>,
 ) -> Result<&'m Package, Error> {
-    if let Some(name) = &options.package {
+    if let Some(name) = package {
         return metadata
             .packages
             .iter()
-            .find(|package| package.name.as_str() == name)
-            .ok_or_else(|| Error::PackageNotFound(name.clone()));
+            .find(|candidate| candidate.name.as_str() == name)
+            .ok_or_else(|| Error::PackageNotFound(name.to_owned()));
     }
-    let folder = match &options.manifest_path {
+    let folder = match manifest_path {
         Some(manifest) => manifest.parent().map(Path::to_path_buf).unwrap_or_default(),
         None => std::env::current_dir().map_err(io_error("read the current folder", "."))?,
     };
@@ -473,15 +546,15 @@ members = ["helper"]
         let dir = TempDir::new("package-flag");
         let root = workspace(&dir);
         let metadata = metadata(&root);
-        let mut wanted = options(PluginTarget::Lib);
-        wanted.package = Some("helper".to_owned());
         assert_eq!(
-            select_package(&metadata, &wanted).unwrap().name.as_str(),
+            select_package(&metadata, None, Some("helper"))
+                .unwrap()
+                .name
+                .as_str(),
             "helper"
         );
-        wanted.package = Some("nope".to_owned());
         assert!(matches!(
-            select_package(&metadata, &wanted),
+            select_package(&metadata, None, Some("nope")),
             Err(Error::PackageNotFound(_))
         ));
     }
@@ -606,6 +679,24 @@ members = ["helper"]
         assert_eq!(
             find_library(output.as_bytes(), "p", Platform::Mac).unwrap(),
             None
+        );
+    }
+
+    #[test]
+    fn plugin_examples_are_the_cdylib_examples() {
+        let dir = TempDir::new("examples");
+        let root = workspace(&dir);
+        let manifest = root.join("Cargo.toml");
+        assert_eq!(plugin_examples(Some(&manifest), None).unwrap(), ["demo"]);
+    }
+
+    #[test]
+    fn natural_order_puts_ex2_before_ex10() {
+        let mut names = ["ex10_b", "ex2_a", "ex0_testbench", "ex1_c", "ex19", "ex1"];
+        names.sort_by_key(|name| natural_key(name));
+        assert_eq!(
+            names,
+            ["ex0_testbench", "ex1", "ex1_c", "ex2_a", "ex10_b", "ex19"]
         );
     }
 }

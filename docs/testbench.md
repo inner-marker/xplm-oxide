@@ -5,7 +5,7 @@
 ## Running it
 
 ```sh
-python3 scripts/install_plugin.py ex0_testbench
+cargo xtask install ex0_testbench
 ```
 
 Start X-Plane and **load a flight first**: most tests need an aircraft, scenery and nav data. The FMS tests need an aircraft with a GPS or FMS. Runs are always started by hand; nothing runs automatically.

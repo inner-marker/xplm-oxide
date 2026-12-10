@@ -263,7 +263,7 @@ fn require_ex14() -> Result<XPLMPluginID, String> {
     let id = find_plugin_by_signature(EX14_SIGNATURE);
     if id == XPLM_NO_PLUGIN_ID {
         return Err("ex14_shared_data isn't loaded; install it with \
-             `python3 scripts/install_plugin.py ex14_shared_data` and restart X-Plane"
+             `cargo xtask install ex14_shared_data` and restart X-Plane"
             .to_owned());
     }
     if !is_plugin_enabled(id) {

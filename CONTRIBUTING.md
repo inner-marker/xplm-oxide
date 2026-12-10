@@ -16,7 +16,7 @@ Do these once, before starting work on a new machine.
 | **cargo-deny** | The licence and advisory check, when dependencies change. | `cargo install cargo-deny --locked` |
 | **X-Plane 12** (12.4.4 or newer) | Running the examples and the in-sim test bench. | <https://www.x-plane.com> |
 
-For the macOS universal build (`install_plugin.py --universal`), also run `rustup target add x86_64-apple-darwin`.
+For the macOS universal build (`cargo xtask install --universal`), also run `rustup target add x86_64-apple-darwin`.
 
 ### 2. Files to copy from X-Plane
 
@@ -35,7 +35,7 @@ cp "$HOME/X-Plane 12/Resources/plugins/DataRefs.txt" "$HOME/X-Plane 12/Resources
 
 ### 3. Point the scripts at X-Plane
 
-`scripts/install_plugin.py` looks for X-Plane in `~/X-Plane 12` (`C:\X-Plane 12` on Windows). If yours is elsewhere, set `XPLANE_DIR` (for example in your shell profile), or pass `--xplane PATH` each time.
+`cargo xtask install` looks for X-Plane in the `--xplane PATH` flag, then the `XPLANE_DIR` environment variable, then the X-Plane installer's list of installs (`x-plane_install_12.txt`), then `~/X-Plane 12` (`C:\X-Plane 12` on Windows), and prints which folder it chose. If it picks the wrong one, set `XPLANE_DIR` (for example in your shell profile), or pass `--xplane PATH` each time.
 
 ### 4. Git identity
 
@@ -50,7 +50,7 @@ git config user.email "<id>+<username>@users.noreply.github.com"
 ```sh
 cargo build --examples --all-features
 cargo test --workspace --all-features
-python3 scripts/install_plugin.py ex0_testbench
+cargo xtask install ex0_testbench
 ```
 
 Then start X-Plane and run **Plugins → XPLM Oxide Test Bench → Run all tests**. See [docs/testbench.md](docs/testbench.md).

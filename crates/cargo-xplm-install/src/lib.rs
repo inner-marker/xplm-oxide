@@ -22,8 +22,8 @@ pub mod xplane;
 #[cfg(test)]
 mod test_support;
 
-pub use builder::{BuildOptions, BuiltPlugin, PluginTarget, build};
+pub use builder::{BuildOptions, BuiltPlugin, PluginTarget, build, plugin_examples};
 pub use error::Error;
-pub use install::{Installed, install};
+pub use install::{Destination, Installed, install};
 pub use platform::Platform;
 pub use xplane::{SearchPlaces, XPlaneFolder, XPlaneSource, find_xplane};

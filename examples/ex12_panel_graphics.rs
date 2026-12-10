@@ -2,7 +2,7 @@
 //! 2-D drawing. It shows polygons, lines, text, transforms, a scissor and a touch zone, and is a
 //! starting point for your own instruments.
 //!
-//! Build and install it with `python3 scripts/install_plugin.py ex12_panel_graphics`. The window
+//! Build and install it with `cargo xtask install ex12_panel_graphics`. The window
 //! opens when the plugin starts. Fly, or move the airspeed in the sim, and the needle follows.
 //! Click the button under the dial to switch between knots and kilometres per hour.
 //!

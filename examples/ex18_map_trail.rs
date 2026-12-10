@@ -34,7 +34,7 @@ use std::rc::Rc;
 
 use xplm_oxide::prelude::*;
 
-/// The icon sheet, relative to the X-Plane folder (where `install_plugin.py` copies it).
+/// The icon sheet, relative to the X-Plane folder (where `cargo xtask install` copies it).
 const ICON_SHEET: &str = "Resources/plugins/ex18_map_trail/assets/trail_icons.png";
 /// The sheet's cells: a dot and an arrow pointing up, in a 3 x 1 grid (row 0 is the bottom).
 const SHEET_COLUMNS: u16 = 3;

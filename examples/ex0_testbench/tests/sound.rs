@@ -1,7 +1,7 @@
 //! Tests for `xplmwrap_sound`.
 //!
 //! They play `beep.wav` from the test bench's `assets/` folder (written by
-//! `scripts/make_sounds.py`, copied by `install_plugin.py`). The first is meant to be heard; the
+//! `scripts/make_sounds.py`, copied by `cargo xtask install`). The first is meant to be heard; the
 //! second plays it silently.
 
 use std::cell::RefCell;
@@ -31,7 +31,7 @@ fn beep() -> Result<PcmSound, String> {
         .ok_or_else(|| format!("can't find the plugin folder from {}", plugin.display()))?;
     let bytes = std::fs::read(&folder).map_err(|err| {
         format!(
-            "{}: {err} (install with scripts/install_plugin.py, which copies the assets)",
+            "{}: {err} (install with `cargo xtask install`, which copies the assets)",
             folder.display()
         )
     })?;

@@ -110,7 +110,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build every example
-        run: ${{ matrix.python }} scripts/install_plugin.py --all --release ${{ matrix.args }} --out-dir dist
+        run: cargo xtask install --all --release ${{ matrix.args }} --out-dir dist
 
       # X-Plane won't load a plugin that is missing any of the five XPlugin* entry points.
       - name: Check exports

@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("A Rust tool to build and install plugins").
 
-**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunk 1 built.
+**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–2 built.
 
 ## Goal
 
@@ -145,18 +145,19 @@ Written out in full (intended behaviour, setup, steps with expected results, wha
 | # | Chunk | Status |
 |---|---|---|
 | 1 | Core crate: building (`cargo_metadata`, `--universal`), layout, atomic replace, assets, X-Plane folder resolution, global scope, `--out-dir`. Unit tests. | Done (2026-12-10): 21 unit tests. Checked with `--out-dir`: ex1 and ex17 build (ex17's `required-features` added automatically), and `check_exports.py` passes on the `.xpl`. `--universal` not yet run: `x86_64-apple-darwin` isn't installed on this Mac. |
-| 2 | `xtask` with everything the Python script does; `.cargo/config.toml` alias. Switch CI's bundle job and the docs to `cargo xtask` (README, CONTRIBUTING, AGENTS.md, `docs/testbench.md`, doc comments in ex0, ex11, ex12, ex13, ex17 and ex18, `02-ci.md`). The Python script stays for now. | Not started |
+| 2 | `xtask` with everything the Python script does; `.cargo/config.toml` alias. Switch CI's bundle job and the docs to `cargo xtask` (README, CONTRIBUTING, AGENTS.md, `docs/testbench.md`, doc comments in ex0, ex11, ex12, ex13, ex17 and ex18, `02-ci.md`). The Python script stays for now. | Done (2026-12-10). Parity checked on macOS: `--all --out-dir` gives the same files and assets as the Python script, and the same example list; `check_exports.py` passes on every plugin. CI's bundle job runs `cargo xtask install` (not yet run on GitHub). |
 | 3 | ex13, ex17, ex18 find their assets from `plugin_path` (decision 2). Object and map icon paths must be relative to the X-Plane folder (`XPLMScenery.h`, `XPLMMap.h`), so the plugin folder is made relative to `get_system_path()`. Works in every scope, since aircraft and scenery are inside the X-Plane folder. | Not started |
 | 4 | Aircraft and scenery scopes, picker, recent targets. Write the in-sim checklist. | Not started |
 | 5 | After the Mac in-sim pass and a CI bundle run on all three platforms: delete `scripts/install_plugin.py` and remove what's left of its mentions. | Not started |
 
 `scripts/check_exports.py` and `scripts/check_xplane_version.py` stay in Python. They could become subcommands later; that isn't part of this plan.
 
-## Notes from chunk 1
+## Notes from chunks 1 and 2
 
 - `cargo xplm-install` (no `--package`) builds the package whose folder contains the current folder, the innermost one, as cargo does. `cargo metadata --no-deps` alone would give the workspace's root package.
 - An example's `required-features` are added by the library, so `cargo xplm-install --example …` gets them too, not just the xtask.
 - `--global` comes with the other scope flags in chunk 4; until then every install is global.
+- The library gained what the xtask needs, so the two front ends share it: `plugin_examples` (an example list in natural order), `Destination` (X-Plane or `--out-dir`, and what to print) and a `Display` for `Installed`.
 - Adding `clap` also moved `syn` (3.0.3 → 3.0.10) and `proc-macro2` (1.0.106 → 1.0.107) in `Cargo.lock`: `clap_derive` 4.6.9 needs them.
 
 ## Still open

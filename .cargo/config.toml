@@ -1,0 +1,4 @@
+# `cargo xtask ...` runs the workspace's xtask crate (repository tasks, e.g. installing the
+# examples). See xtask/src/main.rs.
+[alias]
+xtask = "run --package xtask --"
