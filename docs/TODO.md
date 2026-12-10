@@ -50,7 +50,7 @@ This is an ordered to-do list of what to work on nest. These items are not a ful
 - [x] **Turn on the workspace lints.** Done by [11-workspace-lints.md](sub-plans/archive/11-workspace-lints.md) (2026-11-27). `missing_docs`, `unused_results` and the readability Clippy lints now apply to the root crate, the examples and `xplm-oxide-macro`; about 100 doc comments added, including on the macro-generated `XPlugin*` entry points. `unused_crate_dependencies` was dropped (it warns on every example).
 - [x] **Make the repository public.** Done: [18-going-public.md](sub-plans/archive/18-going-public.md) (2026-11-30).
 - [x] **Turn CI back on.** Done by [19-ci-on-and-tidy.md](sub-plans/archive/19-ci-on-and-tidy.md) (part A, 2026-11-30): cut down to basic checks on PRs into `master`, Linux only; plugin bundles from the Run workflow button or a `v*` tag.
-- [ ] **A Rust tool to build and install plugins.** Plan: [25-install-tool.md](sub-plans/25-install-tool.md) (approved 2026-12-10; chunks 1–2 of 5 built; examples install with `cargo xtask install`). Replaces `scripts/install_plugin.py`: `cargo xtask install` for the examples, and a cargo subcommand (working name `cargo xplm-install`) for users' plugins. Installs globally, into an aircraft or into a scenery package, with a picker and recent targets.
+- [ ] **A Rust tool to build and install plugins.** Plan: [25-install-tool.md](sub-plans/25-install-tool.md) (approved 2026-12-10; chunks 1–3 of 5 built; examples install with `cargo xtask install`). Replaces `scripts/install_plugin.py`: `cargo xtask install` for the examples, and a cargo subcommand (working name `cargo xplm-install`) for users' plugins. Installs globally, into an aircraft or into a scenery package, with a picker and recent targets.
 
 ## Bugs
 

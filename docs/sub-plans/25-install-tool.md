@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("A Rust tool to build and install plugins").
 
-**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–2 built.
+**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–3 built (chunk 3 waits for an in-sim run).
 
 ## Goal
 
@@ -146,11 +146,22 @@ Written out in full (intended behaviour, setup, steps with expected results, wha
 |---|---|---|
 | 1 | Core crate: building (`cargo_metadata`, `--universal`), layout, atomic replace, assets, X-Plane folder resolution, global scope, `--out-dir`. Unit tests. | Done (2026-12-10): 21 unit tests. Checked with `--out-dir`: ex1 and ex17 build (ex17's `required-features` added automatically), and `check_exports.py` passes on the `.xpl`. `--universal` not yet run: `x86_64-apple-darwin` isn't installed on this Mac. |
 | 2 | `xtask` with everything the Python script does; `.cargo/config.toml` alias. Switch CI's bundle job and the docs to `cargo xtask` (README, CONTRIBUTING, AGENTS.md, `docs/testbench.md`, doc comments in ex0, ex11, ex12, ex13, ex17 and ex18, `02-ci.md`). The Python script stays for now. | Done (2026-12-10). Parity checked on macOS: `--all --out-dir` gives the same files and assets as the Python script, and the same example list; `check_exports.py` passes on every plugin. CI's bundle job runs `cargo xtask install` (not yet run on GitHub). |
-| 3 | ex13, ex17, ex18 find their assets from `plugin_path` (decision 2). Object and map icon paths must be relative to the X-Plane folder (`XPLMScenery.h`, `XPLMMap.h`), so the plugin folder is made relative to `get_system_path()`. Works in every scope, since aircraft and scenery are inside the X-Plane folder. | Not started |
+| 3 | ex13, ex17, ex18 find their assets from `plugin_path` (decision 2). Object and map icon paths must be relative to the X-Plane folder (`XPLMScenery.h`, `XPLMMap.h`), so the plugin folder is made relative to `get_system_path()`. Works in every scope, since aircraft and scenery are inside the X-Plane folder. | Code done (2026-12-10). `plugin_folder()` and `FilePathUtilities::xplane_relative_path` (decision 7), unit tests, test bench test `plugin::plugin_folder_holds_this_plugin`. ex13, ex17 and ex18 build their asset paths from them and still load in `plugin_start` (X-Plane knows the plugin's path there: ex17 logged `Some(…/Resources/plugins/ex17_jumping_giant/mac_x64/ex17_jumping_giant.xpl)`); ex17's thud and the test bench's beep use `plugin_folder()`. In-sim: the new test and the beep need a run with a fresh test bench; ex13, ex17, ex18 in an aircraft and a scenery package go in the chunk 4 checklist. |
 | 4 | Aircraft and scenery scopes, picker, recent targets. Write the in-sim checklist. | Not started |
 | 5 | After the Mac in-sim pass and a CI bundle run on all three platforms: delete `scripts/install_plugin.py` and remove what's left of its mentions. | Not started |
 
 `scripts/check_exports.py` and `scripts/check_xplane_version.py` stay in Python. They could become subcommands later; that isn't part of this plan.
+
+## Decision 7 (2026-12-10): asset helpers
+
+The examples are separate crates, so finding "this plugin's folder" once means public API in `xplm-oxide` (additive, nothing renamed or removed):
+
+- `plugin_folder() -> Option<PathBuf>` (`xplmwrap_plugin.rs`): `plugin_path` two levels up, `<folder>/<platform>/<name>.xpl` → `<folder>`.
+- `FilePathUtilities::xplane_relative_path(&Path) -> Option<String>` (`xplmwrap_utilities.rs`): the path relative to `get_system_path()`, parts joined with `/`, for `load_object` and `IconSheet::new` (which want paths relative to the X-Plane folder). Needs native paths (on by default).
+
+Checked first (2026-12-10): X-Plane knows the plugin's path during `plugin_start` (ex17 logged `plugin_path during plugin_start: Some(…)`), so ex13, ex17's object and ex18 keep loading there. ex17's diagnostic log line is removed.
+
+Not known: whether X-Plane on Windows accepts the `/`-joined relative paths (it's the form X-Plane's own relative paths use). Needs a Windows in-sim run.
 
 ## Notes from chunks 1 and 2
 

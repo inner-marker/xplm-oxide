@@ -807,7 +807,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅      | XPLMGetNthPlugin          |                               |
 | ✅      | XPLMFindPluginByPath      |                               |
 | ✅      | XPLMFindPluginBySignature |                               |
-| ✅ | XPLMGetPluginInfo | `get_plugin_info` (fails for the plugin itself during `plugin_start`); `plugin_path` (the path only) |
+| ✅ | XPLMGetPluginInfo | `get_plugin_info` (fails for the plugin itself during `plugin_start`); `plugin_path` (the path only); `plugin_folder` (this plugin's folder, two levels above its `.xpl`) |
 
 #### ENABLING/DISABLING PLUG-INS
 
@@ -930,7 +930,7 @@ Here is the API for working with features.
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
 | ✳️ | XPLMDataFileType | via enum `DataFileType` |
-| ✅ | XPLMGetSystemPath | |
+| ✅ | XPLMGetSystemPath | `get_system_path`; `xplane_relative_path` (a path relative to the X-Plane folder, for `load_object` and `IconSheet::new`) |
 | ✅ | XPLMGetPrefsPath | |
 | ✅ | XPLMGetDirectorySeparator | |
 | ✅ | XPLMExtractFileAndPath | |
