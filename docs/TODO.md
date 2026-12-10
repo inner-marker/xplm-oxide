@@ -51,6 +51,7 @@ This is an ordered to-do list of what to work on nest. These items are not a ful
 - [x] **Make the repository public.** Done: [18-going-public.md](sub-plans/archive/18-going-public.md) (2026-11-30).
 - [x] **Turn CI back on.** Done by [19-ci-on-and-tidy.md](sub-plans/archive/19-ci-on-and-tidy.md) (part A, 2026-11-30): cut down to basic checks on PRs into `master`, Linux only; plugin bundles from the Run workflow button or a `v*` tag.
 - [ ] **A Rust tool to build and install plugins.** Plan: [25-install-tool.md](sub-plans/25-install-tool.md) (approved 2026-12-10; chunks 1–4 done and passed in-sim 2026-12-10; chunk 5 waits for a CI bundle run; examples install with `cargo xtask install`). Replaces `scripts/install_plugin.py`: `cargo xtask install` for the examples, and a cargo subcommand (working name `cargo xplm-install`) for users' plugins. Installs globally, into an aircraft or into a scenery package, with a picker and recent targets.
+- [ ] **Make the CI run pass on all three platforms.** Plan: [26-ci-green.md](sub-plans/26-ci-green.md) (waiting for approval). Linux unit tests won't start (XPLM functions bound at load), and Windows doesn't compile (the SDK's enum constants are `i32` there). `serde_json` advisories fixed 2026-12-10. Plan 25's chunk 5 waits for this.
 
 ## Bugs
 
