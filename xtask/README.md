@@ -47,7 +47,7 @@ It's a thin layer over [cargo-xplm-install](../crates/cargo-xplm-install/README.
 - **By hand,** to try an example or run the in-sim test bench ([docs/testbench.md](../docs/testbench.md)).
 - **CI:** the `bundle` job in [`.github/workflows/rust.yml`](../.github/workflows/rust.yml) runs `cargo xtask install --all --release --out-dir dist` (with `--universal` on macOS) on each platform, then checks the plugins with `scripts/check_exports.py` and `scripts/check_xplane_version.py`.
 
-It replaces `scripts/install_plugin.py`, which takes the same options and is kept until [plan 25](../docs/sub-plans/25-install-tool.md) is finished.
+It replaced `scripts/install_plugin.py` (deleted in [plan 25](../docs/sub-plans/archive/25-install-tool.md)), and takes the same options.
 
 ## Adding a task
 

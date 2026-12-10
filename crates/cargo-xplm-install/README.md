@@ -6,7 +6,7 @@ A cargo subcommand that builds an X-Plane plugin written with [xplm-oxide](../..
 cargo xplm-install            # build, then pick where to install
 ```
 
-**Status:** working name, not on crates.io yet; the published name is still to be decided ([plan 25](../../docs/sub-plans/25-install-tool.md)). Tested in X-Plane 12.4.4 on macOS. On Windows and Linux it builds and lays out plugins in CI, but hasn't been tried with X-Plane yet.
+**Status:** working name, not on crates.io yet; the published name is still to be decided ([plan 25](../../docs/sub-plans/archive/25-install-tool.md)). Tested in X-Plane 12.4.4 on macOS. On Windows and Linux it builds and lays out plugins in CI, but hasn't been tried with X-Plane yet.
 
 ## Contents
 
