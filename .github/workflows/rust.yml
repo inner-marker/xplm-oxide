@@ -39,7 +39,7 @@ jobs:
     # function stops the binary before `main`, whatever `-z lazy` in build.rs says. Partial RELRO
     # makes them PLT calls, bound at the first call. Set for the whole job, not just Tests, so
     # Clippy and Tests share one build. Plugins (the bundle job) keep the default.
-    # See docs/sub-plans/26-ci-green.md.
+    # See docs/sub-plans/archive/26-ci-green.md.
     env:
       RUSTFLAGS: -C relro-level=partial
     steps:

@@ -1,8 +1,8 @@
 # Make the CI run pass on all three platforms
 
-From the task list in [TODO.md](../TODO.md) ("Make the CI run pass"). Plan 25's chunk 5 (removing `scripts/install_plugin.py`) waits for a CI bundle run that passes on all three platforms, and CI has failed on every run since 2026-11-30.
+From the task list in [TODO.md](../../TODO.md) ("Make the CI run pass"). Plan 25's chunk 5 (removing `scripts/install_plugin.py`) waits for a CI bundle run that passes on all three platforms, and CI has failed on every run since 2026-11-30.
 
-**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); chunks 1–3 done; chunk 4 (a CI run) next.
+**Status: done** (2026-12-10). Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)). CI run 48628460657 (`dev` at `e201291`) passed every job: Check (Linux tests ran), cargo deny, and the bundles for all three platforms. Plan 25's chunk 5 can go ahead.
 
 ## What failed (run 48622940041, 2026-12-10, `dev` at `d37a65e`)
 
@@ -60,7 +60,7 @@ From the task list in [TODO.md](../TODO.md) ("Make the CI run pass"). Plan 25's 
 | 1 | Linux tests: `RUSTFLAGS="-C relro-level=partial"` on the Check job (the whole job, so Clippy and Tests share one build); the `build.rs` comment says why `-z lazy` alone isn't enough | Done |
 | 2 | Windows enum types: `bindgen_target_args` in `crates/xplm-oxide-sys/build.rs` | Done |
 | 3 | Docs: TODO item on Linux imports, CONTRIBUTING.md (the Linux test command), 02-ci.md's Tests section | Done |
-| 4 | A manual CI run (the user starts it: Actions → Rust → Run workflow, on `dev`); I read the result with `gh run view` | Not started |
+| 4 | A manual CI run on `dev`: run 48628460657 passed every job. The import report also shows every example imports the same SDK functions on all three platforms | Done |
 
 - **Tests:** these are build and CI fixes, so the failing CI jobs are the failing tests, and chunk 4 is the check that they pass. Chunk 2 can also be checked on the Mac with the reproduce command above: the MSVC-style bindings must still fail and the GNU-style ones must compile. I'll run the AGENTS.md checks on the Mac after each chunk.
 - **Can't check here:** a real Windows or Linux build except through CI; whether plugins built this way load in X-Plane on Windows or Linux (no machine; see the TODO item).

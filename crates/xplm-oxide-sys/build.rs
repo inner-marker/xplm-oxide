@@ -187,7 +187,7 @@ fn use_bindgen(crate_path: &Path, headers: &[PathBuf]) {
 /// Linux and Windows-GNU, but `int` on Windows-MSVC (Microsoft's ABI rule). The wrappers are
 /// written for `u32` constants, so on `*-windows-msvc` the headers are parsed as the matching
 /// `*-windows-gnu` target instead. The bindings for the two targets differ only in those enum
-/// types (checked in docs/sub-plans/26-ci-green.md): structs, functions and other types are
+/// types (checked in docs/sub-plans/archive/26-ci-green.md): structs, functions and other types are
 /// identical, so the real MSVC build links and calls exactly as before. The headers only include
 /// `<stdint.h>` (with `LIN` defined), which clang provides itself when MinGW isn't installed.
 ///

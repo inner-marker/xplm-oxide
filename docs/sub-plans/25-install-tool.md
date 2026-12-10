@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("A Rust tool to build and install plugins").
 
-**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–4 done, [in-sim checklist](#in-sim-checklist-mac) passed 2026-12-10; chunk 5 (removing the Python script) waits for a CI bundle run on all three platforms.
+**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); approved 2026-12-10; chunks 1–4 done, [in-sim checklist](#in-sim-checklist-mac) passed 2026-12-10; chunk 5 (removing the Python script) is unblocked: CI run 48628460657 built the bundles with `cargo xtask install` on all three platforms on 2026-12-10 (after [plan 26](archive/26-ci-green.md) fixed CI).
 
 ## Goal
 
