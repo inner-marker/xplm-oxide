@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Make the CI run pass"). Plan 25's chunk 5 (removing `scripts/install_plugin.py`) waits for a CI bundle run that passes on all three platforms, and CI has failed on every run since 2026-11-30.
 
-**Status: waiting for approval** (written 2026-12-10).
+**Status: in progress.** Decisions made 2026-12-10 (see [Decisions](#decisions-2026-12-10)); chunks 1–3 done; chunk 4 (a CI run) next.
 
 ## What failed (run 48622940041, 2026-12-10, `dev` at `d37a65e`)
 
@@ -46,10 +46,10 @@ From the task list in [TODO.md](../TODO.md) ("Make the CI run pass"). Plan 25's 
 - **A. Generate the Windows bindings as Windows-GNU** (recommended). In `crates/xplm-oxide-sys/build.rs`, when the target is `*-windows-msvc`, give bindgen the matching `*-windows-gnu` target. Checked on the Mac: the bindings generated for the two targets differ only in the 182 enum type aliases (`c_int` vs `c_uint`). Every struct, function and other type is identical, so nothing about the real MSVC build's layout or calls changes. The library compiles with them. The SDK headers include only `<stdint.h>` (with `-DLIN=1`, `<windows.h>` is skipped), which clang supplies itself when no MinGW is installed. One small change, and the wrappers stay as they are.
 - **B. Make the wrappers accept either type:** a helper in `utils` that converts an enum constant of either signedness, used at all ~258 sites, and `match` arms rewritten as comparisons or `const` items. Doesn't touch bindgen, but changes about 20 wrapper files and makes them harder to read.
 
-## Decisions to make
+## Decisions (2026-12-10)
 
-1. **Windows enum types:** option A (bindgen uses the Windows-GNU target) or B (wrappers accept either type)?
-2. **Where to set `-C relro-level=partial` for Linux tests:**
+1. **Windows enum types:** option A, bindgen parses the headers as Windows-GNU on Windows-MSVC.
+2. **`-C relro-level=partial` for Linux tests: CI only.** The options were:
    - **CI only** (recommended): `RUSTFLAGS` on the Tests step of the Check job. Plugins and the Linux bundle keep the defaults, so they behave like a user's plugin (refused at load if a function is missing). A developer on Linux would set the same variable to run `cargo test` (documented in CONTRIBUTING.md).
    - **The repository's `.cargo/config.toml`**, for `x86_64-unknown-linux-gnu`: `cargo test` works on Linux with no setup. But the examples in the Linux bundle are then lazily bound too, so they would no longer show how a user's plugin loads.
 
@@ -57,9 +57,9 @@ From the task list in [TODO.md](../TODO.md) ("Make the CI run pass"). Plan 25's 
 
 | # | Chunk | Status |
 |---|---|---|
-| 1 | Linux tests: `-C relro-level=partial` where decision 2 says; correct the `build.rs` comment (`-z lazy` alone isn't enough, and why) | Not started |
-| 2 | Windows enum types: decision 1 | Not started |
-| 3 | Docs: TODO item on Linux imports (what's now known, what still needs a Linux X-Plane), CONTRIBUTING.md if decision 2 is "CI only", the lockfile note above | Not started |
+| 1 | Linux tests: `RUSTFLAGS="-C relro-level=partial"` on the Check job (the whole job, so Clippy and Tests share one build); the `build.rs` comment says why `-z lazy` alone isn't enough | Done |
+| 2 | Windows enum types: `bindgen_target_args` in `crates/xplm-oxide-sys/build.rs` | Done |
+| 3 | Docs: TODO item on Linux imports, CONTRIBUTING.md (the Linux test command), 02-ci.md's Tests section | Done |
 | 4 | A manual CI run (the user starts it: Actions → Rust → Run workflow, on `dev`); I read the result with `gh run view` | Not started |
 
 - **Tests:** these are build and CI fixes, so the failing CI jobs are the failing tests, and chunk 4 is the check that they pass. Chunk 2 can also be checked on the Mac with the reproduce command above: the MSVC-style bindings must still fail and the GNU-style ones must compile. I'll run the AGENTS.md checks on the Mac after each chunk.

@@ -53,6 +53,12 @@ fn main() {
         // plugin. Shared libraries allow that by default, but executables (test binaries) fail
         // to link with undefined symbols. Leave them unresolved, and bind lazily so the loader
         // only resolves an XPLM function if it is actually called.
+        //
+        // `-z lazy` alone isn't enough: with rustc's default full RELRO, XPLM calls go through
+        // the GOT, which the loader fills at startup, so a test binary still stops before `main`.
+        // Build tests with `RUSTFLAGS="-C relro-level=partial"` (as CI does) to make them lazily
+        // bound PLT calls. That can't be set from here: link arguments come too late. Plugins
+        // keep the default, so X-Plane refuses one that uses a function it lacks at load time.
         println!("cargo:rustc-link-arg=-Wl,--unresolved-symbols=ignore-all");
         println!("cargo:rustc-link-arg=-Wl,-z,lazy");
     }

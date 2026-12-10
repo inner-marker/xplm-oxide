@@ -116,6 +116,10 @@ fn use_bindgen(crate_path: &Path, headers: &[PathBuf]) {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let index_path = out_dir.join("bindings.rs");
 
+    // On Windows-MSVC, clang is told to parse the headers as Windows-GNU (see `bindgen_target_args`).
+    let target = env::var("TARGET").unwrap_or_default();
+    let target_args = bindgen_target_args(&target);
+
     // Initialize a string to keep track of all generated Rust modules.
     let mut generated_modules = String::new();
 
@@ -129,6 +133,7 @@ fn use_bindgen(crate_path: &Path, headers: &[PathBuf]) {
         //and options for generating the bindings.
         let builder = bindgen::Builder::default()
             .header(header.to_string_lossy().into_owned())
+            .clang_args(&target_args)
             .layout_tests(false)
             .clang_arg(format!("-I{}", crate_path.join("SDK/CHeaders").display()))
             .clang_arg(format!(
@@ -173,6 +178,26 @@ fn use_bindgen(crate_path: &Path, headers: &[PathBuf]) {
 
     // Write the module index file containing all generated modules.
     fs::write(index_path, generated_modules).expect("Couldn't write module index!");
+}
+
+/// Returns the clang target arguments that keep the bindings the same on every platform.
+///
+/// The SDK declares most of its constants in anonymous C enums, and bindgen gives each constant
+/// the enum's underlying type. clang makes an enum with no negative values `unsigned int` on macOS,
+/// Linux and Windows-GNU, but `int` on Windows-MSVC (Microsoft's ABI rule). The wrappers are
+/// written for `u32` constants, so on `*-windows-msvc` the headers are parsed as the matching
+/// `*-windows-gnu` target instead. The bindings for the two targets differ only in those enum
+/// types (checked in docs/sub-plans/26-ci-green.md): structs, functions and other types are
+/// identical, so the real MSVC build links and calls exactly as before. The headers only include
+/// `<stdint.h>` (with `LIN` defined), which clang provides itself when MinGW isn't installed.
+///
+/// Every other target returns no arguments, and bindgen passes it to clang as usual.
+fn bindgen_target_args(target: &str) -> Vec<String> {
+    match target.strip_suffix("-windows-msvc") {
+        // "x86_64-pc" + "-windows-gnu"
+        Some(arch_and_vendor) => vec![format!("--target={arch_and_vendor}-windows-gnu")],
+        None => Vec::new(),
+    }
 }
 
 /// Returns the Rust module name corresponding to a given header file.

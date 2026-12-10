@@ -55,6 +55,8 @@ cargo test --workspace --all-features
 cargo xtask install ex0_testbench --global
 ```
 
+On Linux, run the tests with `RUSTFLAGS="-C relro-level=partial" cargo test --workspace --all-features`, as CI does. Without it, the test binaries stop before any test runs (`undefined symbol: XPLMDebugString`), because rustc's default makes the loader look up every X-Plane function at startup. The comment on Linux in `build.rs` explains why.
+
 Then start X-Plane and run **Plugins → XPLM Oxide Test Bench → Run all tests**. See [docs/testbench.md](docs/testbench.md).
 
 ## Reporting security problems
