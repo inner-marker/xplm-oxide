@@ -320,16 +320,16 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ✅ | XPLMGetModifierKeys | 🆕 `get_modifier_keys() -> KeyFlags`, the live modifier state |
 | ✅ | XPLMGetWindowGeometry | `WindowRef::geometry` |
 | ✅ | XPLMSetWindowGeometry | `WindowRef::set_geometry` |
-| | XPLMGetWindowGeometryOS | |
-| | XPLMSetWindowGeometryOS | |
-| | XPLMGetWindowGeometryVR | |
-| | XPLMSetWindowGeometryVR | |
+| ✅ | XPLMGetWindowGeometryOS | `WindowRef::geometry_os` (OS pixels; `None` unless popped out) |
+| ✅ | XPLMSetWindowGeometryOS | `WindowRef::set_geometry_os` (`WindowError::NotPoppedOut` unless popped out) |
+| ✅ | XPLMGetWindowGeometryVR | `WindowRef::vr_size` (`None` unless in VR) |
+| ✅ | XPLMSetWindowGeometryVR | `WindowRef::set_vr_size` (`WindowError::NotInVr` unless in VR) |
 | ✅ | XPLMGetWindowIsVisible | `WindowRef::is_visible` |
 | ✅ | XPLMSetWindowIsVisible | `WindowRef::set_visible` |
-| | XPLMWindowIsPoppedOut | |
-| | XPLMWindowIsInVR | |
-| | XPLMSetWindowGravity | |
-| | XPLMSetWindowResizingLimits | |
+| ✅ | XPLMWindowIsPoppedOut | `WindowRef::is_popped_out` |
+| ✅ | XPLMWindowIsInVR | `WindowRef::is_in_vr` |
+| ✅ | XPLMSetWindowGravity | `WindowRef::set_gravity`, `WindowGravity` (clamped to 0–1; NaN refused) |
+| ✅ | XPLMSetWindowResizingLimits | `WindowRef::set_resizing_limits` (negative or min > max refused) |
 | ✅ | XPLMWindowPositioningMode | `WindowPositioningMode` enum |
 | ✅ | XPLMSetWindowPositioningMode | `WindowRef::set_positioning_mode` |
 | ✅ | XPLMSetWindowTitle | `WindowRef::set_title` |

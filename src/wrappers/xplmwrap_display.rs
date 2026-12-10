@@ -7,8 +7,11 @@
 //! Windows and the modifier keys require X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`); the
 //! screen and mouse queries work on any X-Plane 12.
 //!
-//! All coordinates here are in global desktop *boxels*: X grows to the right and Y grows upward,
-//! and the origin is not guaranteed to be (0, 0) on multi-monitor setups.
+//! Coordinates are in global desktop *boxels*: X grows to the right and Y grows upward, and the
+//! origin is not guaranteed to be (0, 0) on multi-monitor setups. The exception is the functions
+//! with `_os` in their name (e.g. `WindowRef::geometry_os` for popped-out windows), which use
+//! the operating system's pixels; a boxel can be bigger than a pixel when the OS scales the
+//! display.
 //!
 //! # Window example
 //!
@@ -271,14 +274,26 @@ pub fn get_modifier_keys() -> KeyFlags {
 
 /// An error from creating or changing a [`Window`].
 ///
+/// This enum is `#[non_exhaustive]`: new window calls may add variants, so a `match` needs a
+/// `_` arm.
+///
 /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 #[cfg(feature = "xplm440")]
 pub enum WindowError {
     /// The title contains a NUL byte, so it can't be passed to X-Plane.
     TitleContainsNul,
     /// `XPLMCreateWindowEx` returned no window.
     CreateFailed,
+    /// The call needs a popped-out window ([`WindowPositioningMode::PopOut`]), and this one isn't.
+    NotPoppedOut,
+    /// The call needs a window in VR ([`WindowPositioningMode::VR`]), and this one isn't.
+    NotInVr,
+    /// A [`WindowGravity`] value is NaN.
+    InvalidGravity,
+    /// Resizing limits with a negative size, or a minimum bigger than its maximum.
+    InvalidLimits,
 }
 
 #[cfg(feature = "xplm440")]
@@ -287,6 +302,12 @@ impl core::fmt::Display for WindowError {
         match self {
             Self::TitleContainsNul => f.write_str("window title contains a NUL byte"),
             Self::CreateFailed => f.write_str("X-Plane could not create the window"),
+            Self::NotPoppedOut => f.write_str("the window isn't popped out"),
+            Self::NotInVr => f.write_str("the window isn't in VR"),
+            Self::InvalidGravity => f.write_str("a window gravity value is NaN"),
+            Self::InvalidLimits => f.write_str(
+                "resizing limits must not be negative, and each minimum must not exceed its maximum",
+            ),
         }
     }
 }
@@ -327,6 +348,85 @@ impl WindowOptions {
             decoration: WindowDecoration::RoundRectangle,
             content_type: WindowContentType::PanelGraphics,
         }
+    }
+}
+
+/// How a window's edges follow X-Plane's window when that is resized (`XPLMSetWindowGravity`).
+///
+/// Each value is from `0.0` to `1.0`. For `left` and `right`, `0.0` keeps the edge at the same
+/// distance from the left of X-Plane's window, `1.0` from the right, and `0.5` keeps it centred.
+/// For `top` and `bottom`, `1.0` follows the top and `0.0` the bottom. When both edges of a pair
+/// follow the same side, the window keeps its size; when they follow opposite sides, it stretches.
+///
+/// Set with [`WindowRef::set_gravity`]. Values outside `0.0`–`1.0` are clamped.
+///
+/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg(feature = "xplm440")]
+pub struct WindowGravity {
+    /// Which side of X-Plane's window the left edge follows: `0.0` left, `1.0` right.
+    pub left: f32,
+    /// Which side of X-Plane's window the top edge follows: `0.0` bottom, `1.0` top.
+    pub top: f32,
+    /// Which side of X-Plane's window the right edge follows: `0.0` left, `1.0` right.
+    pub right: f32,
+    /// Which side of X-Plane's window the bottom edge follows: `0.0` bottom, `1.0` top.
+    pub bottom: f32,
+}
+
+#[cfg(feature = "xplm440")]
+impl WindowGravity {
+    /// Stays in place relative to the top left, at the same size. X-Plane's default.
+    pub const TOP_LEFT: Self = Self::new(0.0, 1.0, 0.0, 1.0);
+    /// Stays in place relative to the top right, at the same size.
+    pub const TOP_RIGHT: Self = Self::new(1.0, 1.0, 1.0, 1.0);
+    /// Stays centred, at the same size.
+    pub const CENTRED: Self = Self::new(0.5, 0.5, 0.5, 0.5);
+    /// Sticks to the top at the same height, and stretches to keep its distance from both sides.
+    pub const TOP_FULL_WIDTH: Self = Self::new(0.0, 1.0, 1.0, 1.0);
+
+    /// A gravity from its four values, in the SDK's left, top, right, bottom order.
+    #[must_use]
+    pub const fn new(left: f32, top: f32, right: f32, bottom: f32) -> Self {
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    /// The gravity with every value clamped to `0.0`–`1.0`, or `None` if any is NaN.
+    fn clamped(self) -> Option<Self> {
+        let values = [self.left, self.top, self.right, self.bottom];
+        if values.iter().any(|value| value.is_nan()) {
+            return None;
+        }
+        let [left, top, right, bottom] = values.map(|value| value.clamp(0.0, 1.0));
+        Some(Self::new(left, top, right, bottom))
+    }
+}
+
+#[cfg(feature = "xplm440")]
+impl Default for WindowGravity {
+    /// [`WindowGravity::TOP_LEFT`], X-Plane's default.
+    fn default() -> Self {
+        Self::TOP_LEFT
+    }
+}
+
+/// Check resizing limits, given as `(width, height)` in boxels: no negative sizes, and each
+/// minimum no bigger than its maximum.
+#[cfg(feature = "xplm440")]
+fn check_resizing_limits(min: (i32, i32), max: (i32, i32)) -> Result<(), WindowError> {
+    let (min_width, min_height) = min;
+    let (max_width, max_height) = max;
+    let valid =
+        min_width >= 0 && min_height >= 0 && min_width <= max_width && min_height <= max_height;
+    if valid {
+        Ok(())
+    } else {
+        Err(WindowError::InvalidLimits)
     }
 }
 
@@ -591,6 +691,133 @@ impl WindowRef {
                 monitor.unwrap_or(-1),
             );
         }
+    }
+
+    /// Whether the window is popped out into its own operating-system window, which is the case
+    /// exactly when its positioning mode is [`WindowPositioningMode::PopOut`].
+    #[must_use]
+    pub fn is_popped_out(&self) -> bool {
+        // SAFETY: `id` is a live window.
+        unsafe { xplm_display::XPLMWindowIsPoppedOut(self.id) != 0 }
+    }
+
+    /// Whether the window is in the VR headset, which is the case exactly when its positioning
+    /// mode is [`WindowPositioningMode::VR`].
+    #[must_use]
+    pub fn is_in_vr(&self) -> bool {
+        // SAFETY: `id` is a live window.
+        unsafe { xplm_display::XPLMWindowIsInVR(self.id) != 0 }
+    }
+
+    /// Position and size of a popped-out window, in **operating-system pixels** (not boxels), or
+    /// `None` if the window isn't popped out.
+    #[must_use]
+    pub fn geometry_os(&self) -> Option<Rect> {
+        // The SDK leaves this check to the caller.
+        if !self.is_popped_out() {
+            return None;
+        }
+        let mut rect = Rect::default();
+        // SAFETY: `id` is a live window; the four pointers point at writable `c_int`s.
+        unsafe {
+            xplm_display::XPLMGetWindowGeometryOS(
+                self.id,
+                &raw mut rect.left,
+                &raw mut rect.top,
+                &raw mut rect.right,
+                &raw mut rect.bottom,
+            );
+        }
+        Some(rect)
+    }
+
+    /// Move and resize a popped-out window, in **operating-system pixels** (not boxels).
+    ///
+    /// Make sure a monitor exists at those coordinates: X-Plane doesn't check.
+    ///
+    /// # Errors
+    ///
+    /// [`WindowError::NotPoppedOut`] if the window isn't popped out. (For a floating window, use
+    /// [`set_geometry`](Self::set_geometry).)
+    pub fn set_geometry_os(&self, rect: Rect) -> Result<(), WindowError> {
+        // The SDK leaves this check to the caller.
+        if !self.is_popped_out() {
+            return Err(WindowError::NotPoppedOut);
+        }
+        // SAFETY: `id` is a live window; the arguments are plain integers.
+        unsafe {
+            xplm_display::XPLMSetWindowGeometryOS(
+                self.id,
+                rect.left,
+                rect.top,
+                rect.right,
+                rect.bottom,
+            );
+        }
+        Ok(())
+    }
+
+    /// Size of a window in VR, as `(width, height)` in boxels, or `None` if the window isn't in VR.
+    #[must_use]
+    pub fn vr_size(&self) -> Option<(i32, i32)> {
+        // The SDK leaves this check to the caller.
+        if !self.is_in_vr() {
+            return None;
+        }
+        let (mut width, mut height): (c_int, c_int) = (0, 0);
+        // SAFETY: `id` is a live window; both pointers point at writable `c_int`s.
+        unsafe { xplm_display::XPLMGetWindowGeometryVR(self.id, &raw mut width, &raw mut height) }
+        Some((width, height))
+    }
+
+    /// Resize a window in VR, in boxels.
+    ///
+    /// # Errors
+    ///
+    /// [`WindowError::NotInVr`] if the window isn't in VR.
+    pub fn set_vr_size(&self, width: i32, height: i32) -> Result<(), WindowError> {
+        // The SDK leaves this check to the caller.
+        if !self.is_in_vr() {
+            return Err(WindowError::NotInVr);
+        }
+        // SAFETY: `id` is a live window; the arguments are plain integers.
+        unsafe { xplm_display::XPLMSetWindowGeometryVR(self.id, width, height) }
+        Ok(())
+    }
+
+    /// Set how the window's edges follow X-Plane's window when it's resized. Values outside
+    /// `0.0`–`1.0` are clamped.
+    ///
+    /// # Errors
+    ///
+    /// [`WindowError::InvalidGravity`] if a value is NaN.
+    pub fn set_gravity(&self, gravity: WindowGravity) -> Result<(), WindowError> {
+        let gravity = gravity.clamped().ok_or(WindowError::InvalidGravity)?;
+        // SAFETY: `id` is a live window; the arguments are plain floats.
+        unsafe {
+            xplm_display::XPLMSetWindowGravity(
+                self.id,
+                gravity.left,
+                gravity.top,
+                gravity.right,
+                gravity.bottom,
+            );
+        }
+        Ok(())
+    }
+
+    /// Set the smallest and largest size the window can be resized to, each as `(width, height)`
+    /// in boxels. The sizes are of the window's content, not counting X-Plane's frame.
+    ///
+    /// # Errors
+    ///
+    /// [`WindowError::InvalidLimits`] if a size is negative, or a minimum is bigger than its
+    /// maximum.
+    pub fn set_resizing_limits(&self, min: (i32, i32), max: (i32, i32)) -> Result<(), WindowError> {
+        check_resizing_limits(min, max)?;
+        // SAFETY: `id` is a live window; the arguments are plain integers.
+        unsafe { xplm_display::XPLMSetWindowResizingLimits(self.id, min.0, min.1, max.0, max.1) }
+        Ok(())
     }
 
     /// Send keyboard input to this window's key callback.
@@ -979,6 +1206,45 @@ mod tests {
         assert_eq!(options.content_type, WindowContentType::PanelGraphics);
         assert_eq!(options.layer, WindowLayer::FloatingWindows);
         assert_eq!(options.decoration, WindowDecoration::RoundRectangle);
+    }
+
+    #[cfg(feature = "xplm440")]
+    #[test]
+    fn gravity_is_clamped_to_zero_to_one() {
+        let gravity = WindowGravity::new(-1.0, 2.0, 0.25, f32::INFINITY).clamped();
+        assert_eq!(gravity, Some(WindowGravity::new(0.0, 1.0, 0.25, 1.0)));
+        assert_eq!(
+            WindowGravity::TOP_FULL_WIDTH.clamped(),
+            Some(WindowGravity::TOP_FULL_WIDTH)
+        );
+    }
+
+    #[cfg(feature = "xplm440")]
+    #[test]
+    fn nan_gravity_is_refused() {
+        assert_eq!(WindowGravity::new(0.0, f32::NAN, 0.0, 1.0).clamped(), None);
+    }
+
+    #[cfg(feature = "xplm440")]
+    #[test]
+    fn default_gravity_is_top_left() {
+        assert_eq!(
+            WindowGravity::default(),
+            WindowGravity::new(0.0, 1.0, 0.0, 1.0)
+        );
+    }
+
+    #[cfg(feature = "xplm440")]
+    #[test]
+    fn resizing_limits_are_checked() {
+        assert_eq!(check_resizing_limits((100, 50), (800, 600)), Ok(()));
+        assert_eq!(check_resizing_limits((100, 50), (100, 50)), Ok(()));
+        assert_eq!(check_resizing_limits((0, 0), (0, 0)), Ok(()));
+        let invalid = Err(WindowError::InvalidLimits);
+        assert_eq!(check_resizing_limits((-1, 50), (800, 600)), invalid);
+        assert_eq!(check_resizing_limits((100, -1), (800, 600)), invalid);
+        assert_eq!(check_resizing_limits((900, 50), (800, 600)), invalid);
+        assert_eq!(check_resizing_limits((100, 700), (800, 600)), invalid);
     }
 
     #[test]
