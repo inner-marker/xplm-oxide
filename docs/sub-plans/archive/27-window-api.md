@@ -1,8 +1,8 @@
 # The rest of the window API, key sniffers and hot keys
 
-From the task list in [TODO.md](../TODO.md) ("Finish the window API"). Everything in `XPLMDisplay.h` that isn't wrapped yet, except browser (CEF) windows, which are [plan 28](../TODO.md) (decided 2026-12-10), and the avionics API (a later plan).
+From the task list in [TODO.md](../../TODO.md) ("Finish the window API"). Everything in `XPLMDisplay.h` that isn't wrapped yet, except browser (CEF) windows, which are [plan 28](../../TODO.md) (decided 2026-12-10), and the avionics API (a later plan).
 
-**Status: approved 2026-12-10 (decisions all as recommended). Chunks 1–4 built 2026-12-10; waiting for the [in-sim checklist](#in-sim-checklist).**
+**Status: done 2026-12-11.** Approved 2026-12-10 (decisions all as recommended); chunks 1–4 built 2026-12-10; in-sim checklist passed 2026-12-11 (run 3) except step 10, VR, which is untested (no headset).
 
 ## What's missing
 
@@ -124,19 +124,47 @@ Chunk 4:
    - A window pops out into its own OS window and comes back; its OS geometry can be read and set only while popped out.
    - Monitors are listed in both coordinate systems with matching indexes.
    - Gravity changes how the window follows X-Plane's window when that's resized; resizing limits stop a drag.
-   - The hot key toggles the window, is listed with its description in X-Plane's keyboard settings, and still works after being remapped there.
+   - The hot key toggles the window once per press, and is listed with its description by `all_hot_keys`.
    - A key sniffer logs keys and passes them on; after windows it doesn't see keys typed into a focused text field, before windows it does.
    - Refused: OS resize of a window that isn't popped out (a log line, nothing moves).
 2. **Setup:** `cargo xtask install ex0_testbench --global` and `cargo xtask install ex21_windows --global`. Any aircraft, any flight. X-Plane in a window for steps 1–7; step 8 needs X-Plane full screen; step 10 needs a VR headset (skip if none).
 3. **Steps:**
    1. Test bench → **Run all tests**. Expected: 0 failed, including the 13 new `display` tests. During `window_pops_out_and_back`, a small window briefly appears outside X-Plane. In `Log.txt`: `display: popped-out window at …` and the two monitor lists.
-   2. The blue **Windows Example** window is open at start-up. Press **Shift+F8** twice. Expected: it hides, then shows.
-   3. **Log all hot keys.** Expected: a line with `SHIFT` + `Some(F8)` and `"Windows Example: show or hide the window"`, and the plugin's ID. Open X-Plane's **Settings → Keyboard**, search for "Windows Example". Expected: the hot key is listed there. Remap it to another key, close settings, press the new key. Expected: the window toggles. **Log all hot keys** again. Expected: the new key. (Remap it back afterwards.)
+   2. First check nothing in X-Plane already uses Shift+F8: type it into the **Search Keys** box at the top right of **Settings → Keyboard**, and clear any command bound to it. The blue **Windows Example** window is open at start-up. Click in the 3-D view (so no window has keyboard focus), then tap **Shift+F8** (fn+Shift+F8 on a Mac keyboard) twice. Expected: one `ex21: hot key pressed` per tap, and the window hides, then shows. Holding the keys down toggles it once, not repeatedly.
+   3. **Log all hot keys.** Expected: a line with `SHIFT | DOWN` + `Some(F8)` and `"Windows Example: show or hide the window"`, and the plugin's ID. (Plugin hot keys aren't listed in **Settings → Keyboard**, which only shows commands; see run 2.)
    4. **Pop out.** Expected: the window moves into its own OS window. **Log the window and the monitors.** Expected: `popped out true` and a `(OS pixels)` window line. **Popped out: make it 600 x 400.** Expected: the OS window becomes 600 x 400 with its top-left corner in place (note whether it grew down or up; the log shows both rectangles). **Back into X-Plane.** Expected: back inside X-Plane, `popped out false` when logged.
    5. With the window inside X-Plane, **Popped out: make it 600 x 400.** Expected: `ex21: not popped out: the window isn't popped out`, nothing moves.
-   6. **Gravity: top right**, then resize X-Plane's own window (drag its corner). Expected: the blue window keeps its distance from X-Plane's right edge. **Gravity: top, full width**, resize again. Expected: the window gets wider and narrower with X-Plane's window. **Gravity: top left** restores the default.
+   6. **Gravity: top right**, then resize **X-Plane's own window** (not the blue one) by dragging the corner of its macOS window (X-Plane must be windowed). Expected: an `ex21: X-Plane's desktop is now …; the window is at …` line for each size, and the blue window keeps its distance from X-Plane's right edge. **Gravity: top, full width**, resize again. Expected: the window gets wider and narrower with X-Plane's window. **Gravity: top left** restores the default.
    7. **Resizing limits: 200 x 100 to 600 x 400**, then drag the blue window's corner. Expected: it can't be made smaller than 200 x 100 or larger than 600 x 400.
    8. Full screen (one or more monitors): **Log the window and the monitors**, then **Centre on the next monitor** a few times. Expected: the full-screen monitors are listed in boxels and in OS pixels with the same indexes, and the window centres on each in turn. (In a window, the full-screen list is empty and the window centres on the main monitor.)
    9. **Log keys (after windows)**, type a few keys in the sim, then click into a text field that takes keyboard focus and type: the search box in **Settings → Keyboard**, and (if installed) `ex19_widgets`' text field, a plugin window. Note which of the two the sniffer sees. Expected: `ex21: key …` lines for the sim keys but not for the text field; X-Plane's own shortcuts still work. **Log keys (before windows)** and repeat. Expected: lines for both. **Stop logging keys.** Expected: no more lines.
    10. VR only: **Move to VR.** Expected: `in VR: true`, the window in the headset; **Log the window and the monitors** shows a `VR size` line. Without a headset: `in VR: false`, nothing moves.
 4. **If a step fails, capture:** `Log.txt` (search `ex21:`, `display:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and a screenshot for steps 4, 6 and 7.
+
+## In-sim run 1 (2026-12-10)
+
+- **Test bench:** all passed, including the 13 new `display` tests. X-Plane was in a 1280 x 720 window on one 3440 x 1440 monitor: `monitors_global` was empty (as documented for windowed X-Plane), and `monitors_os` listed monitor 0 as `{ left: 0, top: 1440, right: 3440, bottom: 0 }`.
+- **OS pixels on macOS grow upward:** the popped-out window's OS geometry was `{ left: 352, top: 970, right: 552, bottom: 870 }` (top above bottom), like the monitor bounds.
+- **Menu:** show/hide, pop out and back, the refused resize (`not popped out: the window isn't popped out`), log window and monitors, log all hot keys all worked.
+- **Hot key: Shift+F8 (and fn+Shift+F8) did nothing.** The hot key was registered: **Log all hot keys** listed `KeyFlags(SHIFT) + Some(F8): "Windows Example: show or hide the window" (plugin 10)`. The closure didn't log, so the log can't say whether X-Plane called it. **Diagnostics added:** the closure now logs `ex21: hot key pressed`. Next run: turn on **Log keys (before windows)** and press Shift+F8, to see whether the key reaches plugins at all and with which virtual key and flags; and check **Settings → Keyboard** for the hot key.
+- **Gravity "did nothing": X-Plane's window wasn't resized after it was set.** X-Plane logs `Rebuilding offscreens for window resize` on every resize; the last one was at 0:04:15 (the pop-out), before the first gravity item at 16:24:13 (0:04:44), and every one was 1280 x 720. Gravity only acts when X-Plane's own window changes size. **Diagnostics added:** the draw callback logs `ex21: X-Plane's desktop is now …; the window is at …` whenever the desktop changes size.
+- Not run: popped-out resize while popped out, resizing limits (no report), the key sniffer (only **Stop logging keys** was chosen), full screen, VR.
+
+## In-sim run 2 (2026-12-11)
+
+- **Hot key: the wrapper works; the example's flags were wrong.** With **Log keys (before windows)** on, a quick Shift+F8 arrives as `SHIFT | DOWN`, then `SHIFT | UP`, and the hot key didn't fire. Held down, the repeat events arrive as plain `SHIFT` (neither `DOWN` nor `UP`), and the hot key fired on every one of them (`ex21: hot key pressed` after each). So X-Plane matches a hot key's flags against the whole event, `DOWN` and `UP` included, and `KeyFlags::SHIFT` alone only matches repeats. (A command bound to Shift+F8 had been found and removed first, using the **Search Keys** box in **Settings → Keyboard**.) **Fixed:** ex21 registers `KeyFlags::SHIFT | KeyFlags::DOWN`; `HotKey::register` and `HotKeyRef::set_combination` document that `DOWN` is needed to fire once per press. Checklist steps 2 and 3 updated.
+- **Hot keys aren't in Settings → Keyboard.** That screen lists commands only, so a plugin that wants its key remappable there should register a command (`Command::create`) instead of, or as well as, a hot key. The remapping part of step 3 is dropped.
+- **Gravity: the default (top left) is seen working; the others aren't tested yet.** Just after start-up, X-Plane's window grew from 1280 x 720 to 1655 x 1141 and ex21 logged `desktop is now { 0, 1141, 1655, 0 }; the window is at { 100, 1041, 400, 841 }`: still 100 boxels from the left and the top, as top-left gravity should keep it. The other gravities were chosen, but then the blue window was resized, not X-Plane's: every later `Rebuilding offscreens` line is 1655 x 1141 and there was no further `desktop is now` line. Step 6 now says to resize X-Plane's own window.
+- **Resizing limits:** work, both inside X-Plane and popped out.
+- **Key sniffer:** after windows and before windows both log Shift+F8 with the right virtual key and flags. The text-field part of step 9 wasn't run.
+- Not run yet: step 6 with X-Plane's window resized, step 9's text field, full screen, VR.
+
+## In-sim run 3 (2026-12-11)
+
+- **Every step passed except step 10 (VR), which wasn't run: no headset is available.** `is_in_vr`, `vr_size` and `set_vr_size` are only tested outside VR (the test bench's `vr_size_refuses_a_window_outside_vr`, and **Move to VR** without a headset); their doc comments and `PROGRESS.md` say so.
+- **Hot key:** with `SHIFT | DOWN`, each tap of Shift+F8 toggles the window once.
+- **Gravity**, seen in the `desktop is now …; the window is at …` lines while X-Plane's window was dragged:
+  - *Top right:* X-Plane's window went from 1280 x 872 to 1330 x 1183 and the blue window moved 50 right and 311 up (`{ 648, 354, 948, 154 }` to `{ 698, 665, 998, 465 }`), keeping its distance from the right and top edges.
+  - *Top, full width:* the left edge stayed at 698 while the right edge kept the same distance from X-Plane's right edge (e.g. desktop 1844 wide, right edge 1512; 2192 wide, 1860).
+  - *Top left:* left and right stayed at 698 and 1121 while only the top followed X-Plane's top edge.
+- Full screen (step 8) and the text-field part of the key sniffer (step 9) passed.

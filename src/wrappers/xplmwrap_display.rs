@@ -794,6 +794,8 @@ impl WindowRef {
 
     /// Whether the window is in the VR headset, which is the case exactly when its positioning
     /// mode is [`WindowPositioningMode::VR`].
+    ///
+    /// Not yet tested in VR (no headset was available); only the not-in-VR case has been run.
     #[must_use]
     pub fn is_in_vr(&self) -> bool {
         // SAFETY: `id` is a live window.
@@ -849,6 +851,8 @@ impl WindowRef {
     }
 
     /// Size of a window in VR, as `(width, height)` in boxels, or `None` if the window isn't in VR.
+    ///
+    /// Not yet tested in VR (no headset was available); only the not-in-VR case has been run.
     #[must_use]
     pub fn vr_size(&self) -> Option<(i32, i32)> {
         // The SDK leaves this check to the caller.
@@ -862,6 +866,8 @@ impl WindowRef {
     }
 
     /// Resize a window in VR, in boxels.
+    ///
+    /// Not yet tested in VR (no headset was available); only the not-in-VR case has been run.
     ///
     /// # Errors
     ///

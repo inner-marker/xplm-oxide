@@ -322,12 +322,12 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ✅ | XPLMSetWindowGeometry | `WindowRef::set_geometry` |
 | ✅ | XPLMGetWindowGeometryOS | `WindowRef::geometry_os` (OS pixels; `None` unless popped out) |
 | ✅ | XPLMSetWindowGeometryOS | `WindowRef::set_geometry_os` (`WindowError::NotPoppedOut` unless popped out) |
-| ✅ | XPLMGetWindowGeometryVR | `WindowRef::vr_size` (`None` unless in VR) |
-| ✅ | XPLMSetWindowGeometryVR | `WindowRef::set_vr_size` (`WindowError::NotInVr` unless in VR) |
+| ✅ | XPLMGetWindowGeometryVR | `WindowRef::vr_size` (`None` unless in VR; untested in VR) |
+| ✅ | XPLMSetWindowGeometryVR | `WindowRef::set_vr_size` (`WindowError::NotInVr` unless in VR; untested in VR) |
 | ✅ | XPLMGetWindowIsVisible | `WindowRef::is_visible` |
 | ✅ | XPLMSetWindowIsVisible | `WindowRef::set_visible` |
 | ✅ | XPLMWindowIsPoppedOut | `WindowRef::is_popped_out` |
-| ✅ | XPLMWindowIsInVR | `WindowRef::is_in_vr` |
+| ✅ | XPLMWindowIsInVR | `WindowRef::is_in_vr` (untested in VR) |
 | ✅ | XPLMSetWindowGravity | `WindowRef::set_gravity`, `WindowGravity` (clamped to 0–1; NaN refused) |
 | ✅ | XPLMSetWindowResizingLimits | `WindowRef::set_resizing_limits` (negative or min > max refused) |
 | ✅ | XPLMWindowPositioningMode | `WindowPositioningMode` enum |

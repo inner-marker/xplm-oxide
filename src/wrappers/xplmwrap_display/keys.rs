@@ -279,6 +279,8 @@ impl HotKeyRef {
 
     /// Map the hot key to a new key combination. This works on other plugins' hot keys too.
     ///
+    /// Include [`KeyFlags::DOWN`] in `flags` to fire once per press (see [`HotKey::register`]).
+    ///
     /// # Errors
     ///
     /// [`KeyError::HotKeyGone`] if the hot key is no longer registered.
@@ -339,8 +341,13 @@ pub struct HotKey {
 }
 
 impl HotKey {
-    /// Register a hot key for `virtual_key` with the modifiers in `flags` (e.g. `KeyFlags::SHIFT`).
-    /// `description` says what it does; X-Plane shows it where the user remaps keys.
+    /// Register a hot key for `virtual_key` with the modifiers in `flags`.
+    /// `description` says what it does, for plugins that let the user remap keys.
+    ///
+    /// X-Plane matches `flags` against each key event's flags, including `DOWN` and `UP`. To run
+    /// the callback once per press, include [`KeyFlags::DOWN`] (e.g. `KeyFlags::SHIFT |
+    /// KeyFlags::DOWN`). With modifiers only, it runs on the repeat events X-Plane sends while
+    /// the key is held, not on a quick press (seen in X-Plane 12.4.4).
     ///
     /// # Errors
     ///

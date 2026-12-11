@@ -276,7 +276,10 @@ fn create_window() -> Result<Window, WindowError> {
     let options = WindowOptions::new("Windows Example", geometry);
     // Logging an error every frame would flood `Log.txt`, so say it once.
     let mut reported = false;
+    // X-Plane's desktop last frame, to log when it changes (that's when gravity moves the window).
+    let mut last_desktop = None;
     let callbacks = WindowCallbacks::new(move |window| {
+        log_desktop_change(window, &mut last_desktop);
         if let Err(err) = draw_background(window)
             && !reported
         {
@@ -285,6 +288,19 @@ fn create_window() -> Result<Window, WindowError> {
         }
     });
     Window::create(&options, callbacks)
+}
+
+/// Log X-Plane's desktop and the window's geometry when the desktop changes size (X-Plane's own
+/// window resized, or full screen turned on or off), so the effect of gravity shows in the log.
+fn log_desktop_change(window: WindowRef, last_desktop: &mut Option<Rect>) {
+    let desktop = get_screen_bounds_global();
+    if last_desktop.is_some_and(|last| last != desktop) {
+        log!(
+            "ex21: X-Plane's desktop is now {desktop:?}; the window is at {:?}\n",
+            window.geometry()
+        );
+    }
+    *last_desktop = Some(desktop);
 }
 
 /// Fill the window with its colour, so its size and position are easy to see.
@@ -407,11 +423,17 @@ impl Plugin for WindowsExample {
         };
         // The hot key's closure keeps a copy of the window's handle (see the module docs).
         let window_ref = *window;
+        // `DOWN` makes it fire once when the key goes down. Without it, X-Plane only matches the
+        // repeat events it sends while the key is held, so a quick press did nothing.
         let hot_key = HotKey::register(
             VirtualKey::F8,
-            KeyFlags::SHIFT,
+            KeyFlags::SHIFT | KeyFlags::DOWN,
             "Windows Example: show or hide the window",
-            move || toggle(window_ref),
+            move || {
+                // Logged, so a key press that does nothing visible still shows up in `Log.txt`.
+                log!("ex21: hot key pressed\n");
+                toggle(window_ref);
+            },
         );
         match hot_key {
             Ok(hot_key) => self.hot_key = Some(hot_key),
