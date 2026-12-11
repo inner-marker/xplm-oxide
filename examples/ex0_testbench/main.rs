@@ -17,7 +17,7 @@
 //! - **Show/hide `ImGui` window** shows the interactive results UI, built with Dear `ImGui`
 //!   (`xplm_oxide::imgui`; see `imgui_window.rs` and `imgui_ui.rs`): run all / failed / selected,
 //!   a filter, the tests in a tree by group, a details pane and a log tail. The test bench needs the `imgui` feature: `cargo build --example
-//!   ex0_testbench --features imgui`, or `python3 scripts/install_plugin.py ex0_testbench`, which
+//!   ex0_testbench --features imgui`, or `cargo xtask install ex0_testbench`, which
 //!   adds it.
 //!
 //! One test runs per flight-loop tick, so a slow test never stalls a frame, and a crash is easy to

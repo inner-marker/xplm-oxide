@@ -1,7 +1,7 @@
 //! Tests for `xplmwrap_sound`.
 //!
 //! They play `beep.wav` from the test bench's `assets/` folder (written by
-//! `scripts/make_sounds.py`, copied by `install_plugin.py`). The first is meant to be heard; the
+//! `scripts/make_sounds.py`, copied by `cargo xtask install`). The first is meant to be heard; the
 //! second plays it silently.
 
 use std::cell::RefCell;
@@ -22,16 +22,13 @@ pub fn cases() -> Vec<TestCase> {
 
 /// The beep, read from `<this plugin's folder>/assets/beep.wav`.
 fn beep() -> Result<PcmSound, String> {
-    let plugin = plugin_path(get_plugin_id()).ok_or("X-Plane has no path for this plugin")?;
-    // The plugin is `<folder>/<platform>/ex0_testbench.xpl`, and its assets are in `<folder>/assets`.
-    let folder = plugin
-        .parent()
-        .and_then(|platform| platform.parent())
-        .map(|folder| folder.join("assets").join("beep.wav"))
-        .ok_or_else(|| format!("can't find the plugin folder from {}", plugin.display()))?;
+    let folder = plugin_folder()
+        .ok_or("X-Plane has no path for this plugin")?
+        .join("assets")
+        .join("beep.wav");
     let bytes = std::fs::read(&folder).map_err(|err| {
         format!(
-            "{}: {err} (install with scripts/install_plugin.py, which copies the assets)",
+            "{}: {err} (install with `cargo xtask install`, which copies the assets)",
             folder.display()
         )
     })?;

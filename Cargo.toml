@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/xplm-oxide-macro", "crates/xplm-oxide-sys"]
+members = [".", "crates/cargo-xplm-install", "crates/xplm-oxide-macro", "crates/xplm-oxide-sys", "xtask"]
 
 [package]
 name = "xplm-oxide"
@@ -93,7 +93,7 @@ name = "ex0_testbench"
 path = "examples/ex0_testbench/main.rs"
 crate-type = ["cdylib"]
 # The test bench tests and uses the Dear ImGui windows. Build it with `--features imgui`
-# (`scripts/install_plugin.py` does this automatically).
+# (`cargo xtask install` does this automatically).
 required-features = ["imgui"]
 
 [[example]]
@@ -193,3 +193,9 @@ required-features = ["xplm440"]
 [[example]]
 name = "ex20_closure_datarefs"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "ex21_windows"
+crate-type = ["cdylib"]
+# Windows need XPLM 4.4.
+required-features = ["xplm440"]

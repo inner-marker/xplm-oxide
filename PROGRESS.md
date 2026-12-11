@@ -302,39 +302,39 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMCreateWindow_t.browserLoadFinishedFunc | 🆕 new struct field |
 | | XPLMCreateWindow_t.browserLoadErrorFunc | 🆕 new struct field |
 | ✅ | XPLMCreateWindowEx | `Window::create` |
-| | XPLMCreateWindow | |
+| ❌ | XPLMCreateWindow | legacy (pre-XPLM300 windows); use `Window::create` (`XPLMCreateWindowEx`) |
 | ✅ | XPLMDestroyWindow | `Drop` for `Window` |
 | | XPLMWindowSetURL | 🆕 |
 | | XPLMWindowRefresh | 🆕 |
 | | XPLMWindowInjectScript | 🆕 |
 | | XPLMBrowserCallback_f | 🆕 |
 | | XPLMWindowAddBrowserFunction | 🆕 |
-| | XPLMGetScreenSize | |
+| ✅ | XPLMGetScreenSize | `get_screen_size() -> (i32, i32)`, the main window in pixels |
 | ✅ | XPLMGetScreenBoundsGlobal | `get_screen_bounds_global() -> Rect` |
-| | XPLMReceiveMonitorBoundsGlobal_f | |
-| | XPLMGetAllMonitorBoundsGlobal | |
-| | XPLMReceiveMonitorBoundsOS_f | |
-| | XPLMGetAllMonitorBoundsOS | |
-| | XPLMGetMouseLocation | |
+| ✅ | XPLMReceiveMonitorBoundsGlobal_f | internal; collected into `monitors_global()` |
+| ✅ | XPLMGetAllMonitorBoundsGlobal | `monitors_global() -> Vec<Monitor>` (boxels; full-screen monitors only) |
+| ✅ | XPLMReceiveMonitorBoundsOS_f | internal; collected into `monitors_os()` |
+| ✅ | XPLMGetAllMonitorBoundsOS | `monitors_os() -> Vec<Monitor>` (OS pixels; every monitor) |
+| ❌ | XPLMGetMouseLocation | deprecated in XPLM300; use `get_mouse_location_global()` |
 | ✅ | XPLMGetMouseLocationGlobal | `get_mouse_location_global()` |
 | ✅ | XPLMGetModifierKeys | 🆕 `get_modifier_keys() -> KeyFlags`, the live modifier state |
 | ✅ | XPLMGetWindowGeometry | `WindowRef::geometry` |
 | ✅ | XPLMSetWindowGeometry | `WindowRef::set_geometry` |
-| | XPLMGetWindowGeometryOS | |
-| | XPLMSetWindowGeometryOS | |
-| | XPLMGetWindowGeometryVR | |
-| | XPLMSetWindowGeometryVR | |
+| ✅ | XPLMGetWindowGeometryOS | `WindowRef::geometry_os` (OS pixels; `None` unless popped out) |
+| ✅ | XPLMSetWindowGeometryOS | `WindowRef::set_geometry_os` (`WindowError::NotPoppedOut` unless popped out) |
+| ✅ | XPLMGetWindowGeometryVR | `WindowRef::vr_size` (`None` unless in VR; untested in VR) |
+| ✅ | XPLMSetWindowGeometryVR | `WindowRef::set_vr_size` (`WindowError::NotInVr` unless in VR; untested in VR) |
 | ✅ | XPLMGetWindowIsVisible | `WindowRef::is_visible` |
 | ✅ | XPLMSetWindowIsVisible | `WindowRef::set_visible` |
-| | XPLMWindowIsPoppedOut | |
-| | XPLMWindowIsInVR | |
-| | XPLMSetWindowGravity | |
-| | XPLMSetWindowResizingLimits | |
+| ✅ | XPLMWindowIsPoppedOut | `WindowRef::is_popped_out` |
+| ✅ | XPLMWindowIsInVR | `WindowRef::is_in_vr` (untested in VR) |
+| ✅ | XPLMSetWindowGravity | `WindowRef::set_gravity`, `WindowGravity` (clamped to 0–1; NaN refused) |
+| ✅ | XPLMSetWindowResizingLimits | `WindowRef::set_resizing_limits` (negative or min > max refused) |
 | ✅ | XPLMWindowPositioningMode | `WindowPositioningMode` enum |
 | ✅ | XPLMSetWindowPositioningMode | `WindowRef::set_positioning_mode` |
 | ✅ | XPLMSetWindowTitle | `WindowRef::set_title` |
-| | XPLMGetWindowRefCon | |
-| | XPLMSetWindowRefCon | |
+| ❌ | XPLMGetWindowRefCon | the crate uses the refcon for a window's callbacks; closures capture what they need |
+| ❌ | XPLMSetWindowRefCon | as `XPLMGetWindowRefCon`: setting it would break the window's callbacks |
 | ✅ | XPLMTakeKeyboardFocus | `WindowRef::take_keyboard_focus`, `release_keyboard_focus()` |
 | ✅ | XPLMHasKeyboardFocus | `WindowRef::has_keyboard_focus` |
 | ✅ | XPLMBringWindowToFront | `WindowRef::bring_to_front` |
@@ -344,22 +344,22 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| | XPLMKeySniffer_f | |
-| | XPLMRegisterKeySniffer | |
-| | XPLMUnregisterKeySniffer | |
+| ✅ | XPLMKeySniffer_f | `KeySniffer::register` closure: `FnMut(SniffedKey) -> SniffResult` |
+| ✅ | XPLMRegisterKeySniffer | `KeySniffer::register(SniffOrder, …)` |
+| ✅ | XPLMUnregisterKeySniffer | `Drop` for `KeySniffer` |
 
 #### HOT KEYS
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| | XPLMHotKey_f | |
-| | XPLMHotKeyID | |
-| | XPLMRegisterHotKey | |
-| | XPLMUnregisterHotKey | |
-| | XPLMCountHotKeys | |
-| | XPLMGetNthHotKey | |
-| | XPLMGetHotKeyInfo | |
-| | XPLMSetHotKeyCombination | |
+| ✅ | XPLMHotKey_f | `HotKey::register` closure |
+| ✅ | XPLMHotKeyID | `HotKeyRef::as_raw()` |
+| ✅ | XPLMRegisterHotKey | `HotKey::register` (description checked: no NUL, at most 511 bytes) |
+| ✅ | XPLMUnregisterHotKey | `Drop` for `HotKey` |
+| ✅ | XPLMCountHotKeys | `all_hot_keys()` |
+| ✅ | XPLMGetNthHotKey | `all_hot_keys()` |
+| ✅ | XPLMGetHotKeyInfo | `HotKeyRef::info() -> HotKeyInfo` (any plugin's; checked still registered) |
+| ✅ | XPLMSetHotKeyCombination | `HotKeyRef::set_combination` (any plugin's; checked still registered) |
 
 ---
 
@@ -807,7 +807,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅      | XPLMGetNthPlugin          |                               |
 | ✅      | XPLMFindPluginByPath      |                               |
 | ✅      | XPLMFindPluginBySignature |                               |
-| ✅ | XPLMGetPluginInfo | `get_plugin_info` (fails for the plugin itself during `plugin_start`); `plugin_path` (the path only) |
+| ✅ | XPLMGetPluginInfo | `get_plugin_info` (fails for the plugin itself during `plugin_start`); `plugin_path` (the path only); `plugin_folder` (this plugin's folder, two levels above its `.xpl`) |
 
 #### ENABLING/DISABLING PLUG-INS
 
@@ -930,7 +930,7 @@ Here is the API for working with features.
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
 | ✳️ | XPLMDataFileType | via enum `DataFileType` |
-| ✅ | XPLMGetSystemPath | |
+| ✅ | XPLMGetSystemPath | `get_system_path`; `xplane_relative_path` (a path relative to the X-Plane folder, for `load_object` and `IconSheet::new`) |
 | ✅ | XPLMGetPrefsPath | |
 | ✅ | XPLMGetDirectorySeparator | |
 | ✅ | XPLMExtractFileAndPath | |

@@ -165,6 +165,43 @@ pub fn plugin_path(plugin_id: XPLMPluginID) -> Option<std::path::PathBuf> {
     (!path.is_empty()).then(|| std::path::PathBuf::from(path))
 }
 
+/// This plugin's folder: the one that holds its platform folder (`mac_x64/`, `win_x64/`,
+/// `lin_x64/`) and, if it has one, its `assets/` folder. `None` if X-Plane has no path for this
+/// plugin.
+///
+/// It's [`plugin_path`] two levels up, so it assumes X-Plane's plugin layout,
+/// `<folder>/<platform>/<name>.xpl` (what `cargo xtask install` and `cargo xplm-install` write).
+/// The folder is wherever the plugin was installed: `Resources/plugins/`, an aircraft's
+/// `plugins/` or a scenery package's `plugins/`.
+///
+/// It works during `plugin_start` (checked in-sim, plan 25), unlike [`get_plugin_info`] for the
+/// plugin itself.
+///
+/// For a file X-Plane loads by a path relative to its own folder (`load_object`,
+/// `IconSheet::new`), pass the result through [`FilePathUtilities::xplane_relative_path`].
+///
+/// [`FilePathUtilities::xplane_relative_path`]: crate::FilePathUtilities::xplane_relative_path
+///
+/// # Examples
+///
+/// ```no_run
+/// use xplm_oxide::prelude::*;
+///
+/// // A sound, read by the plugin itself: a full path is fine.
+/// let wav = plugin_folder().map(|folder| folder.join("assets").join("thud.wav"));
+/// ```
+#[must_use]
+pub fn plugin_folder() -> Option<std::path::PathBuf> {
+    plugin_path(get_plugin_id())
+        .as_deref()
+        .and_then(folder_of_plugin_file)
+}
+
+/// The plugin folder for the plugin file `xpl`: `<folder>/<platform>/<name>.xpl` → `<folder>`.
+fn folder_of_plugin_file(xpl: &std::path::Path) -> Option<std::path::PathBuf> {
+    xpl.parent()?.parent().map(std::path::Path::to_path_buf)
+}
+
 /// Get the `PluginInfo` of a plugin given its `XPLMPluginID`.
 ///
 /// **During `plugin_start`, this fails for the plugin itself:** X-Plane only has its name,
@@ -700,6 +737,19 @@ impl XPLMFeature {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_folder_is_two_levels_above_the_xpl() {
+        use std::path::{Path, PathBuf};
+        let xpl = Path::new("/home/pilot/X-Plane 12/Resources/plugins/demo/lin_x64/demo.xpl");
+        assert_eq!(
+            folder_of_plugin_file(xpl),
+            Some(PathBuf::from(
+                "/home/pilot/X-Plane 12/Resources/plugins/demo"
+            ))
+        );
+        assert_eq!(folder_of_plugin_file(Path::new("demo.xpl")), None);
+    }
 
     /// X-Plane's numeric parameter, bit-cast to a pointer as X-Plane passes it.
     fn parameter(number: usize) -> *mut ::core::ffi::c_void {

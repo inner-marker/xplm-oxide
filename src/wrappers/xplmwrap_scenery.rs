@@ -484,7 +484,9 @@ impl std::fmt::Display for ObjectDrawInfoDouble {
 ///     object: Option<ObjectRef>,
 /// }
 ///
-/// // in `plugin_start()`
+/// // in `plugin_start()`. The path is relative to the X-Plane folder; for an object in the
+/// // plugin's own `assets/` folder, wherever the plugin is installed, build it with
+/// // `plugin_folder()` and `FilePathUtilities::xplane_relative_path`.
 /// match load_object("Resources/plugins/MyPlugin/assets/thing.obj") {
 ///     Ok(object) => self.object = Some(object),
 ///     Err(err) => log!("could not load the object: {err}\n"),

@@ -20,15 +20,15 @@
 //! - **Animating an instance:** the jump is the instance's position, set every frame; the squat is
 //!   the giant's `crouch` dataref (see `scripts/make_giant.py`), set per instance.
 //!
-//! Install with `python3 scripts/install_plugin.py ex17_jumping_giant`, which copies the giant and
+//! Install with `cargo xtask install ex17_jumping_giant`, which copies the giant and
 //! the thud into the plugin's `assets/` folder.
 
 use std::f64::consts::PI;
 
 use xplm_oxide::prelude::*;
 
-/// The giant, relative to the X-Plane folder (where `install_plugin.py` copies it).
-const OBJECT_PATH: &str = "Resources/plugins/ex17_jumping_giant/assets/giant.obj";
+/// The giant, in the plugin's `assets/` folder (where `cargo xtask install` copies it).
+const OBJECT_FILE: &str = "giant.obj";
 
 /// The giant's custom datarefs, in the order the instance lists them (see `make_giant.py`).
 const GIANT_DATAREFS: [&str; 5] = [
@@ -183,9 +183,9 @@ impl JumpingGiantExample {
         -1.0 // run again next frame
     }
 
-    /// Load the thud, if it isn't loaded. Done on the first frame rather than in `plugin_start`:
-    /// X-Plane may not have all of a plugin's details while it starts (`get_plugin_info` fails
-    /// for the plugin itself there), so the files are looked up once it's running.
+    /// Load the thud, if it isn't loaded, on the first frame. (`plugin_start` would work too:
+    /// X-Plane knows the plugin's path there, checked in-sim in plan 25; it's `get_plugin_info`
+    /// that fails for the plugin itself during start-up.)
     fn load_thud_once(&mut self) {
         if self.thud.is_some() {
             return;
@@ -432,14 +432,11 @@ fn to_f32(value: f64) -> f32 {
 
 /// The thud, read from `<this plugin's folder>/assets/thud.wav`.
 fn load_thud() -> Result<PcmSound, String> {
-    let plugin = plugin_path(get_plugin_id()).ok_or("X-Plane has no path for this plugin yet")?;
-    // The plugin is `<folder>/<platform>/ex17_jumping_giant.xpl`; its assets are in
-    // `<folder>/assets`.
-    let path = plugin
-        .parent()
-        .and_then(|platform| platform.parent())
-        .map(|folder| folder.join("assets").join("thud.wav"))
-        .ok_or_else(|| format!("can't find the plugin folder from {}", plugin.display()))?;
+    // The plugin reads the file itself, so a full path is fine (no `xplane_relative_path`).
+    let path = plugin_folder()
+        .ok_or("X-Plane has no path for this plugin yet")?
+        .join("assets")
+        .join("thud.wav");
     let bytes = std::fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))?;
     PcmSound::from_wav(&bytes).map_err(|err| format!("{}: {err}", path.display()))
 }
@@ -459,18 +456,22 @@ impl Plugin for JumpingGiantExample {
                 Err(err) => log!("jumping_giant: could not register {name}: {err}\n"),
             }
         }
-        match load_object(OBJECT_PATH) {
-            Ok(object) => self.object = Some(object),
-            Err(err) => log!(
-                "jumping_giant: could not load {OBJECT_PATH}: {err} (installed with scripts/install_plugin.py?)\n"
-            ),
+        // `load_object` wants a path relative to the X-Plane folder, and the plugin's folder is
+        // wherever it was installed, so the path is built from it.
+        let object_path = plugin_folder()
+            .map(|folder| folder.join("assets").join(OBJECT_FILE))
+            .and_then(|path| FilePathUtilities::new().xplane_relative_path(&path));
+        match object_path {
+            Some(path) => match load_object(&path) {
+                Ok(object) => self.object = Some(object),
+                Err(err) => log!(
+                    "jumping_giant: could not load {path}: {err} (installed with `cargo xtask install`?)\n"
+                ),
+            },
+            None => {
+                log!("jumping_giant: can't find this plugin's folder inside the X-Plane folder\n");
+            }
         }
-        // Not loaded here (see `load_thud_once`). Logged, to find out whether X-Plane knows the
-        // plugin's path this early.
-        log!(
-            "jumping_giant: plugin_path during plugin_start: {:?}\n",
-            plugin_path(get_plugin_id())
-        );
         match SimData::find() {
             Ok(sim) => self.sim = Some(sim),
             Err(err) => log!("jumping_giant: could not find a sim dataref: {err}\n"),

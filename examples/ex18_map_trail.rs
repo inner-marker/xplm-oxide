@@ -34,8 +34,8 @@ use std::rc::Rc;
 
 use xplm_oxide::prelude::*;
 
-/// The icon sheet, relative to the X-Plane folder (where `install_plugin.py` copies it).
-const ICON_SHEET: &str = "Resources/plugins/ex18_map_trail/assets/trail_icons.png";
+/// The icon sheet, in the plugin's `assets/` folder (where `cargo xtask install` copies it).
+const ICON_SHEET_FILE: &str = "trail_icons.png";
 /// The sheet's cells: a dot and an arrow pointing up, in a 3 x 1 grid (row 0 is the bottom).
 const SHEET_COLUMNS: u16 = 3;
 const SHEET_ROWS: u16 = 1;
@@ -357,14 +357,20 @@ impl Plugin for MapTrailExample {
             Ok(aircraft) => self.aircraft = Some(aircraft),
             Err(err) => log!("map_trail: could not find the aircraft datarefs: {err}\n"),
         }
-        match IconSheet::new(ICON_SHEET, SHEET_COLUMNS, SHEET_ROWS) {
-            Ok(sheet) => {
+        // Map icons are loaded by a path relative to the X-Plane folder, and the plugin's folder
+        // is wherever it was installed, so the path is built from it.
+        let sheet_path = plugin_folder()
+            .map(|folder| folder.join("assets").join(ICON_SHEET_FILE))
+            .and_then(|path| FilePathUtilities::new().xplane_relative_path(&path));
+        match sheet_path.map(|path| IconSheet::new(&path, SHEET_COLUMNS, SHEET_ROWS)) {
+            Some(Ok(sheet)) => {
                 self.layers = [MapId::UserInterface, MapId::Ios]
                     .into_iter()
                     .filter_map(|map| trail_layer(map, &self.trail, &sheet))
                     .collect();
             }
-            Err(err) => log!("map_trail: bad icon sheet path: {err}\n"),
+            Some(Err(err)) => log!("map_trail: bad icon sheet path: {err}\n"),
+            None => log!("map_trail: can't find this plugin's folder inside the X-Plane folder\n"),
         }
         match FlightLoop::create_plugin_fn(FlightLoopPhase::AfterFlightModel, Self::on_flight_loop)
         {

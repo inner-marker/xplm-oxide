@@ -275,6 +275,31 @@ impl FilePathUtilities {
         c_buf_to_string(&raw)
     }
 
+    /// `path` relative to the X-Plane folder, the form `load_object` and `IconSheet::new` need.
+    /// `None` if `path` isn't inside the X-Plane folder (or isn't valid UTF-8).
+    ///
+    /// The parts are joined with `/` on every platform, the form X-Plane's own relative paths
+    /// use (e.g. `Resources/plugins/demo/assets/giant.obj`).
+    ///
+    /// It needs native paths (`XPLM_USE_NATIVE_PATHS`, which `#[xplm_plugin]` turns on): with
+    /// them off, the X-Plane folder is an old-style `Macintosh HD:…` path on macOS, which a
+    /// [`Path`](std::path::Path) can't match, so the result is `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use xplm_oxide::prelude::*;
+    ///
+    /// // An object installed in the plugin's `assets/` folder, wherever the plugin is.
+    /// let giant = plugin_folder()
+    ///     .map(|folder| folder.join("assets").join("giant.obj"))
+    ///     .and_then(|path| FilePathUtilities::new().xplane_relative_path(&path));
+    /// ```
+    #[must_use]
+    pub fn xplane_relative_path(&self, path: &std::path::Path) -> Option<String> {
+        relative_to(path, std::path::Path::new(&self.get_system_path()))
+    }
+
     /// Get the directory separator used by the current platform as a Rust `String`
     ///
     /// X-Plane returns a C string with one character followed by a null terminator. This implementation removes
@@ -1288,9 +1313,39 @@ pub fn debug_string(text: &str) {
     }
 }
 
+/// `path` relative to `root`, its parts joined with `/`; `None` if `root` is empty, `path` isn't
+/// inside it, or a part isn't valid UTF-8.
+fn relative_to(path: &std::path::Path, root: &std::path::Path) -> Option<String> {
+    if root.as_os_str().is_empty() {
+        return None;
+    }
+    let parts = path
+        .strip_prefix(root)
+        .ok()?
+        .components()
+        .map(|part| part.as_os_str().to_str())
+        .collect::<Option<Vec<_>>>()?;
+    Some(parts.join("/"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relative_to_strips_the_xplane_folder() {
+        use std::path::Path;
+        // X-Plane's system path ends with a separator; that doesn't matter to `Path`.
+        let root = Path::new("/home/pilot/X-Plane 12/");
+        let giant =
+            root.join("Aircraft/Laminar Research/Cessna 172 SP/plugins/demo/assets/giant.obj");
+        assert_eq!(
+            relative_to(&giant, root).as_deref(),
+            Some("Aircraft/Laminar Research/Cessna 172 SP/plugins/demo/assets/giant.obj")
+        );
+        assert_eq!(relative_to(Path::new("/elsewhere/giant.obj"), root), None);
+        assert_eq!(relative_to(&giant, Path::new("")), None);
+    }
 
     #[test]
     fn sdk_levels_are_supported_by_their_own_and_newer_versions() {

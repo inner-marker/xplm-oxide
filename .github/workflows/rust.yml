@@ -34,6 +34,14 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
+    # Lets the Linux test binaries start outside X-Plane. With rustc's default (full RELRO), calls
+    # to XPLM go through the GOT, which the loader fills at startup, so the first missing XPLM
+    # function stops the binary before `main`, whatever `-z lazy` in build.rs says. Partial RELRO
+    # makes them PLT calls, bound at the first call. Set for the whole job, not just Tests, so
+    # Clippy and Tests share one build. Plugins (the bundle job) keep the default.
+    # See docs/sub-plans/archive/26-ci-green.md.
+    env:
+      RUSTFLAGS: -C relro-level=partial
     steps:
       - uses: actions/checkout@v7
 
@@ -110,7 +118,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build every example
-        run: ${{ matrix.python }} scripts/install_plugin.py --all --release ${{ matrix.args }} --out-dir dist
+        run: cargo xtask install --all --release ${{ matrix.args }} --out-dir dist
 
       # X-Plane won't load a plugin that is missing any of the five XPlugin* entry points.
       - name: Check exports

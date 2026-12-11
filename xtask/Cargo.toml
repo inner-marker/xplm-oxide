@@ -1,0 +1,15 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Repository tasks: build the example plugins and install them into X-Plane"
+readme = "README.md"
+publish = false
+
+[dependencies]
+cargo-xplm-install = { path = "../crates/cargo-xplm-install" }
+clap = { version = "4.6.10", features = ["derive"] }
+
+[lints]
+workspace = true

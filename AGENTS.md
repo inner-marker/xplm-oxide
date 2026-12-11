@@ -6,7 +6,7 @@ The code must stay **human-readable and human-maintainable**, even though agents
 
 ## Project
 
-xplm-oxide provides safe Rust wrappers for the X-Plane 12 plugin SDK (XPLM 4.4.0), plus the `#[xplm_plugin]` macro. The workspace has three crates: the root crate (`xplm-oxide`), `crates/xplm-oxide-macro` (the procedural macro), and `crates/xplm-oxide-sys` (bindgen bindings and the vendored SDK). See [Workspace layout](README.md#workspace-layout) in the README for details.
+xplm-oxide provides safe Rust wrappers for the X-Plane 12 plugin SDK (XPLM 4.4.0), plus the `#[xplm_plugin]` macro. The workspace has four crates: the root crate (`xplm-oxide`), `crates/xplm-oxide-macro` (the procedural macro), `crates/xplm-oxide-sys` (bindgen bindings and the vendored SDK), and `crates/cargo-xplm-install` (`cargo xplm-install`, the build and install tool; see its README). The `xtask/` package runs repository tasks (`cargo xtask install` for the examples). See [Workspace layout](README.md#workspace-layout) in the README for details.
 
 Setting up a new computer (tools, the X-Plane files to copy in, git identity): [CONTRIBUTING.md](CONTRIBUTING.md#setting-up-a-new-computer).
 
@@ -29,7 +29,9 @@ Your training data may describe older APIs. **Don't write code from memory** for
 ## Git: the user runs it
 
 - You may run `git status`, `git diff`, `git log` and `git show`.
-- Never run git commands that change anything: `add`, `commit`, `push`, `pull`, `fetch`, `checkout`, `switch`, `restore`, `reset`, `stash`, `merge`, `rebase`, `cherry-pick`, `tag`, `branch` (create or delete), `rm`, `mv`, `clean`, or any `gh` command.
+- You may run **read-only `gh` commands**, which only look things up on GitHub: for example `gh run list`, `gh run view` (including `--log` and `--log-failed`), `gh pr view`, `gh pr checks`, `gh pr diff`, `gh issue view`, `gh workflow list`, `gh release view`, and `gh api` GET requests.
+- Never run git commands that change anything: `add`, `commit`, `push`, `pull`, `fetch`, `checkout`, `switch`, `restore`, `reset`, `stash`, `merge`, `rebase`, `cherry-pick`, `tag`, `branch` (create or delete), `rm`, `mv`, `clean`.
+- Never run `gh` commands that change anything on GitHub or locally: creating, editing, commenting on, reviewing, merging or closing pull requests and issues; `gh workflow run`, `enable` or `disable`; `gh run rerun`, `cancel` or `delete`; releases, labels, secrets, variables, caches and repository settings; `gh repo clone`, `fork` or `sync`; `gh auth`; and `gh api` with any method but GET (`-X POST` and the others, or `-f` / `-F` fields, which make it a POST). When one is needed, hand it over like a git command (below).
 - When one is needed, give the exact command in a code block and explain in plain words:
   - what it does;
   - what it changes (files, history, remote);
@@ -49,7 +51,7 @@ Use `rg`, not `grep`, for searching.
 - `cargo doc --workspace --no-deps --all-features` (and once with neither flag and once with `--no-default-features`, to catch doc links to feature-gated items)
 - `cargo package -p xplm-oxide-sys`
 - `cargo deny check` (when dependencies change)
-- `python3 scripts/install_plugin.py <example>` (builds an example and installs it into X-Plane)
+- `cargo xtask install <example> --global` (builds an example and installs it into X-Plane's `Resources/plugins/`; without `--global` it asks where, and `cargo xtask install` lists the examples). See [xtask/README.md](xtask/README.md); users' plugins use `cargo xplm-install` ([crates/cargo-xplm-install/README.md](crates/cargo-xplm-install/README.md)).
 - `python3 scripts/check_xplane_version.py <plugin or folder>` (the oldest X-Plane a built plugin loads in, from the SDK functions it imports)
 
 ## Code rules

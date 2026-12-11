@@ -25,6 +25,7 @@ pub fn cases() -> Vec<TestCase> {
         message_from_a_plugin_while_busy_is_dropped,
         datarefs_added_message_carries_the_count async(3),
         plugin_path_is_this_plugins_file,
+        plugin_folder_holds_this_plugin,
     )
 }
 
@@ -307,5 +308,37 @@ fn plugin_path_is_this_plugins_file() -> TestResult {
     check_eq!(path.to_string_lossy(), info.path);
     // An ID no plugin has.
     check_eq!(plugin_path(XPLM_NO_PLUGIN_ID), None);
+    Ok(())
+}
+
+/// `plugin_folder` is the folder holding the platform folder, and `xplane_relative_path` gives it
+/// relative to the X-Plane folder (`…plugins/ex0_testbench`, whichever `plugins/` folder the test
+/// bench is installed in).
+fn plugin_folder_holds_this_plugin() -> TestResult {
+    let xpl = check_ok!(plugin_path(get_plugin_id()).ok_or("no path for this plugin"));
+    let folder = check_ok!(plugin_folder().ok_or("no plugin folder"));
+    check_eq!(
+        xpl.parent().and_then(|platform| platform.parent()),
+        Some(folder.as_path())
+    );
+    check!(
+        folder.join("assets").join("beep.wav").is_file(),
+        "no assets/beep.wav in {}",
+        folder.display()
+    );
+    let relative = check_ok!(
+        FilePathUtilities::new()
+            .xplane_relative_path(&folder)
+            .ok_or("the plugin folder isn't inside the X-Plane folder")
+    );
+    check!(
+        relative.ends_with("plugins/ex0_testbench") && !relative.starts_with('/'),
+        "unexpected relative path: {relative}"
+    );
+    // A path outside the X-Plane folder has no relative form.
+    check_eq!(
+        FilePathUtilities::new().xplane_relative_path(std::path::Path::new("/nowhere/x.obj")),
+        None
+    );
     Ok(())
 }

@@ -275,6 +275,10 @@ impl IconSheet {
     /// The PNG at `path` (relative to the X-Plane folder, e.g.
     /// `"Resources/plugins/MyPlugin/icons.png"`), divided into `columns` × `rows` cells.
     ///
+    /// For a sheet in the plugin's own folder, wherever it's installed, build the path with
+    /// [`plugin_folder`](crate::plugin_folder) and
+    /// [`FilePathUtilities::xplane_relative_path`](crate::FilePathUtilities::xplane_relative_path).
+    ///
     /// # Errors
     ///
     /// [`MapError::ContainsNul`] if `path` contains a NUL byte.

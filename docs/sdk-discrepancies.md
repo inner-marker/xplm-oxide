@@ -31,6 +31,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 17 | `XPLMFindFirstNavAidOfType` before the navaids load | Undocumented, sticky | Confirmed | Yes |
 | 18 | `XPLMDisableAIForPlane` freeze | Hang | Suspected | After reproducing |
 | 19 | Message 116 (`0x74`) | Undocumented | Seen | Yes (docs) |
+| 20 | `XPLMRegisterHotKey` flags | Undocumented | Confirmed | Yes (docs) |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -231,6 +232,16 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Found by:** [plan 24](sub-plans/archive/24-deferred-messages.md), `ex15` logging every message from X-Plane (2026-12-05).
 
 **Status:** seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
+
+## 20. A hot key's flags must include `xplm_DownFlag`
+
+**Header** (`XPLMDisplay.h`, `XPLMRegisterHotKey`): "You specify your preferred key stroke virtual key/flag combination". Nothing says how the flags are matched, or that the key-down flag is needed.
+
+**Observed:** X-Plane compares the hot key's flags with each key event's flags, `xplm_DownFlag` and `xplm_UpFlag` included. Registered as Shift+F8 with `xplm_ShiftFlag` alone, a quick press (events `Shift | Down`, then `Shift | Up`) never fired it, but holding the keys fired it on every auto-repeat event (`Shift` alone, no Down or Up). Registered with `xplm_ShiftFlag | xplm_DownFlag`, it fires once per press. (The SDK's own hot key sample uses `xplm_DownFlag`, but the header doesn't say why.) Plugin hot keys also don't appear in **Settings → Keyboard**, which lists commands only.
+
+**Found by:** [plan 27](sub-plans/archive/27-window-api.md), in-sim run 2: `ex21_windows` with a key sniffer logging the same key presses (2026-12-11). `HotKey::register` documents it.
+
+**Status:** confirmed. Worth a sentence in the header.
 
 ## Reported
 

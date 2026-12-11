@@ -1,8 +1,8 @@
 //! Dear `ImGui` example plugin: a window with a button, a slider bound to a custom dataref, and a
 //! live sim value. A starting point for your own `ImGui` UI.
 //!
-//! Build and install it with `python3 scripts/install_plugin.py ex11_imgui` (it needs the `imgui`
-//! cargo feature, which the script enables). The window opens when the plugin starts;
+//! Build and install it with `cargo xtask install ex11_imgui` (it needs the `imgui`
+//! cargo feature, which the xtask adds). The window opens when the plugin starts;
 //! **Plugins → `ImGui` Example → Show window** brings it back after you close it.
 //!
 //! # How it fits together
