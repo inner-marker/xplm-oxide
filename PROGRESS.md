@@ -57,13 +57,13 @@ From the SDK release notes:
 	- [x] IMGUI helpers
 - [ ] [XPLMDisplay](https://developer.x-plane.com/sdk/XPLMDisplay/)
 	- [ ] Avionics API (drawn with Panel Graphics)
-	- [ ] Window API (drawn with Panel Graphics)
+	- [x] Window API (drawn with Panel Graphics)
 	- [ ] Browser (CEF) content 🆕
 	- [ ] Avionics bound to objects, avionics in VR 🆕
-	- [ ] Key sniffers and hot keys
+	- [x] Key sniffers and hot keys
 	- 3-D OpenGL drawing callbacks are not planned
-- [ ] [XPLMPlanes](https://developer.x-plane.com/sdk/XPLMPlanes/)
-- [ ] [XPLMWeather](https://developer.x-plane.com/sdk/XPLMWeather/)
+- [x] [XPLMPlanes](https://developer.x-plane.com/sdk/XPLMPlanes/)
+- [x] [XPLMWeather](https://developer.x-plane.com/sdk/XPLMWeather/)
 - [x] [XPLMDefs](https://developer.x-plane.com/sdk/XPLMDefs/)
 	- `VirtualKey`, `KeyFlags`, ASCII control codes; see the Defs section
 - [x] [XPLMGraphics](https://developer.x-plane.com/sdk/XPLMGraphics/)
@@ -73,20 +73,20 @@ From the SDK release notes:
 	- [x] Drawing translucent dark box
 	- no example (coordinates are shown in `ex9` and `ex13`)
 	- OpenGL state and texture functions are not planned
-- [ ] [XPLMSound](https://developer.x-plane.com/sdk/XPLMSound/)
-- [ ] [XPLMMap](https://developer.x-plane.com/sdk/XPLMMap/)
+- [x] [XPLMSound](https://developer.x-plane.com/sdk/XPLMSound/)
+- [x] [XPLMMap](https://developer.x-plane.com/sdk/XPLMMap/)
 	- map layers, icons and labels; the OpenGL layer drawing callback is not planned
 - [x] [XPLMHost](https://developer.x-plane.com/sdk/XPLMHost/)
 	- [x] Empty API
-- [ ] [XPStandardWidgets](https://developer.x-plane.com/sdk/XPStandardWidgets/)
+- [x] [XPStandardWidgets](https://developer.x-plane.com/sdk/XPStandardWidgets/)
 	- every class but general graphics: builders, class operations and typed events ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
 - [ ] [XPUIGraphics](https://developer.x-plane.com/sdk/XPUIGraphics/)
 	- not planned for now: only useful for custom widgets (plan 20)
 - [x] [XPWidgetDefs](https://developer.x-plane.com/sdk/XPWidgetDefs/)
 	- messages, dispatch modes and core properties; the mouse, key and geometry-change structs are not wrapped
-- [ ] [XPWidgets](https://developer.x-plane.com/sdk/XPWidgets/)
+- [x] [XPWidgets](https://developer.x-plane.com/sdk/XPWidgets/)
 	- everything but custom widget classes and `XPGetWidgetForLocation` ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
-- [ ] [XPWidgetUtils](https://developer.x-plane.com/sdk/XPWidgetUtils/)
+- [x] [XPWidgetUtils](https://developer.x-plane.com/sdk/XPWidgetUtils/)
 	- `XPUFixedLayout`, `XPUMoveWidgetBy`, `XPUDefocusKeyboard`; the others are not planned for now (plan 20)
 
 ## Progress
