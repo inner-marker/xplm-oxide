@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Avionics API"). The AVIONICS API section of `XPLMDisplay.h`, drawn with Panel Graphics only, plus `XPLMAvionicsSetTouchEventHandler` from `XPLMPanelGraphics.h`, the last Panel Graphics call left.
 
-**Status: in progress.** Approved 2026-12-13 (decisions all as recommended); chunk 1 built 2026-12-13.
+**Status: in progress.** Approved 2026-12-13 (decisions all as recommended); chunks 1 and 2 built 2026-12-13.
 
 ## What's missing
 
@@ -103,7 +103,7 @@ Inside avionics draw callbacks, Panel Graphics coordinates are texels with the o
 ## Chunks
 
 1. **Done 2026-12-13.** **Handles and built-in devices:** `DeviceId`, `AvionicsRef` and its methods, `CustomizedAvionics`, `BuiltInCallbacks`, the input callbacks, `on_touch` (the touch handler), `AvionicsError`, unit and test bench tests, `PROGRESS.md` (and the Panel Graphics touch row ✅).
-2. **Created devices:** `AvionicsDevice`, `DeviceOptions`, `DeviceCallbacks` (screen, bezel, brightness), on-demand drawing, VR, unit and test bench tests, `PROGRESS.md`.
+2. **Done 2026-12-13.** **Created devices:** `AvionicsDevice`, `DeviceOptions`, `DeviceCallbacks` (screen, bezel, brightness), on-demand drawing, VR, unit and test bench tests, `PROGRESS.md`.
 3. **`ex22_avionics`** (without the object), the module docs (`xplmwrap_display`, `xplmwrap_panel_graphics`), the README examples list, and the in-sim checklist.
 4. **Object binding** (decision 3): an in-sim probe with a hand-written OBJ first, then `bind_to_object` / `unbind_from_object`, the object in `ex22`, test bench tests, `PROGRESS.md`, and the checklist steps.
 
@@ -124,5 +124,17 @@ Chunk 1 (`src/wrappers/xplmwrap_display/avionics.rs`, a private submodule re-exp
 - **Test bench (7, group `avionics`):** `built_in_handles_are_available` (logs if a second call gives a different handle), `built_in_device_callbacks_register_and_unregister` (logs whether a second registration for the same device is accepted), `customized_built_in_device_draws` (async, 3 s; on the first device the aircraft uses, or passes with a log line), `bus_volts_follow_is_bound`, `brightness_rheo_round_trips` (on a device the aircraft doesn't use; restored), `invalid_brightness_is_refused`, `geometry_os_is_none_unless_popped_out`.
 - `PROGRESS.md`: the rows above, and `XPLMAvionicsSetTouchEventHandler` ✅ (the Panel Graphics header is now fully wrapped).
 
-Notes for chunk 2: `DeviceCallbacks` needs the same ten `on_*` methods; share them (a private macro, or one builder both take) rather than copying them. The SDK has no call to bring a popped-out pop-up back into X-Plane; check in-sim whether `set_geometry` or hiding and showing it does.
+Chunk 2:
+
+- **Split:** the callback builders, their state and every trampoline moved to a private submodule, `src/wrappers/xplmwrap_display/avionics/callbacks.rs` (behind `xplm440`; its public types are re-exported, so the paths don't change). `avionics.rs` keeps `DeviceId`, `AvionicsError`, `AvionicsRef`, `DeviceOptions` and the two owning types.
+- **`AvionicsDevice`** (`xplm440`): `create(&DeviceOptions, DeviceCallbacks)`, derefs to `AvionicsRef`, `set_mapped_to_vr` / `is_mapped_to_vr` (decision 2: only here). `Drop` destroys the device.
+- **`DeviceOptions`**: `id`, `name`, `screen_size`, `bezel_size`, `screen_offset` (tuples, as `set_resizing_limits` takes), `draw_on_demand`, `window_with_chrome`, `content_type`; `new(id, name, screen_size)` gives a bezel the screen's size. Checked first: the ID (1–64 bytes, no whitespace or NUL; whitespace, not just spaces, because an OBJ attribute can't hold any), the name (no NUL), and that the screen has an area and fits in the bezel at its offset.
+- **`DeviceCallbacks`**: `new(screen)`, `draw_bezel` (**`BezelLight { red, green, blue }`**), `brightness` (**`BrightnessInputs { rheostat, ambient, bus_volts_ratio: Option<f32> }`**; the result is clamped to 0–1, and NaN, a panic or a re-entrant call gives `ambient`), and the same ten input methods as `BuiltInCallbacks`, written once in a private macro (`input_methods!`).
+- **`AvionicsError`** gains `InvalidId`, `NameContainsNul`, `InvalidSize`, `CreateFailed` (`xplm440`).
+- Both owning types hold a private `Registration` (handle, state, touch flag) whose `release` removes the touch handler, unregisters or destroys, then frees the state, in that order.
+- **Unit tests (2 more, 6 in all):** device ID checks, screen-in-bezel checks.
+- **Test bench (5 more, 12 in all):** `device_is_created_and_destroyed` (the ID is free again after drop), `duplicate_device_id_is_refused`, `new_device_is_not_bound_shown_or_in_vr`, `device_popup_shows_moves_and_hides` (async, 5 s: waits for the pop-up to be visible and its screen and bezel drawn, moves it 10 boxels and checks the geometry, hides it; a pop-up briefly appears), `on_demand_device_draws_after_needs_drawing` (async, 5 s: shows the pop-up, logs how often the screen is drawn unasked in 10 frames, then checks `needs_drawing` gives a draw).
+- Not done: the planned brightness round trip on a created device, since chunk 1's `brightness_rheo_round_trips` already runs on a device the aircraft doesn't use.
+
+Notes for chunk 3: the SDK has no call to bring a popped-out pop-up back into X-Plane; check in-sim whether `set_geometry`, or hiding and showing it, does. Check that a created device's screen isn't cleared between draws (the header says so for OpenGL), and what `window_with_chrome` looks like.
 

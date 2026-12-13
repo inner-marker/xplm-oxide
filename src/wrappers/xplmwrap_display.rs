@@ -2,7 +2,7 @@
 //!
 //! So far: `Window`s, screen, monitor and mouse queries, the live modifier keys, key sniffers and
 //! hot keys (in the `keys` submodule), and cockpit devices (`AvionicsRef`, `CustomizedAvionics`,
-//! in the `avionics` submodule); both submodules are re-exported here. Windows and devices are
+//! `AvionicsDevice`, in the `avionics` submodule); both submodules are re-exported here. Windows and devices are
 //! drawn with Panel Graphics, the only `WindowContentType` so far; the legacy OpenGL bridge is not
 //! wrapped (see `PROGRESS.md`).
 //!

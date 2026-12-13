@@ -7,6 +7,9 @@
 //! - `CustomizedAvionics` draws over (or instead of) a built-in device's screen with Panel
 //!   Graphics, and takes its clicks, wheel, cursor, keys and touch zones. Dropping it gives the
 //!   device back to X-Plane.
+//! - `AvionicsDevice` is a new device the plugin creates, with its own screen, bezel, brightness
+//!   and input callbacks. Aircraft show it where their OBJ names its ID; it also has a pop-up
+//!   window. Dropping it destroys the device.
 //!
 //! Drawing is done with Panel Graphics only; the SDK's legacy OpenGL bridge is not wrapped, and
 //! browser (CEF) content is not wrapped yet (see `PROGRESS.md`).
@@ -27,10 +30,12 @@
 //! - [`DeviceId`] and [`AvionicsRef::built_in`] work on any X-Plane 12 (XPLM 4.0).
 //! - The [`AvionicsRef`] state and pop-up methods require X-Plane 12.1.0 (XPLM 4.1, feature
 //!   `xplm410`).
-//! - `CustomizedAvionics` requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`), the first SDK
-//!   that draws avionics with Panel Graphics.
+//! - `CustomizedAvionics` and `AvionicsDevice` require X-Plane 12.4.4 (XPLM 4.4, feature
+//!   `xplm440`), the first SDK that draws avionics with Panel Graphics.
 //!
-//! # Example
+//! # Examples
+//!
+//! Customizing a built-in device:
 //!
 //! ```ignore
 //! use xplm_oxide::prelude::*;
@@ -49,6 +54,29 @@
 //! let pfd = CustomizedAvionics::register(DeviceId::G1000PfdPilot, callbacks)?;
 //! pfd.set_popup_visible(true);
 //! ```
+//!
+//! Creating a device with a bezel, shown in its pop-up window:
+//!
+//! ```ignore
+//! use xplm_oxide::prelude::*;
+//!
+//! let mut options = DeviceOptions::new("my_plugin_display", "My Display", (400, 300));
+//! options.bezel_size = (440, 340);
+//! options.screen_offset = (20, 20);
+//! let callbacks = DeviceCallbacks::new(|_display| {
+//!     // Draw the whole 400 x 300 screen with Panel Graphics.
+//! })
+//! .draw_bezel(|_display, _light| {
+//!     // Draw the 440 x 340 bezel, tinted by `_light` if you like.
+//! })
+//! .on_screen_click(|_display, x, y, status| {
+//!     log!("click at {x}, {y}: {status:?}\n");
+//!     true
+//! });
+//! // Keep the device (e.g. in the plugin struct): dropping it destroys it.
+//! let display = AvionicsDevice::create(&options, callbacks)?;
+//! display.set_popup_visible(true);
+//! ```
 
 #[cfg(feature = "xplm410")]
 use core::ffi::c_int;
@@ -59,20 +87,20 @@ use xplm_oxide_sys::xplm_display::{self, XPLMAvionicsID};
 #[cfg(feature = "xplm410")]
 use super::Rect;
 
-// Customizing a device needs XPLM 4.4 (Panel Graphics content).
+// Devices with callbacks need XPLM 4.4 (Panel Graphics content).
+#[cfg(feature = "xplm440")]
+mod callbacks;
+#[cfg(feature = "xplm440")]
+pub use callbacks::{
+    BezelLight, BrightnessInputs, BuiltInCallbacks, BuiltInDrawing, DeviceCallbacks,
+};
 #[cfg(feature = "xplm440")]
 use {
-    super::{KeyEvent, MouseWheel, TouchEvent, WindowContentType, key_event, touch_event},
-    crate::utils::{catch_panic, free_unless_in_use, struct_size},
-    crate::wrappers::xplmwrap_defs::{CursorStatus, MouseStatus},
-    core::ffi::{c_char, c_void},
-    std::{
-        cell::{Cell, RefCell},
-        ops::Deref,
-        ptr::NonNull,
-    },
-    xplm_oxide_sys::xplm_defs::{XPLMCursorStatus, XPLMKeyFlags, XPLMMouseStatus},
-    xplm_oxide_sys::xplm_display::XPLMDeviceID,
+    super::WindowContentType,
+    crate::utils::struct_size,
+    callbacks::AvionicsState,
+    core::ffi::c_void,
+    std::{ffi::CString, ops::Deref, ptr::NonNull},
     xplm_oxide_sys::xplm_panel_graphics as xplmpg,
 };
 
@@ -149,6 +177,27 @@ pub enum AvionicsError {
     /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
     #[cfg(feature = "xplm440")]
     RegisterFailed,
+    /// A device ID that is empty, longer than 64 bytes, or contains whitespace or a NUL byte.
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[cfg(feature = "xplm440")]
+    InvalidId,
+    /// A device name that contains a NUL byte, so it can't be passed to X-Plane.
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[cfg(feature = "xplm440")]
+    NameContainsNul,
+    /// A device screen with no area, or that doesn't fit in the bezel at its offset.
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[cfg(feature = "xplm440")]
+    InvalidSize,
+    /// X-Plane didn't create the device (`XPLMCreateAvionicsEx` returned no handle), for example
+    /// because its ID is already used.
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[cfg(feature = "xplm440")]
+    CreateFailed,
 }
 
 #[cfg(feature = "xplm410")]
@@ -159,6 +208,18 @@ impl core::fmt::Display for AvionicsError {
             Self::NotPoppedOut => f.write_str("the device's pop-up window isn't popped out"),
             #[cfg(feature = "xplm440")]
             Self::RegisterFailed => f.write_str("X-Plane refused the avionics callbacks"),
+            #[cfg(feature = "xplm440")]
+            Self::InvalidId => {
+                f.write_str("a device ID must be 1 to 64 bytes, without whitespace or NUL bytes")
+            }
+            #[cfg(feature = "xplm440")]
+            Self::NameContainsNul => f.write_str("the device name contains a NUL byte"),
+            #[cfg(feature = "xplm440")]
+            Self::InvalidSize => {
+                f.write_str("the device's screen has no area or doesn't fit in its bezel")
+            }
+            #[cfg(feature = "xplm440")]
+            Self::CreateFailed => f.write_str("X-Plane could not create the device"),
         }
     }
 }
@@ -432,219 +493,147 @@ impl AvionicsRef {
 }
 
 // ############################################################
-// CALLBACKS (XPLM 4.4: drawn with Panel Graphics)
+// DEVICES WITH CALLBACKS (XPLM 4.4: drawn with Panel Graphics)
 // ############################################################
 
-/// What X-Plane should do after a built-in device's "before" draw callback.
+/// The longest device ID X-Plane accepts, in bytes (the header: "maximum 64 characters").
+#[cfg(feature = "xplm440")]
+const MAX_DEVICE_ID_LEN: usize = 64;
+
+/// How a new [`AvionicsDevice`] is set up (`XPLMCreateAvionics_t`).
+///
+/// Sizes are in texels, as `(width, height)`. The bezel surrounds the screen in the pop-up window;
+/// `screen_offset` places the screen's bottom-left corner in the bezel.
 ///
 /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg(feature = "xplm440")]
-pub enum BuiltInDrawing {
-    /// X-Plane draws the screen as usual, over what the callback drew.
-    Draw,
-    /// X-Plane doesn't draw the screen: the callback's drawing replaces it.
-    Suppress,
+pub struct DeviceOptions {
+    /// The device's unique ID: the name an OBJ's `ATTR_cockpit_device` uses. At most 64 bytes, no
+    /// spaces, and not one X-Plane or another plugin already uses.
+    pub id: String,
+    /// The name shown in X-Plane's UI.
+    pub name: String,
+    /// The screen's size.
+    pub screen_size: (i32, i32),
+    /// The bezel's size, in the pop-up window. At least the screen's size plus its offset.
+    pub bezel_size: (i32, i32),
+    /// The position of the screen's bottom-left corner in the bezel.
+    pub screen_offset: (i32, i32),
+    /// Draw the screen only after [`AvionicsRef::needs_drawing`], instead of every frame.
+    pub draw_on_demand: bool,
+    /// Draw the pop-up's close and pop-out buttons outside the bezel, instead of over it.
+    pub window_with_chrome: bool,
+    /// How the screen is drawn: Panel Graphics (the default and, for now, the only choice).
+    pub content_type: WindowContentType,
 }
 
 #[cfg(feature = "xplm440")]
-impl BuiltInDrawing {
-    /// The SDK's return value for a "before" draw callback: true lets X-Plane draw.
-    const fn as_raw(self) -> c_int {
-        match self {
-            Self::Draw => 1,
-            Self::Suppress => 0,
+impl DeviceOptions {
+    /// Options for a device with just a screen: the bezel is the screen's size, drawn every frame,
+    /// with Panel Graphics.
+    #[must_use]
+    pub fn new(id: &str, name: &str, screen_size: (i32, i32)) -> Self {
+        Self {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            screen_size,
+            bezel_size: screen_size,
+            screen_offset: (0, 0),
+            draw_on_demand: false,
+            window_with_chrome: false,
+            content_type: WindowContentType::PanelGraphics,
         }
     }
 }
 
+/// The device ID as a C string, if X-Plane would accept it: not empty, at most 64 bytes, no NUL,
+/// and no whitespace (the header forbids spaces; an OBJ attribute can't hold other whitespace
+/// either).
 #[cfg(feature = "xplm440")]
-type BeforeDrawCallback = Box<dyn FnMut(AvionicsRef) -> BuiltInDrawing>;
-#[cfg(feature = "xplm440")]
-type AfterDrawCallback = Box<dyn FnMut(AvionicsRef)>;
-#[cfg(feature = "xplm440")]
-type ClickCallback = Box<dyn FnMut(AvionicsRef, i32, i32, MouseStatus) -> bool>;
-#[cfg(feature = "xplm440")]
-type WheelCallback = Box<dyn FnMut(AvionicsRef, MouseWheel) -> bool>;
-#[cfg(feature = "xplm440")]
-type CursorCallback = Box<dyn FnMut(AvionicsRef, i32, i32) -> CursorStatus>;
-#[cfg(feature = "xplm440")]
-type KeyCallback = Box<dyn FnMut(AvionicsRef, KeyEvent) -> bool>;
-#[cfg(feature = "xplm440")]
-type TouchCallback = Box<dyn FnMut(AvionicsRef, TouchEvent)>;
-
-/// The mouse callbacks for one surface of a device: its screen or its bezel.
-#[derive(Default)]
-#[cfg(feature = "xplm440")]
-struct SurfaceCallbacks {
-    click: Option<ClickCallback>,
-    right_click: Option<ClickCallback>,
-    wheel: Option<WheelCallback>,
-    cursor: Option<CursorCallback>,
+fn device_id_c_string(id: &str) -> Result<CString, AvionicsError> {
+    if id.is_empty() || id.len() > MAX_DEVICE_ID_LEN || id.chars().any(char::is_whitespace) {
+        return Err(AvionicsError::InvalidId);
+    }
+    CString::new(id).map_err(|_| AvionicsError::InvalidId)
 }
 
-/// A device's input callbacks.
-#[derive(Default)]
+/// Check the screen has an area and fits in the bezel at its offset.
 #[cfg(feature = "xplm440")]
-struct InputCallbacks {
-    screen: SurfaceCallbacks,
-    bezel: SurfaceCallbacks,
-    key: Option<KeyCallback>,
-    touch: Option<TouchCallback>,
-}
-
-/// The closures X-Plane calls for a [`CustomizedAvionics`]: optional draw callbacks before and
-/// after X-Plane draws the screen, and optional input callbacks, all added with builder methods.
-///
-/// Only the callbacks given are registered: X-Plane handles everything else as usual. Each
-/// callback gets the device's [`AvionicsRef`] first. Positions are in texels of the screen or
-/// bezel, from its bottom-left corner. Input callbacks return `true` to consume the event, or
-/// `false` to let X-Plane handle it.
-///
-/// Callbacks run on the main thread. A panic inside one is caught and logged; then, as for a
-/// callback X-Plane calls while another of the same device's callbacks is still running, X-Plane
-/// draws as usual and the event isn't consumed.
-///
-/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
-#[derive(Default)]
-#[cfg(feature = "xplm440")]
-pub struct BuiltInCallbacks {
-    before: Option<BeforeDrawCallback>,
-    after: Option<AfterDrawCallback>,
-    input: InputCallbacks,
-}
-
-#[cfg(feature = "xplm440")]
-impl BuiltInCallbacks {
-    /// No callbacks yet; add them with the builder methods.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Draw with Panel Graphics before X-Plane draws the screen. Return
-    /// [`BuiltInDrawing::Suppress`] to stop X-Plane drawing it this frame.
-    #[must_use]
-    pub fn draw_before(
-        mut self,
-        callback: impl FnMut(AvionicsRef) -> BuiltInDrawing + 'static,
-    ) -> Self {
-        self.before = Some(Box::new(callback));
-        self
-    }
-
-    /// Draw with Panel Graphics after X-Plane has drawn the screen, over it.
-    #[must_use]
-    pub fn draw_after(mut self, callback: impl FnMut(AvionicsRef) + 'static) -> Self {
-        self.after = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle left clicks on the screen: `(device, x, y, status)`.
-    #[must_use]
-    pub fn on_screen_click(
-        mut self,
-        callback: impl FnMut(AvionicsRef, i32, i32, MouseStatus) -> bool + 'static,
-    ) -> Self {
-        self.input.screen.click = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle right clicks on the screen, like [`on_screen_click`](Self::on_screen_click).
-    #[must_use]
-    pub fn on_screen_right_click(
-        mut self,
-        callback: impl FnMut(AvionicsRef, i32, i32, MouseStatus) -> bool + 'static,
-    ) -> Self {
-        self.input.screen.right_click = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle the mouse wheel over the screen.
-    #[must_use]
-    pub fn on_screen_wheel(
-        mut self,
-        callback: impl FnMut(AvionicsRef, MouseWheel) -> bool + 'static,
-    ) -> Self {
-        self.input.screen.wheel = Some(Box::new(callback));
-        self
-    }
-
-    /// Choose the cursor while the mouse is over the screen: `(device, x, y)`.
-    #[must_use]
-    pub fn on_screen_cursor(
-        mut self,
-        callback: impl FnMut(AvionicsRef, i32, i32) -> CursorStatus + 'static,
-    ) -> Self {
-        self.input.screen.cursor = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle left clicks on the pop-up's bezel: `(device, x, y, status)`.
-    #[must_use]
-    pub fn on_bezel_click(
-        mut self,
-        callback: impl FnMut(AvionicsRef, i32, i32, MouseStatus) -> bool + 'static,
-    ) -> Self {
-        self.input.bezel.click = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle right clicks on the pop-up's bezel, like [`on_bezel_click`](Self::on_bezel_click).
-    #[must_use]
-    pub fn on_bezel_right_click(
-        mut self,
-        callback: impl FnMut(AvionicsRef, i32, i32, MouseStatus) -> bool + 'static,
-    ) -> Self {
-        self.input.bezel.right_click = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle the mouse wheel over the pop-up's bezel.
-    #[must_use]
-    pub fn on_bezel_wheel(
-        mut self,
-        callback: impl FnMut(AvionicsRef, MouseWheel) -> bool + 'static,
-    ) -> Self {
-        self.input.bezel.wheel = Some(Box::new(callback));
-        self
-    }
-
-    /// Choose the cursor while the mouse is over the pop-up's bezel: `(device, x, y)`.
-    #[must_use]
-    pub fn on_bezel_cursor(
-        mut self,
-        callback: impl FnMut(AvionicsRef, i32, i32) -> CursorStatus + 'static,
-    ) -> Self {
-        self.input.bezel.cursor = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle key presses while the pop-up has keyboard focus (see
-    /// [`AvionicsRef::take_keyboard_focus`]), and the loss of focus.
-    #[must_use]
-    pub fn on_key(mut self, callback: impl FnMut(AvionicsRef, KeyEvent) -> bool + 'static) -> Self {
-        self.input.key = Some(Box::new(callback));
-        self
-    }
-
-    /// Handle touch events for zones the draw callbacks declared with `TouchAction::Identifier`
-    /// (`XPLMAvionicsSetTouchEventHandler`).
-    #[must_use]
-    pub fn on_touch(mut self, callback: impl FnMut(AvionicsRef, TouchEvent) + 'static) -> Self {
-        self.input.touch = Some(Box::new(callback));
-        self
+fn check_sizes(options: &DeviceOptions) -> Result<(), AvionicsError> {
+    // One axis: a positive screen size, a non-negative offset, and the screen's far edge inside
+    // the bezel (without overflowing).
+    let fits = |screen: i32, offset: i32, bezel: i32| {
+        screen > 0 && offset >= 0 && offset.checked_add(screen).is_some_and(|end| end <= bezel)
+    };
+    let (screen_width, screen_height) = options.screen_size;
+    let (offset_x, offset_y) = options.screen_offset;
+    let (bezel_width, bezel_height) = options.bezel_size;
+    if fits(screen_width, offset_x, bezel_width) && fits(screen_height, offset_y, bezel_height) {
+        Ok(())
+    } else {
+        Err(AvionicsError::InvalidSize)
     }
 }
 
-/// The callback state given to X-Plane as the refcon.
-///
-/// The handle is only known once X-Plane has registered the callbacks, so it's filled in then
-/// (a `Cell`, so writing it can't fail); callbacks that arrive before that are ignored.
+/// What both owning handles hold: the device's handle, its callback state (the refcon), and
+/// whether a touch handler was set.
+#[derive(Debug)]
 #[cfg(feature = "xplm440")]
-struct AvionicsState {
-    handle: Cell<Option<AvionicsRef>>,
-    callbacks: RefCell<BuiltInCallbacks>,
+struct Registration {
+    avionics: AvionicsRef,
+    state: *mut AvionicsState,
+    touch_handler_set: bool,
+}
+
+#[cfg(feature = "xplm440")]
+impl Registration {
+    /// Finish registering, once X-Plane has returned the device's handle `id` (not null): give the
+    /// callbacks the handle, and set the touch handler if there is one.
+    ///
+    /// # Safety
+    ///
+    /// `id` is the live handle X-Plane returned for callbacks whose refcon is `state`, a box from
+    /// `into_state` that isn't freed before `release`.
+    unsafe fn new(
+        id: XPLMAvionicsID,
+        state: *mut AvionicsState,
+        touch: xplmpg::XPLMTouchEvent_f,
+    ) -> Self {
+        let avionics = AvionicsRef { id };
+        // SAFETY: `state` is a live box (caller's guarantee); only shared references are taken.
+        unsafe { &*state }.set_handle(avionics);
+        let touch_handler_set = touch.is_some();
+        if touch_handler_set {
+            // SAFETY: `id` is live; the refcon outlives the handler, which `release` removes first.
+            unsafe { xplmpg::XPLMAvionicsSetTouchEventHandler(id, touch, state.cast()) }
+        }
+        Self {
+            avionics,
+            state,
+            touch_handler_set,
+        }
+    }
+
+    /// Remove the touch handler, run `end` (which stops X-Plane calling the callbacks: unregister
+    /// or destroy), then free the callback state. Called once, from the owner's `Drop`.
+    fn release(&mut self, end: impl FnOnce(XPLMAvionicsID), owner: &str) {
+        let id = self.avionics.id;
+        if self.touch_handler_set {
+            // The touch handler belongs to the device's handle, not to the registration, so it's
+            // removed before its refcon is freed.
+            // SAFETY: `id` is still live; a null handler removes it.
+            unsafe { xplmpg::XPLMAvionicsSetTouchEventHandler(id, None, core::ptr::null_mut()) }
+        }
+        end(id);
+        if let Some(state) =
+            NonNull::new(core::mem::replace(&mut self.state, core::ptr::null_mut()))
+        {
+            // SAFETY: `state` came from `into_state`, is freed only here (the field is now null),
+            // and `end` stopped X-Plane calling its callbacks.
+            unsafe { AvionicsState::free(state, owner) }
+        }
+    }
 }
 
 /// A built-in device customized with Panel Graphics drawing and input callbacks
@@ -660,9 +649,7 @@ struct AvionicsState {
 #[derive(Debug)]
 #[cfg(feature = "xplm440")]
 pub struct CustomizedAvionics {
-    avionics: AvionicsRef,
-    state: *mut AvionicsState,
-    touch_handler_set: bool,
+    registration: Registration,
 }
 
 #[cfg(feature = "xplm440")]
@@ -676,22 +663,13 @@ impl CustomizedAvionics {
     ///
     /// [`AvionicsError::RegisterFailed`] if X-Plane refuses the callbacks.
     pub fn register(device: DeviceId, callbacks: BuiltInCallbacks) -> Result<Self, AvionicsError> {
-        // Only register trampolines for callbacks that exist, so X-Plane handles the rest itself.
-        let input = InputTrampolines::for_callbacks(&callbacks.input);
-        let before: xplm_display::XPLMAvionicsCallback_f =
-            callbacks.before.is_some().then_some(draw_trampoline);
-        let after: xplm_display::XPLMAvionicsCallback_f =
-            callbacks.after.is_some().then_some(draw_trampoline);
-
-        let state = Box::into_raw(Box::new(AvionicsState {
-            handle: Cell::new(None),
-            callbacks: RefCell::new(callbacks),
-        }));
+        let (trampolines, state) = callbacks.into_state();
+        let input = &trampolines.input;
         let mut params = xplm_display::XPLMCustomizeAvionics_t {
             structSize: struct_size::<xplm_display::XPLMCustomizeAvionics_t>(),
             deviceId: device.as_raw(),
-            drawCallbackBefore: before,
-            drawCallbackAfter: after,
+            drawCallbackBefore: trampolines.before,
+            drawCallbackAfter: trampolines.after,
             bezelClickCallback: input.bezel_click,
             bezelRightClickCallback: input.bezel_right_click,
             bezelScrollCallback: input.bezel_wheel,
@@ -709,25 +687,12 @@ impl CustomizedAvionics {
         // SAFETY: `params` is fully initialised with the size of the struct we compiled against.
         let id = unsafe { xplm_display::XPLMRegisterAvionicsCallbacksEx(&raw mut params) };
         if id.is_null() {
-            // SAFETY: X-Plane didn't take the refcon, so this is still the only pointer to the box.
-            drop(unsafe { Box::from_raw(state) });
+            free_unused_state(state, "CustomizedAvionics");
             return Err(AvionicsError::RegisterFailed);
         }
-
-        let avionics = AvionicsRef { id };
-        // SAFETY: `state` is the live box created above; only shared references are taken.
-        unsafe { &*state }.handle.set(Some(avionics));
-        let touch_handler_set = input.touch.is_some();
-        if touch_handler_set {
-            // SAFETY: `id` is the handle just registered; the refcon outlives the handler, which
-            // `Drop` removes before freeing it.
-            unsafe { xplmpg::XPLMAvionicsSetTouchEventHandler(id, input.touch, state.cast()) }
-        }
-        Ok(Self {
-            avionics,
-            state,
-            touch_handler_set,
-        })
+        // SAFETY: `id` is the handle just returned for `state`, which `Drop` frees via `release`.
+        let registration = unsafe { Registration::new(id, state, input.touch) };
+        Ok(Self { registration })
     }
 }
 
@@ -736,332 +701,154 @@ impl Deref for CustomizedAvionics {
     type Target = AvionicsRef;
 
     fn deref(&self) -> &AvionicsRef {
-        &self.avionics
+        &self.registration.avionics
     }
 }
 
 #[cfg(feature = "xplm440")]
 impl Drop for CustomizedAvionics {
     fn drop(&mut self) {
-        let id = self.avionics.id;
-        if self.touch_handler_set {
-            // The touch handler belongs to the device, not to the registration, so remove it
-            // before its refcon is freed.
-            // SAFETY: `id` is the handle registered in `register`; a null handler removes it.
-            unsafe { xplmpg::XPLMAvionicsSetTouchEventHandler(id, None, core::ptr::null_mut()) }
-        }
-        // SAFETY: `id` came from `XPLMRegisterAvionicsCallbacksEx` and is unregistered only here.
-        unsafe { xplm_display::XPLMUnregisterAvionicsCallbacks(id) }
-
-        if let Some(state) = NonNull::new(self.state) {
-            // SAFETY: `state` came from `Box::into_raw` in `register` and is freed only here, and
-            // X-Plane no longer calls the callbacks. (If one is running, the helper leaks it.)
-            let _ = unsafe {
-                free_unless_in_use(
-                    state,
-                    |state| state.callbacks.try_borrow_mut().is_err(),
-                    "CustomizedAvionics",
-                )
-            };
-        }
+        self.registration.release(
+            // SAFETY: `id` came from `XPLMRegisterAvionicsCallbacksEx` and is unregistered only
+            // here.
+            |id| unsafe { xplm_display::XPLMUnregisterAvionicsCallbacks(id) },
+            "CustomizedAvionics",
+        );
     }
 }
 
-/// The trampolines to register for a device's input callbacks: one for each callback given, and
-/// `None` (null) for the rest.
+/// A cockpit device the plugin created (`XPLMCreateAvionicsEx`), drawn with Panel Graphics.
+/// Dropping it destroys the device.
+///
+/// An aircraft shows it on the screens its OBJ marks with `ATTR_cockpit_device` and the device's
+/// ID, even if the aircraft was loaded first. It also has a pop-up window, controlled through
+/// [`AvionicsRef`], which it derefs to.
+///
+/// Don't drop it from inside one of its own callbacks. (If that happens, the device is destroyed
+/// but its callbacks are leaked rather than freed while in use.) Create, use and drop it on the
+/// main thread, for example in the plugin struct; it isn't `Send`.
+///
+/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+#[derive(Debug)]
 #[cfg(feature = "xplm440")]
-struct InputTrampolines {
-    screen_click: xplm_display::XPLMAvionicsMouse_f,
-    screen_right_click: xplm_display::XPLMAvionicsMouse_f,
-    screen_wheel: xplm_display::XPLMAvionicsMouseWheel_f,
-    screen_cursor: xplm_display::XPLMAvionicsCursor_f,
-    bezel_click: xplm_display::XPLMAvionicsMouse_f,
-    bezel_right_click: xplm_display::XPLMAvionicsMouse_f,
-    bezel_wheel: xplm_display::XPLMAvionicsMouseWheel_f,
-    bezel_cursor: xplm_display::XPLMAvionicsCursor_f,
-    key: xplm_display::XPLMAvionicsKeyboard_f,
-    touch: xplmpg::XPLMTouchEvent_f,
+pub struct AvionicsDevice {
+    registration: Registration,
 }
 
 #[cfg(feature = "xplm440")]
-impl InputTrampolines {
-    fn for_callbacks(input: &InputCallbacks) -> Self {
-        Self {
-            screen_click: input
-                .screen
-                .click
-                .is_some()
-                .then_some(screen_click_trampoline),
-            screen_right_click: input
-                .screen
-                .right_click
-                .is_some()
-                .then_some(screen_right_click_trampoline),
-            screen_wheel: input
-                .screen
-                .wheel
-                .is_some()
-                .then_some(screen_wheel_trampoline),
-            screen_cursor: input
-                .screen
-                .cursor
-                .is_some()
-                .then_some(screen_cursor_trampoline),
-            bezel_click: input
-                .bezel
-                .click
-                .is_some()
-                .then_some(bezel_click_trampoline),
-            bezel_right_click: input
-                .bezel
-                .right_click
-                .is_some()
-                .then_some(bezel_right_click_trampoline),
-            bezel_wheel: input
-                .bezel
-                .wheel
-                .is_some()
-                .then_some(bezel_wheel_trampoline),
-            bezel_cursor: input
-                .bezel
-                .cursor
-                .is_some()
-                .then_some(bezel_cursor_trampoline),
-            key: input.key.is_some().then_some(key_trampoline),
-            touch: input.touch.is_some().then_some(touch_trampoline),
+impl AvionicsDevice {
+    /// Create a device.
+    ///
+    /// # Errors
+    ///
+    /// - [`AvionicsError::InvalidId`] if the ID is empty, longer than 64 bytes, or contains
+    ///   whitespace or a NUL byte.
+    /// - [`AvionicsError::NameContainsNul`] if the name contains a NUL byte.
+    /// - [`AvionicsError::InvalidSize`] if the screen has no area, or doesn't fit in the bezel at
+    ///   its offset.
+    /// - [`AvionicsError::CreateFailed`] if X-Plane doesn't create the device (for example, the ID
+    ///   is already used).
+    pub fn create(
+        options: &DeviceOptions,
+        callbacks: DeviceCallbacks,
+    ) -> Result<Self, AvionicsError> {
+        let device_id = device_id_c_string(&options.id)?;
+        let name =
+            CString::new(options.name.as_str()).map_err(|_| AvionicsError::NameContainsNul)?;
+        check_sizes(options)?;
+
+        let (trampolines, state) = callbacks.into_state();
+        let input = &trampolines.input;
+        let mut params = xplm_display::XPLMCreateAvionics_t {
+            structSize: struct_size::<xplm_display::XPLMCreateAvionics_t>(),
+            screenWidth: options.screen_size.0,
+            screenHeight: options.screen_size.1,
+            bezelWidth: options.bezel_size.0,
+            bezelHeight: options.bezel_size.1,
+            screenOffsetX: options.screen_offset.0,
+            screenOffsetY: options.screen_offset.1,
+            drawOnDemand: c_int::from(options.draw_on_demand),
+            bezelDrawCallback: trampolines.bezel,
+            drawCallback: trampolines.screen,
+            bezelClickCallback: input.bezel_click,
+            bezelRightClickCallback: input.bezel_right_click,
+            bezelScrollCallback: input.bezel_wheel,
+            bezelCursorCallback: input.bezel_cursor,
+            screenTouchCallback: input.screen_click,
+            screenRightTouchCallback: input.screen_right_click,
+            screenScrollCallback: input.screen_wheel,
+            screenCursorCallback: input.screen_cursor,
+            keyboardCallback: input.key,
+            brightnessCallback: trampolines.brightness,
+            deviceID: device_id.as_ptr(),
+            deviceName: name.as_ptr(),
+            refcon: state.cast::<c_void>(),
+            contentType: options.content_type.as_raw(),
+            windowWithChrome: c_int::from(options.window_with_chrome),
+            // Browser content isn't wrapped yet.
+            browserLoadFinishedFunc: None,
+            browserLoadErrorFunc: None,
+        };
+
+        // SAFETY: `params` is fully initialised with the size of the struct we compiled against;
+        // the ID and name are NUL-terminated and outlive the call (X-Plane copies them).
+        let id = unsafe { xplm_display::XPLMCreateAvionicsEx(&raw mut params) };
+        if id.is_null() {
+            free_unused_state(state, "AvionicsDevice");
+            return Err(AvionicsError::CreateFailed);
         }
+        // SAFETY: `id` is the device just created for `state`, which `Drop` frees via `release`.
+        let registration = unsafe { Registration::new(id, state, input.touch) };
+        Ok(Self { registration })
+    }
+
+    /// Show the device's pop-up window in a VR floating window, or bring it back
+    /// (`XPLMSetAvionicsMappedToVR`). Mapping it to VR un-pops it; popping it out unmaps it.
+    ///
+    /// Does nothing (X-Plane logs a warning) unless VR is running. Not yet tested in VR (no headset
+    /// was available).
+    pub fn set_mapped_to_vr(&self, mapped: bool) {
+        // SAFETY: `id` is the live device this handle owns.
+        unsafe { xplm_display::XPLMSetAvionicsMappedToVR(self.as_raw(), c_int::from(mapped)) }
+    }
+
+    /// Whether the device's pop-up window is in a VR floating window (`XPLMIsAvionicsMappedToVR`).
+    #[must_use]
+    pub fn is_mapped_to_vr(&self) -> bool {
+        // SAFETY: `id` is the live device this handle owns.
+        unsafe { xplm_display::XPLMIsAvionicsMappedToVR(self.as_raw()) != 0 }
     }
 }
 
-/// Run `call` on a device's callbacks with its handle and return its result, or `fallback` if the
-/// refcon is null, the handle isn't known yet, the callbacks are already in use (a re-entrant
-/// call), or `call` panics. A panic is logged and never unwinds into X-Plane.
 #[cfg(feature = "xplm440")]
-fn with_callbacks<R>(
-    refcon: *mut c_void,
-    fallback: R,
-    call: impl FnOnce(AvionicsRef, &mut BuiltInCallbacks) -> R,
-) -> R {
-    if refcon.is_null() {
-        return fallback;
+impl Deref for AvionicsDevice {
+    type Target = AvionicsRef;
+
+    fn deref(&self) -> &AvionicsRef {
+        &self.registration.avionics
     }
-    // SAFETY: the refcon is the `AvionicsState` box from `CustomizedAvionics::register`, which
-    // lives until the callbacks are unregistered; X-Plane only calls back while they're registered.
-    let state = unsafe { &*refcon.cast::<AvionicsState>() };
-    let Some(handle) = state.handle.get() else {
-        return fallback;
-    };
-    let Ok(mut callbacks) = state.callbacks.try_borrow_mut() else {
-        return fallback;
-    };
-    catch_panic("avionics", fallback, || call(handle, &mut callbacks))
-}
-
-/// A picker for one of a device's click callbacks (screen or bezel, left or right).
-#[cfg(feature = "xplm440")]
-type PickClick = fn(&mut InputCallbacks) -> Option<&mut ClickCallback>;
-
-/// Shared body of the four click trampolines. Returns 1 to consume the click.
-#[cfg(feature = "xplm440")]
-fn handle_click(
-    x: c_int,
-    y: c_int,
-    status: XPLMMouseStatus,
-    refcon: *mut c_void,
-    pick: PickClick,
-) -> c_int {
-    let Some(status) = MouseStatus::from_raw(status) else {
-        return 0;
-    };
-    with_callbacks(refcon, 0, |handle, callbacks| {
-        pick(&mut callbacks.input).map_or(0, |callback| c_int::from(callback(handle, x, y, status)))
-    })
-}
-
-/// Shared body of the two wheel trampolines. Returns 1 to consume the event.
-#[cfg(feature = "xplm440")]
-fn handle_wheel(
-    event: MouseWheel,
-    refcon: *mut c_void,
-    pick: fn(&mut InputCallbacks) -> Option<&mut WheelCallback>,
-) -> c_int {
-    with_callbacks(refcon, 0, |handle, callbacks| {
-        pick(&mut callbacks.input).map_or(0, |callback| c_int::from(callback(handle, event)))
-    })
-}
-
-/// Shared body of the two cursor trampolines.
-#[cfg(feature = "xplm440")]
-fn handle_cursor(
-    x: c_int,
-    y: c_int,
-    refcon: *mut c_void,
-    pick: fn(&mut InputCallbacks) -> Option<&mut CursorCallback>,
-) -> XPLMCursorStatus {
-    let default = CursorStatus::Default.as_raw();
-    with_callbacks(refcon, default, |handle, callbacks| {
-        pick(&mut callbacks.input).map_or(default, |callback| callback(handle, x, y).as_raw())
-    })
-}
-
-/// The draw trampoline, registered for both the "before" and "after" callbacks; `is_before` says
-/// which. Returns whether X-Plane should draw (ignored after X-Plane has drawn).
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn draw_trampoline(
-    _device: XPLMDeviceID,
-    is_before: c_int,
-    refcon: *mut c_void,
-) -> c_int {
-    let draw = BuiltInDrawing::Draw.as_raw();
-    with_callbacks(refcon, draw, |handle, callbacks| {
-        if is_before != 0 {
-            callbacks
-                .before
-                .as_mut()
-                .map_or(draw, |before| before(handle).as_raw())
-        } else {
-            if let Some(after) = callbacks.after.as_mut() {
-                after(handle);
-            }
-            draw
-        }
-    })
 }
 
 #[cfg(feature = "xplm440")]
-unsafe extern "C" fn screen_click_trampoline(
-    x: c_int,
-    y: c_int,
-    status: XPLMMouseStatus,
-    refcon: *mut c_void,
-) -> c_int {
-    handle_click(x, y, status, refcon, |input| input.screen.click.as_mut())
+impl Drop for AvionicsDevice {
+    fn drop(&mut self) {
+        self.registration.release(
+            // SAFETY: `id` came from `XPLMCreateAvionicsEx` and is destroyed only here. Destroying
+            // the device also clears its object bindings (the header).
+            |id| unsafe { xplm_display::XPLMDestroyAvionics(id) },
+            "AvionicsDevice",
+        );
+    }
 }
 
+/// Free callback state X-Plane refused (register or create returned null), so never called.
 #[cfg(feature = "xplm440")]
-unsafe extern "C" fn screen_right_click_trampoline(
-    x: c_int,
-    y: c_int,
-    status: XPLMMouseStatus,
-    refcon: *mut c_void,
-) -> c_int {
-    handle_click(x, y, status, refcon, |input| {
-        input.screen.right_click.as_mut()
-    })
-}
-
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn bezel_click_trampoline(
-    x: c_int,
-    y: c_int,
-    status: XPLMMouseStatus,
-    refcon: *mut c_void,
-) -> c_int {
-    handle_click(x, y, status, refcon, |input| input.bezel.click.as_mut())
-}
-
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn bezel_right_click_trampoline(
-    x: c_int,
-    y: c_int,
-    status: XPLMMouseStatus,
-    refcon: *mut c_void,
-) -> c_int {
-    handle_click(x, y, status, refcon, |input| {
-        input.bezel.right_click.as_mut()
-    })
-}
-
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn screen_wheel_trampoline(
-    x: c_int,
-    y: c_int,
-    wheel: c_int,
-    clicks: c_int,
-    refcon: *mut c_void,
-) -> c_int {
-    let event = MouseWheel {
-        x,
-        y,
-        wheel,
-        clicks,
-    };
-    handle_wheel(event, refcon, |input| input.screen.wheel.as_mut())
-}
-
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn bezel_wheel_trampoline(
-    x: c_int,
-    y: c_int,
-    wheel: c_int,
-    clicks: c_int,
-    refcon: *mut c_void,
-) -> c_int {
-    let event = MouseWheel {
-        x,
-        y,
-        wheel,
-        clicks,
-    };
-    handle_wheel(event, refcon, |input| input.bezel.wheel.as_mut())
-}
-
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn screen_cursor_trampoline(
-    x: c_int,
-    y: c_int,
-    refcon: *mut c_void,
-) -> XPLMCursorStatus {
-    handle_cursor(x, y, refcon, |input| input.screen.cursor.as_mut())
-}
-
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn bezel_cursor_trampoline(
-    x: c_int,
-    y: c_int,
-    refcon: *mut c_void,
-) -> XPLMCursorStatus {
-    handle_cursor(x, y, refcon, |input| input.bezel.cursor.as_mut())
-}
-
-/// Returns 1 to consume the key.
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn key_trampoline(
-    key: c_char,
-    flags: XPLMKeyFlags,
-    virtual_key: c_char,
-    refcon: *mut c_void,
-    losing_focus: c_int,
-) -> c_int {
-    let event = key_event(key, flags, virtual_key, losing_focus);
-    with_callbacks(refcon, 0, |handle, callbacks| {
-        callbacks
-            .input
-            .key
-            .as_mut()
-            .map_or(0, |callback| c_int::from(callback(handle, event)))
-    })
-}
-
-#[cfg(feature = "xplm440")]
-unsafe extern "C" fn touch_trampoline(
-    identifier: c_int,
-    status: XPLMMouseStatus,
-    x: c_int,
-    y: c_int,
-    dx: c_int,
-    dy: c_int,
-    button: c_int,
-    refcon: *mut c_void,
-) {
-    let Some(event) = touch_event(identifier, status, x, y, dx, dy, button) else {
-        return;
-    };
-    with_callbacks(refcon, (), |handle, callbacks| {
-        if let Some(callback) = callbacks.input.touch.as_mut() {
-            callback(handle, event);
-        }
-    });
+fn free_unused_state(state: *mut AvionicsState, owner: &str) {
+    if let Some(state) = NonNull::new(state) {
+        // SAFETY: `state` came from `into_state` and X-Plane didn't take it, so nothing calls its
+        // callbacks and this is the only pointer to it.
+        unsafe { AvionicsState::free(state, owner) }
+    }
 }
 
 #[cfg(test)]
@@ -1097,9 +884,44 @@ mod tests {
 
     #[cfg(feature = "xplm440")]
     #[test]
-    fn before_draw_result_matches_the_sdk() {
-        // The header: "return true to let X-Plane draw or false to suppress X-Plane drawing".
-        assert_eq!(BuiltInDrawing::Draw.as_raw(), 1);
-        assert_eq!(BuiltInDrawing::Suppress.as_raw(), 0);
+    fn invalid_device_ids_are_refused() {
+        assert!(device_id_c_string("xplm_oxide_test").is_ok());
+        assert!(device_id_c_string(&"a".repeat(MAX_DEVICE_ID_LEN)).is_ok());
+        for id in [
+            "",
+            "has space",
+            "tab\there",
+            "nul\0",
+            &"a".repeat(MAX_DEVICE_ID_LEN + 1),
+        ] {
+            assert_eq!(
+                device_id_c_string(id),
+                Err(AvionicsError::InvalidId),
+                "{id:?}"
+            );
+        }
+    }
+
+    #[cfg(feature = "xplm440")]
+    #[test]
+    fn screen_must_fit_in_the_bezel() {
+        let mut options = DeviceOptions::new("test", "Test", (200, 100));
+        assert_eq!(check_sizes(&options), Ok(()));
+
+        options.bezel_size = (240, 140);
+        options.screen_offset = (20, 20);
+        assert_eq!(check_sizes(&options), Ok(()));
+
+        // One texel too far right, a negative offset, no area, and an overflowing offset.
+        options.screen_offset = (41, 20);
+        assert_eq!(check_sizes(&options), Err(AvionicsError::InvalidSize));
+        options.screen_offset = (-1, 0);
+        assert_eq!(check_sizes(&options), Err(AvionicsError::InvalidSize));
+        options.screen_offset = (0, 0);
+        options.screen_size = (0, 100);
+        assert_eq!(check_sizes(&options), Err(AvionicsError::InvalidSize));
+        options.screen_size = (200, 100);
+        options.screen_offset = (i32::MAX, 0);
+        assert_eq!(check_sizes(&options), Err(AvionicsError::InvalidSize));
     }
 }

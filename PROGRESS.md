@@ -235,28 +235,28 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | --- | --- | --- |
 | ✅ | XPLMDeviceID | `DeviceId` enum (`Mcdu3` behind `xplm430`) |
 | ✳️ | XPLMAvionicsCallback_f | `BuiltInCallbacks::draw_before` (returns `BuiltInDrawing`) and `draw_after`; draw with Panel Graphics |
-| ✳️ | XPLMAvionicsMouse_f | `BuiltInCallbacks::on_screen_click`, `on_screen_right_click`, `on_bezel_click`, `on_bezel_right_click` |
-| ✳️ | XPLMAvionicsMouseWheel_f | `BuiltInCallbacks::on_screen_wheel`, `on_bezel_wheel` (`MouseWheel`) |
-| ✳️ | XPLMAvionicsCursor_f | `BuiltInCallbacks::on_screen_cursor`, `on_bezel_cursor` |
-| ✳️ | XPLMAvionicsKeyboard_f | `BuiltInCallbacks::on_key` (`KeyEvent`) |
+| ✳️ | XPLMAvionicsMouse_f | `on_screen_click`, `on_screen_right_click`, `on_bezel_click`, `on_bezel_right_click` on `BuiltInCallbacks` and `DeviceCallbacks` |
+| ✳️ | XPLMAvionicsMouseWheel_f | `on_screen_wheel`, `on_bezel_wheel` (`MouseWheel`) on both callback builders |
+| ✳️ | XPLMAvionicsCursor_f | `on_screen_cursor`, `on_bezel_cursor` on both callback builders |
+| ✳️ | XPLMAvionicsKeyboard_f | `on_key` (`KeyEvent`) on both callback builders |
 | ✅ | XPLMAvionicsID | `AvionicsRef` (copyable handle); `CustomizedAvionics` derefs to it |
 | ✳️ | XPLMCustomizeAvionics_t | filled in by `CustomizedAvionics::register` from `BuiltInCallbacks` |
 | ✳️ | XPLMCustomizeAvionics_t.contentType | 🆕 always Panel Graphics (browser content isn't valid here; OpenGL not planned) |
 | ✅ | XPLMRegisterAvionicsCallbacksEx | `CustomizedAvionics::register` |
 | ✅ | XPLMGetAvionicsHandle | `AvionicsRef::built_in` |
 | ✳️ | XPLMUnregisterAvionicsCallbacks | `Drop` for `CustomizedAvionics` |
-| | XPLMAvionicsScreenCallback_f | draw with Panel Graphics |
-| | XPLMAvionicsBezelCallback_f | draw with Panel Graphics |
-| | XPLMAvionicsBrightness_f | |
+| ✳️ | XPLMAvionicsScreenCallback_f | `DeviceCallbacks::new`; draw with Panel Graphics |
+| ✳️ | XPLMAvionicsBezelCallback_f | `DeviceCallbacks::draw_bezel` (`BezelLight`); draw with Panel Graphics |
+| ✳️ | XPLMAvionicsBrightness_f | `DeviceCallbacks::brightness` (`BrightnessInputs`; result clamped) |
 | | XPLMAvionicsBrowserLoadFinished_f | 🆕 |
 | | XPLMAvionicsBrowserLoadError_f | 🆕 |
-| | XPLMCreateAvionics_t | |
-| | XPLMCreateAvionics_t.contentType | 🆕 new struct field |
-| | XPLMCreateAvionics_t.windowWithChrome | 🆕 new struct field |
-| | XPLMCreateAvionics_t.browserLoadFinishedFunc | 🆕 new struct field |
-| | XPLMCreateAvionics_t.browserLoadErrorFunc | 🆕 new struct field |
-| | XPLMCreateAvionicsEx | |
-| | XPLMDestroyAvionics | |
+| ✳️ | XPLMCreateAvionics_t | filled in by `AvionicsDevice::create` from `DeviceOptions` and `DeviceCallbacks` |
+| ✳️ | XPLMCreateAvionics_t.contentType | 🆕 `DeviceOptions::content_type` (Panel Graphics only for now) |
+| ✅ | XPLMCreateAvionics_t.windowWithChrome | 🆕 `DeviceOptions::window_with_chrome` |
+| | XPLMCreateAvionics_t.browserLoadFinishedFunc | 🆕 new struct field; waits for browser (CEF) content (always null for now) |
+| | XPLMCreateAvionics_t.browserLoadErrorFunc | 🆕 new struct field; waits for browser (CEF) content (always null for now) |
+| ✅ | XPLMCreateAvionicsEx | `AvionicsDevice::create` |
+| ✳️ | XPLMDestroyAvionics | `Drop` for `AvionicsDevice` |
 | | XPLMAvionicsSetURL | 🆕 |
 | | XPLMAvionicsRefresh | 🆕 |
 | | XPLMAvionicsInjectScript | 🆕 |
@@ -274,8 +274,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ✅ | XPLMIsAvionicsPopupVisible | `AvionicsRef::is_popup_visible` |
 | ✅ | XPLMPopOutAvionics | `AvionicsRef::pop_out` |
 | ✅ | XPLMIsAvionicsPoppedOut | `AvionicsRef::is_popped_out` |
-| | XPLMSetAvionicsMappedToVR | 🆕 |
-| | XPLMIsAvionicsMappedToVR | 🆕 |
+| ✅ | XPLMSetAvionicsMappedToVR | 🆕 `AvionicsDevice::set_mapped_to_vr` (not tested in VR) |
+| ✅ | XPLMIsAvionicsMappedToVR | 🆕 `AvionicsDevice::is_mapped_to_vr` |
 | ✅ | XPLMTakeAvionicsKeyboardFocus | `AvionicsRef::take_keyboard_focus` |
 | ✅ | XPLMHasAvionicsKeyboardFocus | `AvionicsRef::has_keyboard_focus` |
 | ✅ | XPLMGetAvionicsGeometry | `AvionicsRef::geometry` |
@@ -665,7 +665,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMTouchEvent_f | `WindowCallbacks::on_touch` (closure takes a `TouchEvent`) |
 | ✅ | XPLMTouchZoneSpec_t | `TouchZone` |
 | ✅ | XPLMAccumulateTouchZone | `TouchZone::accumulate` |
-| ✅ | XPLMAvionicsSetTouchEventHandler | `BuiltInCallbacks::on_touch` |
+| ✅ | XPLMAvionicsSetTouchEventHandler | `on_touch` on `BuiltInCallbacks` and `DeviceCallbacks` |
 | ✅ | XPLMWindowSetTouchEventHandler | `WindowCallbacks::on_touch`, registered by `Window::create` |
 
 #### PANEL GRAPHICS Retained Drawing

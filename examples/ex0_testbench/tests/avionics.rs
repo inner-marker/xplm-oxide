@@ -21,6 +21,11 @@ pub fn cases() -> Vec<TestCase> {
         brightness_rheo_round_trips,
         invalid_brightness_is_refused,
         geometry_os_is_none_unless_popped_out,
+        device_is_created_and_destroyed,
+        duplicate_device_id_is_refused,
+        new_device_is_not_bound_shown_or_in_vr,
+        device_popup_shows_moves_and_hides async(5),
+        on_demand_device_draws_after_needs_drawing async(5),
     )
 }
 
@@ -201,4 +206,234 @@ fn geometry_os_is_none_unless_popped_out() -> TestResult {
         Err(AvionicsError::NotPoppedOut)
     );
     Ok(())
+}
+
+// ############################################################
+// CREATED DEVICES
+// ############################################################
+
+/// A device ID no aircraft or other plugin uses: `xplm_oxide_testbench_<suffix>`. Each test uses
+/// its own, so a failed test can't leave one behind for the next.
+fn test_device_id(suffix: &str) -> String {
+    format!("xplm_oxide_testbench_{suffix}")
+}
+
+/// Options for a 200 x 100 test device with a 20-texel bezel on every side.
+fn test_options(suffix: &str) -> DeviceOptions {
+    let mut options = DeviceOptions::new(
+        &test_device_id(suffix),
+        "xplm-oxide test bench device",
+        (200, 100),
+    );
+    options.bezel_size = (240, 140);
+    options.screen_offset = (20, 20);
+    options
+}
+
+/// A test device whose callbacks do nothing.
+fn plain_device(suffix: &str) -> Result<AvionicsDevice, String> {
+    AvionicsDevice::create(&test_options(suffix), DeviceCallbacks::new(|_| {}))
+        .map_err(|err| format!("could not create the test device: {err}"))
+}
+
+fn device_is_created_and_destroyed() -> TestResult {
+    let device = plain_device("create")?;
+    check!(!device.as_raw().is_null(), "the device's handle is null");
+    drop(device);
+    // Destroying the device frees its ID, so it can be created again.
+    let again = plain_device("create")?;
+    drop(again);
+    Ok(())
+}
+
+fn duplicate_device_id_is_refused() -> TestResult {
+    let first = plain_device("duplicate")?;
+    let second = AvionicsDevice::create(&test_options("duplicate"), DeviceCallbacks::new(|_| {}));
+    check_eq!(second.err(), Some(AvionicsError::CreateFailed));
+    drop(first);
+    Ok(())
+}
+
+fn new_device_is_not_bound_shown_or_in_vr() -> TestResult {
+    let device = plain_device("new")?;
+    check!(!device.is_bound(), "a new device says an aircraft uses it");
+    check_eq!(device.bus_volts_ratio(), None);
+    check!(
+        !device.is_popup_visible(),
+        "a new device's pop-up is visible"
+    );
+    check!(
+        !device.is_popped_out(),
+        "a new device's pop-up is popped out"
+    );
+    check!(!device.is_mapped_to_vr(), "a new device's pop-up is in VR");
+    Ok(())
+}
+
+/// Counts of a device's draw callbacks, shared with the closures.
+#[derive(Default)]
+struct DrawCounts {
+    screen: Cell<u32>,
+    bezel: Cell<u32>,
+}
+
+/// A test device that counts its screen and bezel draws.
+fn counting_device(options: &DeviceOptions) -> Result<(AvionicsDevice, Rc<DrawCounts>), String> {
+    let counts = Rc::new(DrawCounts::default());
+    let screen_counts = Rc::clone(&counts);
+    let bezel_counts = Rc::clone(&counts);
+    let callbacks = DeviceCallbacks::new(move |_| {
+        screen_counts
+            .screen
+            .set(screen_counts.screen.get().saturating_add(1));
+    })
+    .draw_bezel(move |_, _| {
+        bezel_counts
+            .bezel
+            .set(bezel_counts.bezel.get().saturating_add(1));
+    });
+    let device = AvionicsDevice::create(options, callbacks)
+        .map_err(|err| format!("could not create the test device: {err}"))?;
+    Ok((device, counts))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PopupStage {
+    /// Shown; waiting for it to be visible and drawn.
+    Showing,
+    /// Hidden; waiting for it to be hidden.
+    Hiding,
+}
+
+struct DevicePopupShowsMovesAndHides {
+    device: AvionicsDevice,
+    counts: Rc<DrawCounts>,
+    stage: PopupStage,
+}
+
+fn device_popup_shows_moves_and_hides() -> Result<Box<dyn AsyncTest>, String> {
+    let (device, counts) = counting_device(&test_options("popup"))?;
+    device.set_popup_visible(true);
+    Ok(Box::new(DevicePopupShowsMovesAndHides {
+        device,
+        counts,
+        stage: PopupStage::Showing,
+    }))
+}
+
+impl DevicePopupShowsMovesAndHides {
+    /// The pop-up is visible and has been drawn: move it, check the move, and hide it.
+    fn check_shown(&mut self) -> TestResult {
+        let shown_at = self.device.geometry();
+        log!("avionics: test device pop-up shown at {shown_at:?}\n");
+        // Move it 10 boxels right and down, keeping its size.
+        let moved = Rect::new(
+            shown_at.left.saturating_add(10),
+            shown_at.top.saturating_sub(10),
+            shown_at.right.saturating_add(10),
+            shown_at.bottom.saturating_sub(10),
+        );
+        self.device.set_geometry(moved);
+        check_eq!(self.device.geometry(), moved);
+        self.device.set_popup_visible(false);
+        self.stage = PopupStage::Hiding;
+        Ok(())
+    }
+}
+
+impl AsyncTest for DevicePopupShowsMovesAndHides {
+    fn poll(&mut self) -> Poll<TestResult> {
+        let drawn = self.counts.screen.get() > 0 && self.counts.bezel.get() > 0;
+        match self.stage {
+            PopupStage::Showing if self.device.is_popup_visible() && drawn => {
+                match self.check_shown() {
+                    Ok(()) => Poll::Pending,
+                    Err(err) => Poll::Ready(Err(err)),
+                }
+            }
+            PopupStage::Hiding if !self.device.is_popup_visible() => Poll::Ready(Ok(())),
+            PopupStage::Showing | PopupStage::Hiding => Poll::Pending,
+        }
+    }
+
+    fn progress(&self) -> Option<String> {
+        Some(match self.stage {
+            PopupStage::Showing => format!(
+                "pop-up visible: {}, screen drawn {} times, bezel drawn {} times",
+                self.device.is_popup_visible(),
+                self.counts.screen.get(),
+                self.counts.bezel.get()
+            ),
+            PopupStage::Hiding => "the pop-up hasn't hidden".to_owned(),
+        })
+    }
+}
+
+/// Frames to wait with the pop-up shown before asking for a redraw, so the draws X-Plane makes
+/// when the pop-up appears are over.
+const SETTLE_FRAMES: u32 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnDemandStage {
+    /// Counting frames until `SETTLE_FRAMES`.
+    Settling(u32),
+    /// `needs_drawing` was called when the screen had been drawn this many times.
+    Asked(u32),
+}
+
+struct OnDemandDeviceDraws {
+    device: AvionicsDevice,
+    counts: Rc<DrawCounts>,
+    stage: OnDemandStage,
+}
+
+fn on_demand_device_draws_after_needs_drawing() -> Result<Box<dyn AsyncTest>, String> {
+    let mut options = test_options("on_demand");
+    options.draw_on_demand = true;
+    let (device, counts) = counting_device(&options)?;
+    // Shown, so X-Plane has a reason to draw it.
+    device.set_popup_visible(true);
+    Ok(Box::new(OnDemandDeviceDraws {
+        device,
+        counts,
+        stage: OnDemandStage::Settling(0),
+    }))
+}
+
+impl AsyncTest for OnDemandDeviceDraws {
+    fn poll(&mut self) -> Poll<TestResult> {
+        let screen_draws = self.counts.screen.get();
+        match self.stage {
+            OnDemandStage::Settling(frames) if frames >= SETTLE_FRAMES => {
+                // Logged, not checked: how often X-Plane draws an on-demand screen unasked.
+                log!(
+                    "avionics: on-demand screen drawn {screen_draws} times in {SETTLE_FRAMES} frames without asking\n"
+                );
+                self.device.needs_drawing();
+                self.stage = OnDemandStage::Asked(screen_draws);
+                Poll::Pending
+            }
+            OnDemandStage::Settling(frames) => {
+                self.stage = OnDemandStage::Settling(frames.saturating_add(1));
+                Poll::Pending
+            }
+            OnDemandStage::Asked(before) if screen_draws > before => Poll::Ready(Ok(())),
+            OnDemandStage::Asked(_) => Poll::Pending,
+        }
+    }
+
+    fn progress(&self) -> Option<String> {
+        Some(match self.stage {
+            OnDemandStage::Settling(frames) => format!("only {frames} frames have passed"),
+            OnDemandStage::Asked(before) => {
+                format!("the screen wasn't drawn after needs_drawing (drawn {before} times before)")
+            }
+        })
+    }
+}
+
+impl Drop for OnDemandDeviceDraws {
+    fn drop(&mut self) {
+        self.device.set_popup_visible(false);
+    }
 }
