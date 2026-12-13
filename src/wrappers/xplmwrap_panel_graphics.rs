@@ -16,6 +16,12 @@
 //! window's bottom-left corner instead, or [`TransformScope::window_top_left`] to draw with a
 //! top-left origin and y growing downward (as Dear `ImGui` does).
 //!
+//! **In an avionics draw callback, panel coordinates are texels of the device's screen or bezel,**
+//! from its bottom-left corner, so no transform is needed. Those callbacks are given with
+//! [`BuiltInCallbacks`](crate::wrappers::xplmwrap_display::BuiltInCallbacks) (drawing over one of
+//! X-Plane's devices) or [`DeviceCallbacks`](crate::wrappers::xplmwrap_display::DeviceCallbacks)
+//! (a device the plugin creates); see the `ex22_avionics` example.
+//!
 //! # Example
 //!
 //! Panel Graphics calls go in a window's draw callback. The window is created in `plugin_start`
@@ -845,7 +851,10 @@ pub enum TouchAction<'a> {
     /// Begin the command on mouse-down and end it on mouse-up (`xplm_TouchZone_Command`).
     Command(&'a Command),
     /// Deliver events carrying this identifier to the handler set with
-    /// [`WindowCallbacks::on_touch`](crate::wrappers::xplmwrap_display::WindowCallbacks::on_touch)
+    /// [`WindowCallbacks::on_touch`](crate::wrappers::xplmwrap_display::WindowCallbacks::on_touch),
+    /// or for an avionics device
+    /// [`BuiltInCallbacks::on_touch`](crate::wrappers::xplmwrap_display::BuiltInCallbacks::on_touch)
+    /// or [`DeviceCallbacks::on_touch`](crate::wrappers::xplmwrap_display::DeviceCallbacks::on_touch)
     /// (`xplm_TouchZone_Identifier`).
     Identifier(i32),
 }

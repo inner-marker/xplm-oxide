@@ -11,6 +11,9 @@
 //!   and input callbacks. Aircraft show it where their OBJ names its ID; it also has a pop-up
 //!   window. Dropping it destroys the device.
 //!
+//! The `ex22_avionics` example does both: it draws over the G1000 PFD, and creates a device with a
+//! bezel, buttons, a touch zone, the mouse wheel and the keyboard.
+//!
 //! Drawing is done with Panel Graphics only; the SDK's legacy OpenGL bridge is not wrapped, and
 //! browser (CEF) content is not wrapped yet (see `PROGRESS.md`).
 //!

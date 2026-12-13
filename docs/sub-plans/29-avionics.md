@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Avionics API"). The AVIONICS API section of `XPLMDisplay.h`, drawn with Panel Graphics only, plus `XPLMAvionicsSetTouchEventHandler` from `XPLMPanelGraphics.h`, the last Panel Graphics call left.
 
-**Status: in progress.** Approved 2026-12-13 (decisions all as recommended); chunks 1 and 2 built 2026-12-13.
+**Status: in progress.** Approved 2026-12-13 (decisions all as recommended); chunks 1 to 3 built 2026-12-13; the in-sim checklist (below) is next, then chunk 4.
 
 ## What's missing
 
@@ -104,7 +104,7 @@ Inside avionics draw callbacks, Panel Graphics coordinates are texels with the o
 
 1. **Done 2026-12-13.** **Handles and built-in devices:** `DeviceId`, `AvionicsRef` and its methods, `CustomizedAvionics`, `BuiltInCallbacks`, the input callbacks, `on_touch` (the touch handler), `AvionicsError`, unit and test bench tests, `PROGRESS.md` (and the Panel Graphics touch row ✅).
 2. **Done 2026-12-13.** **Created devices:** `AvionicsDevice`, `DeviceOptions`, `DeviceCallbacks` (screen, bezel, brightness), on-demand drawing, VR, unit and test bench tests, `PROGRESS.md`.
-3. **`ex22_avionics`** (without the object), the module docs (`xplmwrap_display`, `xplmwrap_panel_graphics`), the README examples list, and the in-sim checklist.
+3. **Done 2026-12-13.** **`ex22_avionics`** (without the object), the module docs (`xplmwrap_display`, `xplmwrap_panel_graphics`), the README examples list, and the in-sim checklist.
 4. **Object binding** (decision 3): an in-sim probe with a hand-written OBJ first, then `bind_to_object` / `unbind_from_object`, the object in `ex22`, test bench tests, `PROGRESS.md`, and the checklist steps.
 
 Then: tick the Avionics API and Panel Graphics items in `docs/TODO.md` and the Priorities checklist in `PROGRESS.md`, and archive this plan.
@@ -136,5 +136,40 @@ Chunk 2:
 - **Test bench (5 more, 12 in all):** `device_is_created_and_destroyed` (the ID is free again after drop), `duplicate_device_id_is_refused`, `new_device_is_not_bound_shown_or_in_vr`, `device_popup_shows_moves_and_hides` (async, 5 s: waits for the pop-up to be visible and its screen and bezel drawn, moves it 10 boxels and checks the geometry, hides it; a pop-up briefly appears), `on_demand_device_draws_after_needs_drawing` (async, 5 s: shows the pop-up, logs how often the screen is drawn unasked in 10 frames, then checks `needs_drawing` gives a draw).
 - Not done: the planned brightness round trip on a created device, since chunk 1's `brightness_rheo_round_trips` already runs on a device the aircraft doesn't use.
 
-Notes for chunk 3: the SDK has no call to bring a popped-out pop-up back into X-Plane; check in-sim whether `set_geometry`, or hiding and showing it, does. Check that a created device's screen isn't cleared between draws (the header says so for OpenGL), and what `window_with_chrome` looks like.
+Chunk 3:
+
+- **`examples/ex22_avionics.rs`** (`required-features = ["xplm440"]`), menu **Plugins → Avionics Example**:
+  - The pilot's G1000 PFD: a red square and "xplm-oxide" at the screen's bottom-left, drawn after X-Plane; **PFD: suppress X-Plane's drawing** draws a note before X-Plane and returns `Suppress`. Screen and bezel clicks are logged and passed on. Show or hide its pop-up; log its state.
+  - Its own device, `xplm_oxide_ex22` (screen 320 x 240 in a 360 x 320 bezel): a coloured square in each screen corner (to check the orientation), a counter changed by **−** / **+** bezel buttons (hand cursor over them) and the wheel, typed keys shown on the screen, a **Tap me** touch zone, right clicks logged in texels, a brightness callback that follows the rheostat. Pop-up opened at start-up. Menu: show or hide, pop out, two ways to try to bring it back in (hide then show; set its geometry), take keyboard focus, VR on or off, log its state.
+  - Not in it: a draw-on-demand item (planned). `on_demand_device_draws_after_needs_drawing` covers it, and the device would have to be recreated to switch.
+- Docs: the Panel Graphics module docs say avionics coordinates are texels and name the two callback builders; `TouchAction::Identifier` names the avionics `on_touch` methods; the avionics module docs point to `ex22`; README examples table and the `xplm440` list.
+- `scripts/check_xplane_version.py` on the debug build: 35 SDK functions, needs XPLM 4.4.
+
+## In-sim checklist
+
+Chunks 1 to 3. Chunk 4 (object binding) adds its own steps.
+
+1. **Intended behaviour:**
+   - The 12 `avionics` test bench tests pass.
+   - The G1000 PFD shows the example's mark over X-Plane's drawing, or only the example's note when suppressed; its clicks still work and are logged.
+   - The example's device shows in its pop-up: screen the right way up (red square bottom-left), bezel buttons, touch zone, wheel, keyboard and right clicks all work, with positions in texels.
+   - Pop-out, the pop-up toggle and state logging work; VR does nothing without a headset.
+   - Disabling the plugin gives the PFD back and removes the device without a crash.
+   - Refused: the device's keys while it doesn't have focus (they go to X-Plane).
+2. **Setup:** `cargo xtask install ex0_testbench --global` and `cargo xtask install ex22_avionics --global`. The Cessna 172 SP with the G1000, any airport, engine running (so the avionics have power). X-Plane in a window.
+3. **Steps:**
+   1. Test bench → **Run all tests**. Expected: 0 failed, including the 12 `avionics` tests. A small pop-up briefly appears twice. In `Log.txt`, note the `avionics:` lines: whether a second GNS430 customization is accepted, which device the draw test used, where the test pop-up was shown, and how often the on-demand screen was drawn unasked.
+   2. In the 3-D cockpit, look at the pilot's PFD. Expected: a red square at the screen's bottom-left corner with "xplm-oxide" beside it; the PFD otherwise normal. (Screenshot.)
+   3. **PFD: show or hide the pop-up.** Expected: X-Plane's PFD pop-up opens, with the mark. Click a softkey on its bezel, then the screen. Expected: `ex22: PFD bezel click at …` and `ex22: PFD screen click at …`, and the softkey still does its job.
+   4. **PFD: suppress X-Plane's drawing (or stop).** Expected: `PFD drawing suppressed: true`; the PFD shows only the note "X-Plane's PFD drawing is suppressed" at the bottom-left. Note whether the rest of the screen is black or keeps its last picture. (Screenshot.) Same item again: the PFD is back to normal.
+   5. **PFD: log its state.** Expected: `in this aircraft true`, bus volts `Some(…)` above 0, a brightness between 0 and 1.
+   6. The **Avionics Example Display** pop-up (open at start-up; **Device: show or hide the pop-up** if not). Expected: a dark grey bezel with **−** and **+** buttons under the screen; a dark blue screen with a red square bottom-left, green bottom-right, blue top-left and white top-right; "Count: 0", "Typed:" and a grey **Tap me** button. Note where the pop-up's close and pop-out buttons are drawn (over the bezel is expected). (Screenshot.)
+   7. Click **+** three times and **−** once. Expected: "Count: 2"; the cursor is a hand over the buttons. Scroll the wheel over the screen. Expected: the count changes by one per wheel click (note which way is up).
+   8. Click **Tap me**. Expected: lighter while held, green once released; click again: grey.
+   9. Right-click the screen inside the red square, then inside the white one. Expected: `ex22: device screen (right) click at x, y (texels)` with x and y from 0 to 24 for red, x from 296 to 320 and y from 216 to 240 for white.
+   10. Type a key with the pop-up not focused. Expected: X-Plane gets it (nothing on the screen). **Device: take keyboard focus**, then type `abc 1` and one backspace. Expected: `keyboard focus: true`, and "Typed: abc " on the screen; X-Plane doesn't act on the keys. Click in the 3-D view. Expected: `ex22: the device lost keyboard focus`.
+   11. **Device: pop out.** Expected: the pop-up moves into its own OS window, drawn the same, just scaled. **Device: log its state.** Expected: `popped out true` and an OS geometry `Some(…)`. Then **Device: back into X-Plane (hide, then show)**: note the log line and whether it came back. If not, **Device: back into X-Plane (set its geometry)**: note the same. (If neither works, close the OS window with its own close button and show it again.)
+   12. **Device: VR (on or off).** Expected without a headset: `in VR: false`, and nothing moves.
+   13. **Plugins → Plugin Admin**, disable **Avionics Example**. Expected: the PFD mark disappears, the device's pop-up closes, no crash. Enable it again. Expected: the mark and the pop-up are back.
+4. **If a step fails, capture:** `Log.txt` (search `ex22:`, `avionics:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and screenshots of steps 2, 4, 6 and 11.
 

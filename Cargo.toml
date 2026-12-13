@@ -199,3 +199,9 @@ name = "ex21_windows"
 crate-type = ["cdylib"]
 # Windows need XPLM 4.4.
 required-features = ["xplm440"]
+
+[[example]]
+name = "ex22_avionics"
+crate-type = ["cdylib"]
+# Avionics drawn with Panel Graphics need XPLM 4.4.
+required-features = ["xplm440"]
