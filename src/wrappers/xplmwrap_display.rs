@@ -1,12 +1,14 @@
 //! Wrappers for the `XPLMDisplay` C header.
 //!
-//! So far: `Window`s, screen, monitor and mouse queries, the live modifier keys, and key
-//! sniffers and hot keys (in the `keys` submodule, re-exported here). Windows are drawn with Panel
-//! Graphics, the only `WindowContentType` so far; the legacy OpenGL bridge is not wrapped (see
-//! `PROGRESS.md`).
+//! So far: `Window`s, screen, monitor and mouse queries, the live modifier keys, key sniffers and
+//! hot keys (in the `keys` submodule), and cockpit devices (`AvionicsRef`, `CustomizedAvionics`,
+//! in the `avionics` submodule); both submodules are re-exported here. Windows and devices are
+//! drawn with Panel Graphics, the only `WindowContentType` so far; the legacy OpenGL bridge is not
+//! wrapped (see `PROGRESS.md`).
 //!
 //! Windows and the modifier keys require X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`); the
-//! screen, monitor and mouse queries, key sniffers and hot keys work on any X-Plane 12.
+//! screen, monitor and mouse queries, key sniffers and hot keys work on any X-Plane 12. The
+//! avionics calls need different levels; see `AvionicsRef`.
 //!
 //! The `ex21_windows` example shows window placement, monitors, gravity, resizing limits, a hot key
 //! and a key sniffer.
@@ -97,7 +99,9 @@ use core::ffi::{c_char, c_int, c_void};
 
 use xplm_oxide_sys::xplm_display;
 
+mod avionics;
 mod keys;
+pub use avionics::*;
 pub use keys::*;
 
 // Used only by windows, which need XPLM 4.4.
@@ -521,7 +525,8 @@ fn check_resizing_limits(min: (i32, i32), max: (i32, i32)) -> Result<(), WindowE
     }
 }
 
-/// A key press, or the window losing keyboard focus, passed to a window's key callback.
+/// A key press, or the loss of keyboard focus, passed to the key callback of a window or an
+/// avionics device.
 ///
 /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -533,19 +538,23 @@ pub struct KeyEvent {
     pub flags: KeyFlags,
     /// The physical key, or `None` for a code the SDK doesn't define.
     pub virtual_key: Option<VirtualKey>,
-    /// `true` when the window is losing keyboard focus; then the other fields carry no key.
+    /// `true` when the window or device is losing keyboard focus; then the other fields carry no
+    /// key.
     pub losing_focus: bool,
 }
 
-/// A mouse wheel event, passed to a window's wheel callback.
+/// A mouse wheel event, passed to the wheel callback of a window or an avionics device.
+///
+/// The position is in the callback's coordinates: global desktop boxels for a window, texels of the
+/// screen or bezel for an avionics device.
 ///
 /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg(feature = "xplm440")]
 pub struct MouseWheel {
-    /// Mouse position, in global desktop boxels.
+    /// Mouse position (see the type's docs for the units).
     pub x: i32,
-    /// Mouse position, in global desktop boxels.
+    /// Mouse position (see the type's docs for the units).
     pub y: i32,
     /// Which wheel: `0` is vertical, `1` is horizontal.
     pub wheel: i32,
@@ -1094,6 +1103,45 @@ fn c_char_to_u8(value: c_char) -> u8 {
     u8::from_ne_bytes(value.to_ne_bytes())
 }
 
+/// A [`KeyEvent`] from the arguments of an SDK key callback (windows and avionics devices).
+#[cfg(feature = "xplm440")]
+fn key_event(
+    key: c_char,
+    flags: XPLMKeyFlags,
+    virtual_key: c_char,
+    losing_focus: c_int,
+) -> KeyEvent {
+    KeyEvent {
+        key: c_char_to_u8(key),
+        flags: KeyFlags::from(flags),
+        virtual_key: VirtualKey::from_event_byte(c_char_to_u8(virtual_key)),
+        losing_focus: losing_focus != 0,
+    }
+}
+
+/// A [`TouchEvent`] from the arguments of an `XPLMTouchEvent_f` (windows and avionics devices), or
+/// `None` for a mouse status the SDK doesn't define.
+#[cfg(feature = "xplm440")]
+fn touch_event(
+    identifier: c_int,
+    status: XPLMMouseStatus,
+    x: c_int,
+    y: c_int,
+    dx: c_int,
+    dy: c_int,
+    button: c_int,
+) -> Option<TouchEvent> {
+    Some(TouchEvent {
+        identifier,
+        status: MouseStatus::from_raw(status)?,
+        x,
+        y,
+        dx,
+        dy,
+        button,
+    })
+}
+
 /// Shared body of the left- and right-click trampolines.
 #[cfg(feature = "xplm440")]
 fn handle_click(
@@ -1125,17 +1173,8 @@ unsafe extern "C" fn touch_trampoline(
     button: c_int,
     refcon: *mut c_void,
 ) {
-    let Some(status) = MouseStatus::from_raw(status) else {
+    let Some(event) = touch_event(identifier, status, x, y, dx, dy, button) else {
         return;
-    };
-    let event = TouchEvent {
-        identifier,
-        status,
-        x,
-        y,
-        dx,
-        dy,
-        button,
     };
     with_callbacks(refcon, (), |callbacks| {
         if let Some(callback) = callbacks.touch.as_mut() {
@@ -1222,12 +1261,7 @@ unsafe extern "C" fn key_trampoline(
     refcon: *mut c_void,
     losing_focus: c_int,
 ) {
-    let event = KeyEvent {
-        key: c_char_to_u8(key),
-        flags: KeyFlags::from(flags),
-        virtual_key: VirtualKey::from_event_byte(c_char_to_u8(virtual_key)),
-        losing_focus: losing_focus != 0,
-    };
+    let event = key_event(key, flags, virtual_key, losing_focus);
     with_callbacks(refcon, (), |callbacks| {
         if let Some(callback) = callbacks.key.as_mut() {
             callback(WindowRef { id }, event);

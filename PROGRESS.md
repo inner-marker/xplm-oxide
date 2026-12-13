@@ -43,14 +43,14 @@ From the SDK release notes:
 	- [x] Setting position
 	- [x] Coordinate spaces and `XPLMCreateInstanceEx` 🆕
 	- [x] Dataref and array dataref handling for instances
-- [~] [XPLMPanelGraphics](https://developer.x-plane.com/sdk/XPLMPanelGraphics/) 🆕 (all wrapped except `XPLMAvionicsSetTouchEventHandler`, which waits for the avionics wrapper; see `examples/ex12_panel_graphics.rs`)
+- [x] [XPLMPanelGraphics](https://developer.x-plane.com/sdk/XPLMPanelGraphics/) 🆕 (see `examples/ex12_panel_graphics.rs`)
 	- The native drawing API for avionics and windows. See [Notes on Drawing](#notes-on-drawing).
 	- [x] Primitives
 	- [x] Fonts
 	- [x] Texture atlas
 	- [x] Radar texture
 	- [x] Transform / scissors / masks
-	- [~] Hot (touch) zones (all but `XPLMAvionicsSetTouchEventHandler`, which needs the avionics wrapper)
+	- [x] Hot (touch) zones (the avionics touch handler is `BuiltInCallbacks::on_touch`)
 	- [x] Retained drawing
 	- [x] Synthetic vision
 	- [x] Map display
@@ -233,18 +233,18 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| | XPLMDeviceID | |
-| | XPLMAvionicsCallback_f | draw with Panel Graphics |
-| | XPLMAvionicsMouse_f | |
-| | XPLMAvionicsMouseWheel_f | |
-| | XPLMAvionicsCursor_f | |
-| | XPLMAvionicsKeyboard_f | |
-| | XPLMAvionicsID | |
-| | XPLMCustomizeAvionics_t | |
-| | XPLMCustomizeAvionics_t.contentType | 🆕 new struct field |
-| | XPLMRegisterAvionicsCallbacksEx | |
-| | XPLMGetAvionicsHandle | |
-| | XPLMUnregisterAvionicsCallbacks | |
+| ✅ | XPLMDeviceID | `DeviceId` enum (`Mcdu3` behind `xplm430`) |
+| ✳️ | XPLMAvionicsCallback_f | `BuiltInCallbacks::draw_before` (returns `BuiltInDrawing`) and `draw_after`; draw with Panel Graphics |
+| ✳️ | XPLMAvionicsMouse_f | `BuiltInCallbacks::on_screen_click`, `on_screen_right_click`, `on_bezel_click`, `on_bezel_right_click` |
+| ✳️ | XPLMAvionicsMouseWheel_f | `BuiltInCallbacks::on_screen_wheel`, `on_bezel_wheel` (`MouseWheel`) |
+| ✳️ | XPLMAvionicsCursor_f | `BuiltInCallbacks::on_screen_cursor`, `on_bezel_cursor` |
+| ✳️ | XPLMAvionicsKeyboard_f | `BuiltInCallbacks::on_key` (`KeyEvent`) |
+| ✅ | XPLMAvionicsID | `AvionicsRef` (copyable handle); `CustomizedAvionics` derefs to it |
+| ✳️ | XPLMCustomizeAvionics_t | filled in by `CustomizedAvionics::register` from `BuiltInCallbacks` |
+| ✳️ | XPLMCustomizeAvionics_t.contentType | 🆕 always Panel Graphics (browser content isn't valid here; OpenGL not planned) |
+| ✅ | XPLMRegisterAvionicsCallbacksEx | `CustomizedAvionics::register` |
+| ✅ | XPLMGetAvionicsHandle | `AvionicsRef::built_in` |
+| ✳️ | XPLMUnregisterAvionicsCallbacks | `Drop` for `CustomizedAvionics` |
 | | XPLMAvionicsScreenCallback_f | draw with Panel Graphics |
 | | XPLMAvionicsBezelCallback_f | draw with Panel Graphics |
 | | XPLMAvionicsBrightness_f | |
@@ -264,24 +264,24 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMAvionicsAddBrowserFunction | 🆕 |
 | | XPLMSetObjectAvionics | 🆕 binds an avionics display to a 3-d object (EFBs, etc.) |
 | | XPLMClearObjectAvionics | 🆕 |
-| | XPLMIsAvionicsBound | |
-| | XPLMSetAvionicsBrightnessRheo | |
-| | XPLMGetAvionicsBrightnessRheo | |
-| | XPLMGetAvionicsBusVoltsRatio | |
-| | XPLMIsCursorOverAvionics | |
-| | XPLMAvionicsNeedsDrawing | |
-| | XPLMSetAvionicsPopupVisible | |
-| | XPLMIsAvionicsPopupVisible | |
-| | XPLMPopOutAvionics | |
-| | XPLMIsAvionicsPoppedOut | |
+| ✅ | XPLMIsAvionicsBound | `AvionicsRef::is_bound` |
+| ✅ | XPLMSetAvionicsBrightnessRheo | `AvionicsRef::set_brightness_rheo` (clamped; NaN refused) |
+| ✅ | XPLMGetAvionicsBrightnessRheo | `AvionicsRef::brightness_rheo` |
+| ✅ | XPLMGetAvionicsBusVoltsRatio | `AvionicsRef::bus_volts_ratio` (`None` when not bound) |
+| ✅ | XPLMIsCursorOverAvionics | `AvionicsRef::cursor_position` |
+| ✅ | XPLMAvionicsNeedsDrawing | `AvionicsRef::needs_drawing` |
+| ✅ | XPLMSetAvionicsPopupVisible | `AvionicsRef::set_popup_visible` |
+| ✅ | XPLMIsAvionicsPopupVisible | `AvionicsRef::is_popup_visible` |
+| ✅ | XPLMPopOutAvionics | `AvionicsRef::pop_out` |
+| ✅ | XPLMIsAvionicsPoppedOut | `AvionicsRef::is_popped_out` |
 | | XPLMSetAvionicsMappedToVR | 🆕 |
 | | XPLMIsAvionicsMappedToVR | 🆕 |
-| | XPLMTakeAvionicsKeyboardFocus | |
-| | XPLMHasAvionicsKeyboardFocus | |
-| | XPLMGetAvionicsGeometry | |
-| | XPLMSetAvionicsGeometry | |
-| | XPLMGetAvionicsGeometryOS | |
-| | XPLMSetAvionicsGeometryOS | |
+| ✅ | XPLMTakeAvionicsKeyboardFocus | `AvionicsRef::take_keyboard_focus` |
+| ✅ | XPLMHasAvionicsKeyboardFocus | `AvionicsRef::has_keyboard_focus` |
+| ✅ | XPLMGetAvionicsGeometry | `AvionicsRef::geometry` |
+| ✅ | XPLMSetAvionicsGeometry | `AvionicsRef::set_geometry` |
+| ✅ | XPLMGetAvionicsGeometryOS | `AvionicsRef::geometry_os` (`None` unless popped out) |
+| ✅ | XPLMSetAvionicsGeometryOS | `AvionicsRef::set_geometry_os` (refused unless popped out) |
 
 #### WINDOW API
 
@@ -665,7 +665,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMTouchEvent_f | `WindowCallbacks::on_touch` (closure takes a `TouchEvent`) |
 | ✅ | XPLMTouchZoneSpec_t | `TouchZone` |
 | ✅ | XPLMAccumulateTouchZone | `TouchZone::accumulate` |
-| | XPLMAvionicsSetTouchEventHandler | waits for the avionics wrapper |
+| ✅ | XPLMAvionicsSetTouchEventHandler | `BuiltInCallbacks::on_touch` |
 | ✅ | XPLMWindowSetTouchEventHandler | `WindowCallbacks::on_touch`, registered by `Window::create` |
 
 #### PANEL GRAPHICS Retained Drawing
