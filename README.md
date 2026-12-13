@@ -74,7 +74,7 @@ The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `L
 | --- | --- | --- | --- |
 | `xplm410` | on | Wrappers new in XPLM 4.1: the FMS flight plan functions. | X-Plane 12.1.0 |
 | `xplm420` | on | XPLM 4.2: double-precision instance positions, instance auto-shift, the extra cursors, setting the weather (`update_weather`) and the layered fields of `WeatherInfo`. Turns on `xplm410`. | X-Plane 12.3.0 |
-| `xplm430` | on | XPLM 4.3: `init_flight` / `update_flight` from a typed `Flight` description (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. | X-Plane 12.4.0 |
+| `xplm430` | on | XPLM 4.3: `init_flight` / `update_flight` from a typed `Flight` description, or from raw JSON (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. | X-Plane 12.4.0 |
 | `xplm440` | on | XPLM 4.4: Panel Graphics, `Window`, multi-object instances and coordinate spaces, `get_modifier_keys`, `reload_this_plugin`. Turns on `xplm430`. | X-Plane 12.4.4 |
 | `imgui` | off | [Dear ImGui](https://github.com/ocornut/imgui) windows in X-Plane: `ImguiWindow` in the `xplm_oxide::imgui` module. Drawing, mouse and keyboard input (with X-Plane's keyboard-focus conventions), fonts and style; see `examples/ex11_imgui.rs`. Background: [Phase 4 of the test bench plan](docs/sub-plans/archive/01-testbench.md#phase-4--dear-imgui-ui-). Turns on `xplm440`. | X-Plane 12.4.4, and a C++ compiler: the feature builds Dear ImGui from source. |
 

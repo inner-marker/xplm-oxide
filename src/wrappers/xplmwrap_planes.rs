@@ -164,9 +164,7 @@ impl From<FlightError> for InitFlightError {
 /// Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
 #[cfg(feature = "xplm430")]
 pub fn init_flight(flight: &Flight) -> Result<(), InitFlightError> {
-    let json = json_cstring(&flight.to_json()?)?;
-    // SAFETY: a valid C string for the call; X-Plane parses it before returning.
-    init_result(unsafe { xplmplanes::XPLMInitFlight(json.as_ptr()) })
+    init_flight_json(&flight.to_json()?)
 }
 
 /// Change the current flight: weight, engines, time or weather (`XPLMUpdateFlight`).
@@ -180,13 +178,70 @@ pub fn init_flight(flight: &Flight) -> Result<(), InitFlightError> {
 /// Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
 #[cfg(feature = "xplm430")]
 pub fn update_flight(update: &FlightUpdate) -> Result<(), InitFlightError> {
-    let json = json_cstring(&update.to_json()?)?;
+    update_flight_json(&update.to_json()?)
+}
+
+/// Start a new flight from Laminar's JSON, passed to X-Plane as it is (`XPLMInitFlight`).
+///
+/// Prefer [`init_flight`], which checks a typed [`Flight`] first. This is for keys the types don't
+/// cover yet, e.g. ones X-Plane reads that Laminar's
+/// [format page](https://developer.x-plane.com/article/flight-initialization-api/) doesn't list.
+/// Nothing is checked here: X-Plane parses the JSON, and refuses it (with its reason in `Log.txt`,
+/// or the plugin's error callback) if it's malformed. X-Plane may also **ignore a key it doesn't
+/// know** without saying so.
+///
+/// Only call it where the [module docs](self) allow (e.g. a menu or command handler).
+///
+/// # Errors
+///
+/// - [`InitFlightError::Flight`] with [`FlightError::Json`] if `json` contains a NUL byte; X-Plane
+///   isn't called.
+/// - [`InitFlightError::XPlane`] if X-Plane refuses it (`Invalid` for malformed JSON or an unknown
+///   value). The current flight carries on.
+/// - [`InitFlightError::Unknown`] for a result code this crate doesn't know.
+///
+/// Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
+///
+/// # Examples
+///
+/// ```no_run
+/// # use xplm_oxide::prelude::*;
+/// # fn main() -> Result<(), InitFlightError> {
+/// init_flight_json(
+///     r#"{"aircraft": {"path": "Aircraft/Laminar Research/Boeing 737-800/b738.acf"},
+///         "ramp_start": {"airport_id": "KPDX", "ramp": "A1"}}"#,
+/// )?; // from a menu or command handler
+/// # Ok(())
+/// # }
+/// ```
+#[cfg(feature = "xplm430")]
+pub fn init_flight_json(json: &str) -> Result<(), InitFlightError> {
+    let json = json_cstring(json)?;
+    // SAFETY: a valid C string for the call; X-Plane parses it before returning.
+    init_result(unsafe { xplmplanes::XPLMInitFlight(json.as_ptr()) })
+}
+
+/// Change the current flight from Laminar's JSON, passed to X-Plane as it is (`XPLMUpdateFlight`).
+///
+/// Prefer [`update_flight`]. As for [`init_flight_json`], nothing is checked here, and X-Plane
+/// may ignore a key it doesn't know. The aircraft and start can't be changed this way.
+///
+/// Only call it where the [module docs](self) allow.
+///
+/// # Errors
+///
+/// As for [`init_flight_json`].
+///
+/// Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
+#[cfg(feature = "xplm430")]
+pub fn update_flight_json(json: &str) -> Result<(), InitFlightError> {
+    let json = json_cstring(json)?;
     // SAFETY: a valid C string for the call; X-Plane parses it before returning.
     init_result(unsafe { xplmplanes::XPLMUpdateFlight(json.as_ptr()) })
 }
 
-/// The JSON as a C string. `serde_json` escapes a NUL in any string as `\u0000`, so the JSON
-/// itself never contains one; the error is kept rather than assumed away.
+/// The JSON as a C string. JSON from the typed descriptions never contains a NUL (`serde_json`
+/// escapes one in a string as `\u0000`), but JSON given to the raw functions might.
 #[cfg(feature = "xplm430")]
 fn json_cstring(json: &str) -> Result<CString, InitFlightError> {
     CString::new(json).map_err(|err| InitFlightError::Flight(FlightError::Json(err.to_string())))
@@ -649,6 +704,20 @@ mod tests {
             Err(InitFlightError::XPlane(InitResult::MissingAirport))
         );
         assert_eq!(init_result(99), Err(InitFlightError::Unknown(99)));
+    }
+
+    #[cfg(feature = "xplm430")]
+    #[test]
+    fn raw_json_with_a_nul_is_refused_before_x_plane_is_called() {
+        let with_nul = "{\"weather\": \"use_real_weather\"}\0";
+        assert!(matches!(
+            init_flight_json(with_nul),
+            Err(InitFlightError::Flight(FlightError::Json(_)))
+        ));
+        assert!(matches!(
+            update_flight_json(with_nul),
+            Err(InitFlightError::Flight(FlightError::Json(_)))
+        ));
     }
 
     #[cfg(feature = "xplm430")]

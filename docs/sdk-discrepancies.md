@@ -32,6 +32,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 18 | `XPLMDisableAIForPlane` freeze | Hang | Suspected | After reproducing |
 | 19 | Message 116 (`0x74`) | Undocumented | Seen | Yes (docs) |
 | 20 | `XPLMRegisterHotKey` flags | Undocumented | Confirmed | Yes (docs) |
+| 21 | `XPLMInitFlight` / `XPLMUpdateFlight` JSON format | Spec page wrong | Confirmed | Yes |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -242,6 +243,32 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Found by:** [plan 27](sub-plans/archive/27-window-api.md), in-sim run 2: `ex21_windows` with a key sniffer logging the same key presses (2026-12-11). `HotKey::register` documents it.
 
 **Status:** confirmed. Worth a sentence in the header.
+
+## 21. The flight JSON page and X-Plane's parser disagree
+
+**Header** (`XPLMPlanes.h`, `XPLMInitFlight` and `XPLMUpdateFlight`): "The flight config is provided as json string. See https://developer.x-plane.com/article/flight-initialization-api/ for the JSON format specification." So the page is the specification. (Page version X-Plane 12.4.0, last updated 2026-07-28.)
+
+**Observed:** the page and X-Plane 12.4.4 disagree. Each row was sent both ways through `init_flight_json` / `update_flight_json`, and the result read from X-Plane's return code, its reason in `Log.txt`, and datarefs (X-Plane **silently ignores** a key it doesn't know, so "accepted" alone proves nothing).
+
+| Page | What X-Plane does |
+|---|---|
+| `lle_air_start.speed_enum` | **Refused:** "It is required to either have a 'speed_in_meters_per_second' or a 'speed_mode' field". `speed_mode` works. |
+| custom weather `altimeter_setting_in_hpa` | **Ignored** (sea-level pressure stayed at the default). `altimeter_setting_in_mbar` works (970 gave 97030 Pa). |
+| wind layer `turbulence_ratio` | **Ignored** (turbulence stayed 0). `clear_air_turbulence_ratio` works (0.9 gave `sim/weather/region/turbulence[0]` 0.9). |
+| cloud type `cumulunimbus` | **Refused:** "Valid options are: 'cirrus', 'stratus', 'cumulus' or 'cumulonimbus'". |
+| a custom `definition` on its own (the page's example) | **Refused:** every scenario field (`vertical_speed_in_thermal_in_feet_per_minute`, `wave_height_in_meters`, `wave_direction_in_degrees`, `terrain_state`, `variation_across_region_percentage`, `evolution_over_time_enum`) is required with any definition. |
+| `failures.fix_everything` optional, default true | **Required:** "fix_everything field is missing". |
+| a failure's `value` (no rule given) | Required for `fail_mean_time_in_hours` ("Required key 'value' not found"); not needed for `inoperative`, `always_work` or `fail_at_command_trigger`. |
+| `weight`: only the arrays are listed as required | Both arrays are required **in an update too**, even to change only another weight field. |
+| `formation_aircraft` | **Ignored**, in an init and in an update. The parser knows a `formation` key, but refuses a plain aircraft spec there ("aircraft spec is missing path member: null"), and accepts `{"aircraft": {…}}` without loading anything: with AI aircraft at 0 the count stayed 1; with 1, the AI slot kept its own model (a Cessna 172 was asked for). **No form found that gives a formation aircraft.** |
+
+Where the page is right: failure names are the short ones (`fuel_water`; the dataref-style `rel_fuel_water` is silently ignored); `clear_incursion` needs no aircraft; real weather works both as `"weather": "use_real_weather"` and as `{"use_real_weather": true}`; `ai_aircraft` and `weapons` work in an update (a Sidewinder appeared on the F-14).
+
+The executable (found with `strings`) also reads keys the page doesn't list: `livery_index`, `start_with_running_engines`, `legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters`, `slung_weight_in_kilograms`, and real weather's `time_source` (`sim_clock` / `real_world`). Not tried; in [TODO](TODO.md).
+
+**Found by:** [plan 28](sub-plans/28-flight-description.md), the `ex15_planes` probe, runs 1–4 (2026-12-13). Plan 14's in-sim run probably hit the first row: its "New flight: in the air near KSEA" left no line in `Log.txt`.
+
+**Status:** confirmed. Worth reporting: the speed key, the ignored keys and the formation aircraft make the page unusable as written for those sections.
 
 ## Reported
 

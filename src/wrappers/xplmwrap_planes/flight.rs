@@ -129,6 +129,9 @@ pub enum RunwayTow {
 }
 
 /// The speed for an air start: a number, or one of X-Plane's presets for the aircraft.
+///
+/// A preset is sent as `speed_mode`, the key X-Plane reads. Laminar's format page says
+/// `speed_enum`, which X-Plane 12.4.4 refuses (see `docs/sdk-discrepancies.md`, entry 21).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AirStartSpeed {
     /// Metres per second.
@@ -481,7 +484,8 @@ pub enum FlightError {
         /// The field, e.g. `"start.airport_id"`.
         field: &'static str,
     },
-    /// The JSON couldn't be written (shouldn't happen once the checks pass).
+    /// The JSON couldn't be written (shouldn't happen once the checks pass), or JSON given to
+    /// `init_flight_json` / `update_flight_json` contains a NUL byte.
     Json(String),
 }
 
@@ -801,8 +805,10 @@ struct WireAirStart {
     heading_true: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     speed_in_meters_per_second: Option<f64>,
+    /// Laminar's page calls this `speed_enum`, but X-Plane refuses that and reads `speed_mode`
+    /// (SDK discrepancy 21).
     #[serde(skip_serializing_if = "Option::is_none")]
-    speed_enum: Option<&'static str>,
+    speed_mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pitch_in_degrees: Option<f64>,
 }
@@ -898,14 +904,14 @@ impl WireFlight {
                 speed,
                 pitch_degrees,
             } => {
-                let (speed_in_meters_per_second, speed_enum) = air_speed(*speed);
+                let (speed_in_meters_per_second, speed_mode) = air_speed(*speed);
                 self.lle_air_start = Some(WireAirStart {
                     latitude: *latitude,
                     longitude: *longitude,
                     elevation_in_meters: *elevation_m_msl,
                     heading_true: *heading_true,
                     speed_in_meters_per_second,
-                    speed_enum,
+                    speed_mode,
                     pitch_in_degrees: *pitch_degrees,
                 });
             }
@@ -1221,7 +1227,7 @@ mod tests {
                 .map(|json| parsed(&json)["lle_air_start"].clone()),
             Ok(json!({
                 "latitude": 47.5, "longitude": -122.3, "elevation_in_meters": 1500.0,
-                "heading_true": 90.0, "speed_enum": "cruise"
+                "heading_true": 90.0, "speed_mode": "cruise"
             }))
         );
         let boat = Flight::new(
@@ -1250,6 +1256,40 @@ mod tests {
                 .map(|json| parsed(&json)["runway_start"]["tow_type"].clone()),
             Ok(json!("tug"))
         );
+    }
+
+    /// Laminar's page says `speed_enum`, which X-Plane 12.4.4 refuses; it reads `speed_mode`
+    /// (SDK discrepancy 21).
+    #[test]
+    fn preset_air_speed_is_sent_as_speed_mode() {
+        for (speed, name) in [
+            (AirStartSpeed::ShortFieldApproach, "short_field_approach"),
+            (AirStartSpeed::NormalApproach, "normal_approach"),
+            (AirStartSpeed::Cruise, "cruise"),
+        ] {
+            let flight = Flight::new(
+                c172(),
+                FlightStart::AirLatLon {
+                    latitude: 47.5,
+                    longitude: -122.3,
+                    elevation_m_msl: 1500.0,
+                    heading_true: 90.0,
+                    speed,
+                    pitch_degrees: None,
+                },
+            );
+            let start = flight
+                .to_json()
+                .map(|json| parsed(&json)["lle_air_start"].clone());
+            assert_eq!(
+                start.as_ref().map(|start| start["speed_mode"].clone()),
+                Ok(json!(name))
+            );
+            assert_eq!(
+                start.map(|start| start.get("speed_enum").is_none()),
+                Ok(true)
+            );
+        }
     }
 
     #[test]

@@ -747,8 +747,8 @@ See [Notes on Drawing](#notes-on-drawing).
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
 | ✅ | XPLMInitResult | `InitResult` (`raw_enum!`); `InitFlightError` |
-| ✅ | XPLMInitFlight | `init_flight(&Flight)`: typed description, checked, serialized to Laminar's JSON |
-| ✅ | XPLMUpdateFlight | `update_flight(&FlightUpdate)` |
+| ✅ | XPLMInitFlight | `init_flight(&Flight)`: typed description, checked, serialized to Laminar's JSON; `init_flight_json(&str)` passes JSON as it is |
+| ✅ | XPLMUpdateFlight | `update_flight(&FlightUpdate)`; `update_flight_json(&str)` |
 | ✅ | XPLMSetUsersAircraft | `set_users_aircraft(&Path)` (full path) |
 | ✅ | XPLMPlaceUserAtAirport | `place_user_at_airport` |
 | ✅ | XPLMPlaceUserAtLocation | `place_user_at_location` |
