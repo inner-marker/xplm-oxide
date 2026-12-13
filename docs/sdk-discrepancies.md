@@ -261,14 +261,15 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | a failure's `value` (no rule given) | Required for `fail_mean_time_in_hours` ("Required key 'value' not found"); not needed for `inoperative`, `always_work` or `fail_at_command_trigger`. |
 | `weight`: only the arrays are listed as required | Both arrays are required **in an update too**, even to change only another weight field. |
 | `formation_aircraft` | **Ignored**, in an init and in an update. The parser knows a `formation` key, but refuses a plain aircraft spec there ("aircraft spec is missing path member: null"), and accepts `{"aircraft": {…}}` without loading anything: with AI aircraft at 0 the count stayed 1; with 1, the AI slot kept its own model (a Cessna 172 was asked for). **No form found that gives a formation aircraft.** |
+| `incursion` types `runway_incursion_execute` and `clear_incursion` (no rule for when they run) | **Suspected no effect.** `runway_incursion_arm` works: it loads the aircraft into an AI slot on the ground, holding short of the runway. `runway_incursion_execute` was accepted three times (the user on the runway, then twice on a 3 nm final) and the aircraft never entered the runway; `clear_incursion` was accepted and the aircraft stayed. The incursion failure datarefs (`rel_rwy_incursion_1`, `_2`) stayed 0 throughout. Maybe execute needs a condition the page doesn't give. |
 
 Where the page is right: failure names are the short ones (`fuel_water`; the dataref-style `rel_fuel_water` is silently ignored); `clear_incursion` needs no aircraft; real weather works both as `"weather": "use_real_weather"` and as `{"use_real_weather": true}`; `ai_aircraft` and `weapons` work in an update (a Sidewinder appeared on the F-14).
 
 The executable (found with `strings`) also reads keys the page doesn't list: `livery_index`, `start_with_running_engines`, `legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters`, `slung_weight_in_kilograms`, and real weather's `time_source` (`sim_clock` / `real_world`). Not tried; in [TODO](TODO.md).
 
-**Found by:** [plan 28](sub-plans/28-flight-description.md), the `ex15_planes` probe, runs 1–4 (2026-12-13). Plan 14's in-sim run probably hit the first row: its "New flight: in the air near KSEA" left no line in `Log.txt`.
+**Found by:** [plan 28](sub-plans/archive/28-flight-description.md), the `ex15_planes` probe, runs 1–4, and its in-sim checklist (2026-12-13). Plan 14's in-sim run probably hit the first row: its "New flight: in the air near KSEA" left no line in `Log.txt`.
 
-**Status:** confirmed. Worth reporting: the speed key, the ignored keys and the formation aircraft make the page unusable as written for those sections.
+**Status:** confirmed, except the incursion row (suspected: retry in [TODO](TODO.md)). Worth reporting: the speed key, the ignored keys and the formation aircraft make the page unusable as written for those sections.
 
 ## Reported
 

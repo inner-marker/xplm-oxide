@@ -1,18 +1,18 @@
 # The rest of the flight description
 
-**Status:** approved scope (2026-12-13): everything on Laminar's page.
+**Status:** done (2026-12-13); in-sim checklist passed (incursion execute and clear: no visible effect, retried later from the TODO). Scope: everything on Laminar's page but the formation aircraft (decision 5).
 
 | Chunk | Status |
 |---|---|
 | 1. In-sim probe | Done (2026-12-13): runs 1–4; discrepancy 21 confirmed |
 | 2. Fix the existing keys | Done (2026-12-13): preset air speeds are sent as `speed_mode`; test `preset_air_speed_is_sent_as_speed_mode`. In-sim: `ex15`'s **New flight: in the air near KSEA** goes on the chunk 7 checklist (probe A2 already showed X-Plane accepts this JSON) |
-| 3. Weight | Next |
-| 4. Failures and weapons | Not started |
-| 5. AI and incursion aircraft | Not started |
-| 6. Custom weather | Not started |
-| 7. Example, docs, in-sim checklist | Not started |
+| 3. Weight | Done (2026-12-13): `FlightWeight` is `#[non_exhaustive]` with `FlightWeight::new(payload, fuel)` (breaking) and gains external tanks, JATO, jettisonable, shiftable, de-ice holdover and fluid, oxygen pressure and `SlungLoad`; tests `every_weight_field_matches_the_spec`, `weight_always_has_both_lists`, `negative_or_unnamed_loads_are_refused`. In-sim (chunk 7): a slung load, to find what `obj_path` is relative to |
+| 4. Failures and weapons | Done (2026-12-13): `Failures` (`new(fix_everything)`, always sent), `Failure` (`new(name, mode)`), `FailureMode` (a value only on the timed and threshold modes), `Weapon` (`new(hardpoint, file_name)`); `weapons` and `failures` on `Flight` and `FlightUpdate`, sharing one check-and-write path (`Shared`). Tests `failures_and_weapons_match_the_spec`, `untimed_failures_have_no_value`, `bad_failures_and_weapons_are_refused`. In-sim (chunk 7): a timed failure through the typed API; the dataref values 1–4 that `FailureMode`'s docs give (0, 5 and 6 were seen in the probe) |
+| 5. AI and incursion aircraft | Done (2026-12-13): `AiAircraft` (`new(aircraft, mission)`), `AiMission`, `Incursion` (`Clear` carries no aircraft); `ai_aircraft` and `incursion` on `Flight` and `FlightUpdate`; module docs say why formation is left out. Tests `ai_aircraft_and_incursion_match_the_spec`, `clearing_an_incursion_sends_no_aircraft`, `other_aircraft_need_a_path`. In-sim (chunk 7): a combat-team AI aircraft and a runway incursion (arm, execute, clear) |
+| 6. Custom weather | Done (2026-12-13): `WeatherDefinition::Custom(CustomWeather)` (`WeatherDefinition` loses `Copy` / `Eq`); `CustomWeather::new(lat, lon, elevation, visibility)`, `FlightCloudLayer` (≤ 3), `CloudType`, `FlightWindLayer` (≤ 13); `WeatherScenario` is `#[non_exhaustive]` with `WeatherScenario::new(definition)` (calm defaults) and `FlightWeather` `#[non_exhaustive]` (breaking). The layer types have a `Flight` prefix: the weather module already has `CloudLayer` / `WindLayer` (different units). Sent with X-Plane's names: `altimeter_setting_in_mbar`, `clear_air_turbulence_ratio`, `cumulonimbus`. Tests `custom_weather_uses_x_planes_names`, `cumulonimbus_is_spelled_as_x_plane_reads_it`, `bad_custom_weather_is_refused`. In-sim (chunk 7): a custom weather update (cloud, pressure, wind, turbulence datarefs) |
+| 7. Example, docs, in-sim checklist | Done (2026-12-13): the probe is removed; `ex15`'s **Flight description** submenu uses the typed API; README, `PROGRESS.md`, TODO; [in-sim checklist](#in-sim-checklist) passed |
 
-Plan [14](archive/14-planes.md) wrapped `XPLMInitFlight` / `XPLMUpdateFlight` with typed `Flight` / `FlightUpdate` structs for part of Laminar's [flight initialization format](https://developer.x-plane.com/article/flight-initialization-api/). This plan adds the rest: failures, weapons, AI / formation / incursion aircraft, custom weather (clouds and wind layers), the slung load and the other weight fields.
+Plan [14](14-planes.md) wrapped `XPLMInitFlight` / `XPLMUpdateFlight` with typed `Flight` / `FlightUpdate` structs for part of Laminar's [flight initialization format](https://developer.x-plane.com/article/flight-initialization-api/). This plan adds the rest: failures, weapons, AI / formation / incursion aircraft, custom weather (clouds and wind layers), the slung load and the other weight fields.
 
 All of it is behind `xplm430`, like the rest of `xplmwrap_planes/flight.rs`. No new SDK symbols, so `PROGRESS.md` only gets a note.
 
@@ -35,7 +35,7 @@ Laminar's page (X-Plane 12.4.0, last updated 2026-07-28) and the X-Plane 12.4.4 
 | A custom weather definition has no scenario fields | The parser requires `definition` plus all six scenario fields | New: a custom definition goes **inside** `WeatherScenario` |
 | (not on the page) | `livery_index`, `start_with_running_engines`, `legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters`, `slung_weight_in_kilograms`, `time_source` | Not wrapped (decision 3) |
 
-These are recorded, as suspected, in [SDK discrepancy 21](../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree). The probe confirms or clears each row, and the entry is updated with the results. **Rule for the wrappers:** the types follow the page; where the probe shows the page is wrong, the wire format follows what X-Plane accepts, and the item's doc comment and the discrepancy entry say so.
+These are recorded, as suspected, in [SDK discrepancy 21](../../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree). The probe confirms or clears each row, and the entry is updated with the results. **Rule for the wrappers:** the types follow the page; where the probe shows the page is wrong, the wire format follows what X-Plane accepts, and the item's doc comment and the discrepancy entry say so.
 
 ## The new types (sketch)
 
@@ -76,12 +76,12 @@ Custom(CustomWeather),
 pub struct CustomWeather {                    // #[non_exhaustive], CustomWeather::new(lat, lon, elev, vis)
     pub latitude, longitude, elevation_m, visibility_km: f64,
     pub temperature_c, altimeter_mbar, precipitation_ratio: Option<f64>,
-    pub clouds: Vec<CloudLayer>,              // at most 3
-    pub wind: Vec<WindLayer>,                 // at most 13
+    pub clouds: Vec<FlightCloudLayer>,              // at most 3
+    pub wind: Vec<FlightWindLayer>,                 // at most 13
 }
-pub struct CloudLayer { pub kind: CloudType, pub cover_ratio, base_ft_msl, top_ft_msl: f64 }
+pub struct FlightCloudLayer { pub kind: CloudType, pub cover_ratio, base_ft_msl, top_ft_msl: f64 }
 pub enum CloudType { Cirrus, Stratus, Cumulus, Cumulonimbus }
-pub struct WindLayer {                        // #[non_exhaustive], WindLayer::new(alt, speed, dir)
+pub struct FlightWindLayer {                        // #[non_exhaustive], FlightWindLayer::new(alt, speed, dir)
     pub altitude_ft_msl, speed_kt, direction_true: f64,
     pub gust_increase_kt, shear_degrees, turbulence_ratio: Option<f64>,
 }
@@ -132,7 +132,36 @@ Test bench: nothing new is planned. Every new section changes the flight, and te
 - E3: the Sidewinder appeared on the F-14 (seen by the user). `weapons` works in an update.
 - Next (run 4): D10–D12 use the Cessna 172 as the formation aircraft with AI aircraft at 1, so `Log aircraft` shows whether slot 1 became the Cessna.
 
-**Run 4** (2026-12-13, AI aircraft 1, a third-party C-130 in slot 1): D10, D11 (each twice) and D12 accepted; slot 1 stayed the C-130 and no Cessna appeared on the map. The C-130 was re-placed on each new flight, as X-Plane does with any AI aircraft. **No form gives a formation aircraft.** All results are in [SDK discrepancy 21](../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree) (confirmed).
+**Run 4** (2026-12-13, AI aircraft 1, a third-party C-130 in slot 1): D10, D11 (each twice) and D12 accepted; slot 1 stayed the C-130 and no Cessna appeared on the map. The C-130 was re-placed on each new flight, as X-Plane does with any AI aircraft. **No form gives a formation aircraft.** All results are in [SDK discrepancy 21](../../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree) (confirmed).
+
+## In-sim checklist
+
+Run once, after chunk 7. Every step logs to `Log.txt` with the prefix `planes:`; each update logs the JSON it sent (`planes: updating …`), then `failed: …` if X-Plane refused it.
+
+**Intended behaviour:** each part of the description reaches X-Plane through the typed API and has its effect: the datarefs logged after each step change as expected. Refusals: none expected; X-Plane's reason for any refusal is in `Log.txt` just before the `failed:` line.
+
+**Setup:** install with `cargo xtask install ex15_planes --global`. **Settings → AI aircraft** at 0. Start a flight in the RV-10 (or any Laminar aircraft) on the ground at any airport. Steps 6–7 need the F-14 later.
+
+**Steps** (menu: **Plugins → Planes Example**):
+
+1. **New flight: in the air near KSEA** (the typed air start, chunk 2). Expected: you're flying south near KSEA at about 900 m, at approach speed; no `failed:` line.
+2. **Flight description → Failures: one of each timed mode.** Expected: `failure vasi: Some(1)`, `rwy_lites: Some(2)`, `fuel_water: Some(3)`, `door_open: Some(4)`. (Checks the values `FailureMode`'s docs give.)
+3. **Flight description → Failures: fix everything.** Expected: all four `Some(0)`.
+4. **Flight description → Weather: storm here.** Expected: `sealevel_pressure_pas` about 99500, `cloud_type` starting `3.0`, `turbulence` starting `0.5`; a storm cloud layer outside (give it a few seconds). Then **Update flight: real weather** to put the weather back.
+5. **Flight description → AI aircraft: add a red-team one.** Expected: the log shows `2 aircraft`, slot 1 this aircraft.
+6. **Flight description → Incursion: arm**, then **Incursion: execute**, then **Incursion: clear**. Best on a runway (e.g. **New flight: KSEA runway 16L** first). Expected: the incursion datarefs change from 0 after arm or execute and go back to 0 after clear; an aircraft near or on the runway. Note what you see.
+7. **Flight description → Slung load: a wheel chock.** Expected: `slung_load_max_xyz` not all zeros, and a chock hanging under the aircraft (easiest to see from outside). If it's all zeros, X-Plane didn't find the object at a path relative to the X-Plane folder: note it.
+8. Load the **F-14**, then **Flight description → Weapons: Sidewinder on hardpoint 0.** Expected: a Sidewinder on hardpoint 0; no `failed:` line.
+
+**If a step fails, capture:** `Log.txt` (the `planes:` lines, and X-Plane's lines just before each `failed:`), and a screenshot for the visual steps (4, 6, 7, 8).
+
+**Run 1** (2026-12-13, X-Plane 12.4.4, macOS):
+
+- **Passed:** 1 (X-Plane logged `Init … lle_air_start … ele(ft):2952`; no `failed:`), 2 (failure datarefs 1, 2, 3, 4: `FailureMode`'s docs are right), 3 (all 0), 4 (99530 Pa, cloud type 3, turbulence 0.5; the storm seen), 5 (`2 aircraft`), 7 (`slung_load_max_xyz` `[0.254, 0.152, 0.102]`, a chock's size, so **`obj_path` is relative to the X-Plane folder**; the chock itself wasn't looked for), 8 (the Sidewinder seen).
+- **Not run:** 6 (incursion); run 2 below.
+- Also seen: X-Plane's message 116 again at start-up ([SDK discrepancy 19](../../sdk-discrepancies.md#19-x-plane-sends-an-undocumented-message-116)).
+
+**Run 2** (2026-12-13, step 6 only, the Cessna 172 G1000): **arm** loaded the incursion aircraft into slot 2 on the ground east of 16L, facing west, holding short (seen). **Execute**, sent three times (on the runway, then twice on a 3 nm final), was accepted but the aircraft never entered the runway. **Clear** was accepted; the aircraft stayed. The incursion failure datarefs stayed 0 throughout, so the example now logs the aircraft slots instead. Decided: document and close; `Incursion`'s docs say what was seen, discrepancy 21 has it as suspected, and a TODO item retries it.
 
 ## Decisions (answered 2026-12-13)
 

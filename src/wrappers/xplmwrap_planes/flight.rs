@@ -7,9 +7,18 @@
 //! a tow. The rest (ranges, counts, empty names) are checked by [`Flight::to_json`] before X-Plane
 //! sees anything; the error names the field.
 //!
-//! Covered: the aircraft (and livery), all five starts, weight and fuel, engines, time, and weather
-//! (real or a preset scenario). Not yet: failures, weapons, AI / formation / incursion aircraft,
-//! custom weather layers, slung loads and the other optional weight fields.
+//! Covered: the aircraft (and livery), all five starts, weight, fuel and the other loads (slung
+//! load, JATO, de-ice fluid, …), engines, time, weather (real or a preset scenario), failures and
+//! weapons, AI and incursion aircraft, and custom weather (cloud and wind layers).
+//!
+//! Where X-Plane 12.4.4 doesn't read what Laminar's page says (SDK discrepancy 21), the JSON uses
+//! the names X-Plane reads, and the field's docs say so: an air start's preset speed
+//! (`speed_mode`), the custom weather altimeter (`altimeter_setting_in_mbar`) and turbulence
+//! (`clear_air_turbulence_ratio`), and the cumulonimbus cloud type.
+//!
+//! Left out: the formation aircraft. Laminar's page has a `formation_aircraft` key, but X-Plane
+//! 12.4.4 ignores it, and no form tried gave a formation aircraft (SDK discrepancy 21). Send it
+//! with `init_flight_json` if a later X-Plane supports it.
 //!
 //! Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
 
@@ -182,13 +191,87 @@ pub enum BoatPosition {
     Deck,
 }
 
-/// Payload and fuel.
+/// Payload, fuel and the other loads an aircraft carries.
+///
+/// X-Plane needs the payload and fuel tank lists every time, **in an update too**, even to change
+/// only another field (SDK discrepancy 21), so [`FlightWeight::new`] takes them. The other fields
+/// are optional: `None` (or an empty list) leaves them to X-Plane.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use xplm_oxide::prelude::*;
+/// let mut weight = FlightWeight::new(vec![80.0, 80.0], vec![50.0, 50.0]);
+/// weight.slung_load = Some(SlungLoad::new("path/to/load.obj", 250.0));
+/// let mut update = FlightUpdate::default();
+/// update.weight = Some(weight);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct FlightWeight {
     /// Kilograms at each payload station, up to 9.
     pub payload_kg: Vec<f64>,
     /// Kilograms in each fuel tank, 1 to 9.
     pub fuel_tank_kg: Vec<f64>,
+    /// Kilograms in each external (drop) tank; empty to leave them as they are.
+    pub external_fuel_tank_kg: Vec<f64>,
+    /// Weight of the JATO (jet-assisted take-off) system, kilograms.
+    pub jato_kg: Option<f64>,
+    /// Weight that can be jettisoned, kilograms.
+    pub jettisonable_kg: Option<f64>,
+    /// Weight that can be shifted for control (e.g. on a hang glider), kilograms.
+    pub shiftable_kg: Option<f64>,
+    /// A load hanging under the aircraft.
+    pub slung_load: Option<SlungLoad>,
+    /// How long the de-ice fluid protects the aircraft, minutes.
+    pub deice_holdover_minutes: Option<f64>,
+    /// De-ice fluid on board, litres.
+    pub deice_fluid_liters: Option<f64>,
+    /// Oxygen bottle pressure, millibars.
+    pub oxygen_pressure_mbar: Option<f64>,
+}
+
+impl FlightWeight {
+    /// Kilograms at each payload station (up to 9) and in each fuel tank (1 to 9), with nothing
+    /// else set.
+    #[must_use]
+    pub fn new(payload_kg: Vec<f64>, fuel_tank_kg: Vec<f64>) -> Self {
+        Self {
+            payload_kg,
+            fuel_tank_kg,
+            external_fuel_tank_kg: Vec::new(),
+            jato_kg: None,
+            jettisonable_kg: None,
+            shiftable_kg: None,
+            slung_load: None,
+            deice_holdover_minutes: None,
+            deice_fluid_liters: None,
+            oxygen_pressure_mbar: None,
+        }
+    }
+}
+
+/// A load hanging under the aircraft: an object and its weight. X-Plane needs both.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct SlungLoad {
+    /// The load's `.obj` file, **relative to the X-Plane folder**, with `/` separators, e.g.
+    /// `"Resources/default scenery/sim objects/chocks/chock_large.obj"`. (Laminar's page doesn't
+    /// say; seen in X-Plane 12.4.4.)
+    pub obj_path: String,
+    /// The load's weight, kilograms.
+    pub weight_kg: f64,
+}
+
+impl SlungLoad {
+    /// The object at `obj_path`, weighing `weight_kg` kilograms.
+    #[must_use]
+    pub fn new(obj_path: impl Into<String>, weight_kg: f64) -> Self {
+        Self {
+            obj_path: obj_path.into(),
+            weight_kg,
+        }
+    }
 }
 
 /// When the flight is: exactly one way of saying it.
@@ -229,6 +312,7 @@ pub enum TimePreset {
 
 /// The weather: real-world weather, or a scenario.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum FlightWeather {
     /// Download and use real weather.
     Real,
@@ -236,8 +320,21 @@ pub enum FlightWeather {
     Scenario(WeatherScenario),
 }
 
-/// A weather scenario. Every field is required by the format.
+/// A weather scenario: a preset or custom definition, plus the conditions X-Plane needs with
+/// either. Every field is sent: X-Plane refuses a scenario without them, a custom one too (SDK
+/// discrepancy 21).
+///
+/// # Examples
+///
+/// ```no_run
+/// # use xplm_oxide::prelude::*;
+/// let mut scenario = WeatherScenario::new(WeatherDefinition::Preset(WeatherPreset::VfrBroken));
+/// scenario.terrain = TerrainState::LightlyWet;
+/// let mut update = FlightUpdate::default();
+/// update.weather = Some(FlightWeather::Scenario(scenario));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct WeatherScenario {
     /// The weather itself.
     pub definition: WeatherDefinition,
@@ -255,12 +352,175 @@ pub struct WeatherScenario {
     pub evolution: WeatherEvolution,
 }
 
-/// What a weather scenario is made of. Only presets for now; custom layers come later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl WeatherScenario {
+    /// `definition` in calm conditions: no thermals or waves, dry ground, the same weather
+    /// everywhere, and no change over time. Set the fields to change them.
+    #[must_use]
+    pub fn new(definition: WeatherDefinition) -> Self {
+        Self {
+            definition,
+            thermal_vertical_speed_fpm: 0.0,
+            wave_height_m: 0.0,
+            wave_direction_true: 0.0,
+            terrain: TerrainState::Dry,
+            variation_across_region_percent: 0.0,
+            evolution: WeatherEvolution::Static,
+        }
+    }
+}
+
+/// What a weather scenario is made of: a preset, or layers of your own.
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum WeatherDefinition {
     /// One of X-Plane's presets.
     Preset(WeatherPreset),
+    /// Your own clouds and wind.
+    Custom(CustomWeather),
+}
+
+/// Weather of your own: visibility, temperature, pressure, rain, clouds and wind, at a point.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use xplm_oxide::prelude::*;
+/// let mut weather = CustomWeather::new(47.45, -122.31, 130.0, 20.0);
+/// weather.altimeter_mbar = Some(1005.0);
+/// weather.clouds.push(FlightCloudLayer::new(CloudType::Cumulus, 0.4, 4000.0, 7000.0));
+/// let mut wind = FlightWindLayer::new(3000.0, 15.0, 260.0);
+/// wind.gust_increase_kt = Some(10.0);
+/// weather.wind.push(wind);
+/// let scenario = WeatherScenario::new(WeatherDefinition::Custom(weather));
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct CustomWeather {
+    /// Where the weather is defined: latitude, degrees, -90 to 90.
+    pub latitude: f64,
+    /// Longitude, degrees, -180 to 180.
+    pub longitude: f64,
+    /// Elevation of that point, metres.
+    pub elevation_m: f64,
+    /// Visibility, kilometres.
+    pub visibility_km: f64,
+    /// Temperature, °C; `None` for the standard atmosphere (15 °C at sea level).
+    pub temperature_c: Option<f64>,
+    /// Altimeter setting (QNH), millibars (the same as hectopascals); `None` for 1013.25.
+    ///
+    /// Sent as `altimeter_setting_in_mbar`. Laminar's page says `altimeter_setting_in_hpa`,
+    /// which X-Plane 12.4.4 ignores (SDK discrepancy 21).
+    pub altimeter_mbar: Option<f64>,
+    /// How hard it rains, 0 to 1; `None` for none.
+    pub precipitation_ratio: Option<f64>,
+    /// Cloud layers, at most 3.
+    pub clouds: Vec<FlightCloudLayer>,
+    /// Wind layers, at most 13.
+    pub wind: Vec<FlightWindLayer>,
+}
+
+impl CustomWeather {
+    /// Weather defined at `latitude`, `longitude` (degrees) and `elevation_m` (metres), with
+    /// `visibility_km` kilometres of visibility and nothing else set.
+    #[must_use]
+    pub fn new(latitude: f64, longitude: f64, elevation_m: f64, visibility_km: f64) -> Self {
+        Self {
+            latitude,
+            longitude,
+            elevation_m,
+            visibility_km,
+            temperature_c: None,
+            altimeter_mbar: None,
+            precipitation_ratio: None,
+            clouds: Vec::new(),
+            wind: Vec::new(),
+        }
+    }
+}
+
+/// A layer of cloud in a flight's custom weather. X-Plane needs every field.
+///
+/// (Not the weather module's `CloudLayer`, which is what `XPLMGetWeatherAtLocation` reports, in
+/// metres.)
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct FlightCloudLayer {
+    /// The kind of cloud.
+    pub kind: CloudType,
+    /// How much of the sky it covers, 0 to 1.
+    pub cover_ratio: f64,
+    /// Its base, feet above sea level.
+    pub base_ft_msl: f64,
+    /// Its top, feet above sea level; at least the base.
+    pub top_ft_msl: f64,
+}
+
+impl FlightCloudLayer {
+    /// `kind` covering `cover_ratio` (0 to 1) of the sky, from `base_ft_msl` to `top_ft_msl`.
+    #[must_use]
+    pub fn new(kind: CloudType, cover_ratio: f64, base_ft_msl: f64, top_ft_msl: f64) -> Self {
+        Self {
+            kind,
+            cover_ratio,
+            base_ft_msl,
+            top_ft_msl,
+        }
+    }
+}
+
+/// A kind of cloud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloudType {
+    /// High, thin ice cloud.
+    Cirrus,
+    /// Flat, layered cloud.
+    Stratus,
+    /// Heaped cloud.
+    Cumulus,
+    /// Thunderstorm cloud. (Sent as `cumulonimbus`; Laminar's page spells it `cumulunimbus`,
+    /// which X-Plane 12.4.4 refuses, SDK discrepancy 21.)
+    Cumulonimbus,
+}
+
+/// A layer of wind in a flight's custom weather.
+///
+/// (Not the weather module's `WindLayer`, which is what `XPLMGetWeatherAtLocation` reports, in
+/// metres and metres per second, with the total gust speed.)
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct FlightWindLayer {
+    /// The layer's altitude, feet above sea level.
+    pub altitude_ft_msl: f64,
+    /// Wind speed, knots.
+    pub speed_kt: f64,
+    /// Where it blows from, degrees true, 0 to 360.
+    pub direction_true: f64,
+    /// How much stronger the gusts are, knots; `None` for no gusts.
+    pub gust_increase_kt: Option<f64>,
+    /// Wind shear, degrees, 0 to 360: the wind direction varies by half of this either way.
+    /// `None` for none.
+    pub shear_degrees: Option<f64>,
+    /// Clear-air turbulence, 0 to 1; `None` for none.
+    ///
+    /// Sent as `clear_air_turbulence_ratio`. Laminar's page says `turbulence_ratio`, which
+    /// X-Plane 12.4.4 ignores (SDK discrepancy 21).
+    pub turbulence_ratio: Option<f64>,
+}
+
+impl FlightWindLayer {
+    /// Wind at `altitude_ft_msl` feet, `speed_kt` knots from `direction_true` degrees, with no
+    /// gusts, shear or turbulence.
+    #[must_use]
+    pub fn new(altitude_ft_msl: f64, speed_kt: f64, direction_true: f64) -> Self {
+        Self {
+            altitude_ft_msl,
+            speed_kt,
+            direction_true,
+            gust_increase_kt: None,
+            shear_degrees: None,
+            turbulence_ratio: None,
+        }
+    }
 }
 
 /// X-Plane's weather presets.
@@ -322,6 +582,164 @@ pub enum WeatherEvolution {
     RapidlyDeteriorating,
 }
 
+/// Failures to set up: what to fix first, random failures, and individual systems.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use xplm_oxide::prelude::*;
+/// let mut failures = Failures::new(true);
+/// failures
+///     .failures
+///     .push(Failure::new("fuel_water", FailureMode::AtAltitudeFeet(5000.0)));
+/// let mut update = FlightUpdate::default();
+/// update.failures = Some(failures);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Failures {
+    /// Whether to fix every system before setting these failures. X-Plane needs it said either
+    /// way (Laminar's page says it defaults to `true`; X-Plane 12.4.4 refuses failures without
+    /// it, SDK discrepancy 21).
+    pub fix_everything: bool,
+    /// Mean time between random failures, hours; 0 turns random failures off. `None` leaves it as
+    /// it is.
+    pub mean_time_between_failures_hours: Option<f64>,
+    /// Individual systems to fail (or keep working).
+    pub failures: Vec<Failure>,
+}
+
+impl Failures {
+    /// Fix every system first, or not, with nothing else set.
+    #[must_use]
+    pub fn new(fix_everything: bool) -> Self {
+        Self {
+            fix_everything,
+            mean_time_between_failures_hours: None,
+            failures: Vec::new(),
+        }
+    }
+}
+
+/// One system's failure: its name and when it fails.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Failure {
+    /// X-Plane's name for the system, e.g. `"fuel_water"`. Usually the failure dataref's name
+    /// without `sim/operation/failures/rel_` (`fuel_water` for `…/rel_fuel_water`), but not
+    /// always: inverter 1 is `inverter0`, while its dataref is `rel_invert0`. X-Plane **ignores a
+    /// name it doesn't know** without refusing the flight, so check the dataref afterwards.
+    pub name: String,
+    /// When it fails.
+    pub mode: FailureMode,
+}
+
+impl Failure {
+    /// The system called `name`, failing as `mode` says.
+    #[must_use]
+    pub fn new(name: impl Into<String>, mode: FailureMode) -> Self {
+        Self {
+            name: name.into(),
+            mode,
+        }
+    }
+}
+
+/// When a system fails (the failure dataref's value in brackets).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FailureMode {
+    /// Never fails (0).
+    AlwaysWork,
+    /// Fails at random, on average after this many hours (1).
+    MeanTimeHours(f64),
+    /// Fails after exactly this many hours (2).
+    ExactTimeHours(f64),
+    /// Fails at this indicated airspeed, knots (3).
+    AtSpeedKnots(f64),
+    /// Fails at this altitude, feet (4).
+    AtAltitudeFeet(f64),
+    /// Fails when its trigger command runs (5).
+    AtCommandTrigger,
+    /// Failed now (6).
+    Inoperative,
+}
+
+/// A weapon to load on a hardpoint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Weapon {
+    /// The hardpoint's index, as numbered in Plane Maker.
+    pub hardpoint: u32,
+    /// The `.wpn` file's name, e.g. `"AIM_9M_Sidewinder.wpn"`. X-Plane looks in the aircraft's
+    /// folder first, then in its own.
+    pub file_name: String,
+}
+
+impl Weapon {
+    /// The weapon in `file_name` on hardpoint `hardpoint`.
+    #[must_use]
+    pub fn new(hardpoint: u32, file_name: impl Into<String>) -> Self {
+        Self {
+            hardpoint,
+            file_name: file_name.into(),
+        }
+    }
+}
+
+/// An AI aircraft to add, and what it does.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct AiAircraft {
+    /// The aircraft (relative to the X-Plane folder, as for the user's).
+    pub aircraft: AircraftSpec,
+    /// What it does.
+    pub mission: AiMission,
+}
+
+impl AiAircraft {
+    /// `aircraft`, flying `mission`.
+    #[must_use]
+    pub fn new(aircraft: AircraftSpec, mission: AiMission) -> Self {
+        Self { aircraft, mission }
+    }
+}
+
+/// What an AI aircraft does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiMission {
+    /// Flies under air traffic control.
+    Atc,
+    /// Fights on the red team.
+    CombatRed,
+    /// Fights on the blue team.
+    CombatBlue,
+    /// Fights on the green team.
+    CombatGreen,
+    /// Fights on the gold team.
+    CombatGold,
+}
+
+/// An aircraft that gets in the user's way, for practising emergencies; or clearing one.
+///
+/// In X-Plane 12.4.4 only arming was seen to work: `RunwayArm` places the aircraft on the ground
+/// holding short of the runway, but `RunwayExecute` didn't move it onto the runway (on the runway
+/// or on final), and `Clear` didn't remove it. X-Plane accepts all three; Laminar's page doesn't
+/// say when an incursion runs (SDK discrepancy 21). The incursion failure datarefs
+/// (`sim/operation/failures/rel_rwy_incursion_1`, …) stay 0 throughout.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Incursion {
+    /// An aircraft crosses the user's path in the air.
+    Flight(AircraftSpec),
+    /// An aircraft waits near the runway, holding short, ready to cross it.
+    RunwayArm(AircraftSpec),
+    /// The armed aircraft crosses the runway. (No visible effect in X-Plane 12.4.4.)
+    RunwayExecute(AircraftSpec),
+    /// Clear the incursion. Needs no aircraft (X-Plane 12.4.4 accepts it without one, but left the
+    /// armed aircraft in place).
+    Clear,
+}
+
 /// A new flight, for `init_flight`: the aircraft and a start are required; the rest default to
 /// what X-Plane does (default fuel and payload, engines off, the current time and weather).
 ///
@@ -362,6 +780,14 @@ pub struct Flight {
     pub time: Option<FlightTime>,
     /// The weather; `None` for X-Plane's default.
     pub weather: Option<FlightWeather>,
+    /// Failures; `None` for X-Plane's default.
+    pub failures: Option<Failures>,
+    /// Weapons to load; empty for the aircraft's defaults.
+    pub weapons: Vec<Weapon>,
+    /// AI aircraft to add; empty for X-Plane's own (from its AI aircraft settings).
+    pub ai_aircraft: Vec<AiAircraft>,
+    /// An incursion; `None` for none.
+    pub incursion: Option<Incursion>,
 }
 
 impl Flight {
@@ -375,6 +801,10 @@ impl Flight {
             engines_running: None,
             time: None,
             weather: None,
+            failures: None,
+            weapons: Vec::new(),
+            ai_aircraft: Vec::new(),
+            incursion: None,
         }
     }
 
@@ -391,11 +821,20 @@ impl Flight {
     fn validate(&self) -> Result<(), FlightError> {
         check_not_empty("aircraft.path", &self.aircraft.path)?;
         validate_start(&self.start)?;
-        validate_options(
-            self.weight.as_ref(),
-            self.time.as_ref(),
-            self.weather.as_ref(),
-        )
+        validate_shared(&self.shared())
+    }
+
+    fn shared(&self) -> Shared<'_> {
+        Shared {
+            weight: self.weight.as_ref(),
+            engines_running: self.engines_running,
+            time: self.time.as_ref(),
+            weather: self.weather.as_ref(),
+            failures: self.failures.as_ref(),
+            weapons: &self.weapons,
+            ai_aircraft: &self.ai_aircraft,
+            incursion: self.incursion.as_ref(),
+        }
     }
 
     fn to_wire(&self) -> WireFlight {
@@ -404,12 +843,7 @@ impl Flight {
             ..WireFlight::default()
         };
         wire.set_start(&self.start);
-        wire.set_options(
-            self.weight.as_ref(),
-            self.engines_running,
-            self.time.as_ref(),
-            self.weather.as_ref(),
-        );
+        wire.set_shared(&self.shared());
         wire
     }
 }
@@ -429,6 +863,14 @@ pub struct FlightUpdate {
     pub time: Option<FlightTime>,
     /// New weather.
     pub weather: Option<FlightWeather>,
+    /// Failures to set.
+    pub failures: Option<Failures>,
+    /// Weapons to load; empty to leave them as they are.
+    pub weapons: Vec<Weapon>,
+    /// AI aircraft to add; empty to leave them as they are.
+    pub ai_aircraft: Vec<AiAircraft>,
+    /// An incursion to start, or `Incursion::Clear` to end one.
+    pub incursion: Option<Incursion>,
 }
 
 impl FlightUpdate {
@@ -438,20 +880,38 @@ impl FlightUpdate {
     ///
     /// A [`FlightError`] naming the first field that's out of range.
     pub fn to_json(&self) -> Result<String, FlightError> {
-        validate_options(
-            self.weight.as_ref(),
-            self.time.as_ref(),
-            self.weather.as_ref(),
-        )?;
+        let shared = self.shared();
+        validate_shared(&shared)?;
         let mut wire = WireFlight::default();
-        wire.set_options(
-            self.weight.as_ref(),
-            self.engines_running,
-            self.time.as_ref(),
-            self.weather.as_ref(),
-        );
+        wire.set_shared(&shared);
         to_json_string(&wire)
     }
+
+    fn shared(&self) -> Shared<'_> {
+        Shared {
+            weight: self.weight.as_ref(),
+            engines_running: self.engines_running,
+            time: self.time.as_ref(),
+            weather: self.weather.as_ref(),
+            failures: self.failures.as_ref(),
+            weapons: &self.weapons,
+            ai_aircraft: &self.ai_aircraft,
+            incursion: self.incursion.as_ref(),
+        }
+    }
+}
+
+/// The fields a new flight and an update share, borrowed, so they're checked and written by
+/// the same code.
+struct Shared<'a> {
+    weight: Option<&'a FlightWeight>,
+    engines_running: Option<bool>,
+    time: Option<&'a FlightTime>,
+    weather: Option<&'a FlightWeather>,
+    failures: Option<&'a Failures>,
+    weapons: &'a [Weapon],
+    ai_aircraft: &'a [AiAircraft],
+    incursion: Option<&'a Incursion>,
 }
 
 /// Why a [`Flight`] or [`FlightUpdate`] was refused before reaching X-Plane.
@@ -520,6 +980,8 @@ impl std::error::Error for FlightError {}
 
 /// The widest range for a number with no stated limits: any finite value.
 const ANY: (f64, f64) = (f64::MIN, f64::MAX);
+/// Any finite amount from zero up.
+const NON_NEGATIVE: (f64, f64) = (0.0, f64::MAX);
 /// Payload stations and fuel tanks, from the format.
 const MAX_STATIONS: usize = 9;
 
@@ -644,19 +1106,51 @@ fn validate_approach(approach: &RunwayApproach) -> Result<(), FlightError> {
     }
 }
 
-fn validate_options(
-    weight: Option<&FlightWeight>,
-    time: Option<&FlightTime>,
-    weather: Option<&FlightWeather>,
-) -> Result<(), FlightError> {
-    if let Some(weight) = weight {
+fn validate_shared(shared: &Shared<'_>) -> Result<(), FlightError> {
+    if let Some(weight) = shared.weight {
         validate_weight(weight)?;
     }
-    if let Some(time) = time {
+    if let Some(time) = shared.time {
         validate_time(*time)?;
     }
-    if let Some(FlightWeather::Scenario(scenario)) = weather {
+    if let Some(FlightWeather::Scenario(scenario)) = shared.weather {
         validate_scenario(scenario)?;
+    }
+    if let Some(failures) = shared.failures {
+        validate_failures(failures)?;
+    }
+    for weapon in shared.weapons {
+        check_not_empty("weapons.file_name", &weapon.file_name)?;
+    }
+    for ai in shared.ai_aircraft {
+        check_not_empty("ai_aircraft.aircraft.path", &ai.aircraft.path)?;
+    }
+    if let Some((_, Some(aircraft))) = shared.incursion.map(incursion_type) {
+        check_not_empty("incursion.aircraft.path", &aircraft.path)?;
+    }
+    Ok(())
+}
+
+fn validate_failures(failures: &Failures) -> Result<(), FlightError> {
+    if let Some(hours) = failures.mean_time_between_failures_hours {
+        check_range(
+            "failures.mean_time_between_failures_hours",
+            hours,
+            NON_NEGATIVE,
+        )?;
+    }
+    for failure in &failures.failures {
+        check_not_empty("failures.name", &failure.name)?;
+        match failure.mode {
+            // An altitude can be below sea level.
+            FailureMode::AtAltitudeFeet(feet) => check_range("failures.value", feet, ANY)?,
+            FailureMode::MeanTimeHours(amount)
+            | FailureMode::ExactTimeHours(amount)
+            | FailureMode::AtSpeedKnots(amount) => {
+                check_range("failures.value", amount, NON_NEGATIVE)?;
+            }
+            FailureMode::AlwaysWork | FailureMode::AtCommandTrigger | FailureMode::Inoperative => {}
+        }
     }
     Ok(())
 }
@@ -672,11 +1166,39 @@ fn validate_weight(weight: &FlightWeight) -> Result<(), FlightError> {
         weight.fuel_tank_kg.len(),
         (1, MAX_STATIONS),
     )?;
-    for &kg in &weight.payload_kg {
-        check_range("weight.payload_kg", kg, (0.0, f64::MAX))?;
+    // Every weight, volume, time and pressure here is a non-negative amount.
+    let lists = [
+        ("weight.payload_kg", &weight.payload_kg),
+        ("weight.fuel_tank_kg", &weight.fuel_tank_kg),
+        (
+            "weight.external_fuel_tank_kg",
+            &weight.external_fuel_tank_kg,
+        ),
+    ];
+    for (field, list) in lists {
+        for &amount in list {
+            check_range(field, amount, NON_NEGATIVE)?;
+        }
     }
-    for &kg in &weight.fuel_tank_kg {
-        check_range("weight.fuel_tank_kg", kg, (0.0, f64::MAX))?;
+    let optional = [
+        ("weight.jato_kg", weight.jato_kg),
+        ("weight.jettisonable_kg", weight.jettisonable_kg),
+        ("weight.shiftable_kg", weight.shiftable_kg),
+        (
+            "weight.deice_holdover_minutes",
+            weight.deice_holdover_minutes,
+        ),
+        ("weight.deice_fluid_liters", weight.deice_fluid_liters),
+        ("weight.oxygen_pressure_mbar", weight.oxygen_pressure_mbar),
+    ];
+    for (field, amount) in optional {
+        if let Some(amount) = amount {
+            check_range(field, amount, NON_NEGATIVE)?;
+        }
+    }
+    if let Some(load) = &weight.slung_load {
+        check_not_empty("weight.slung_load.obj_path", &load.obj_path)?;
+        check_range("weight.slung_load.weight_kg", load.weight_kg, NON_NEGATIVE)?;
     }
     Ok(())
 }
@@ -719,7 +1241,89 @@ fn validate_scenario(scenario: &WeatherScenario) -> Result<(), FlightError> {
         "weather.variation_across_region_percent",
         scenario.variation_across_region_percent,
         (0.0, 100.0),
-    )
+    )?;
+    match &scenario.definition {
+        WeatherDefinition::Preset(_) => Ok(()),
+        WeatherDefinition::Custom(custom) => validate_custom_weather(custom),
+    }
+}
+
+/// Cloud and wind layers, from the format.
+const MAX_CLOUD_LAYERS: usize = 3;
+const MAX_WIND_LAYERS: usize = 13;
+/// A ratio: 0 to 1.
+const RATIO: (f64, f64) = (0.0, 1.0);
+/// A compass direction, degrees.
+const DIRECTION: (f64, f64) = (0.0, 360.0);
+
+fn validate_custom_weather(custom: &CustomWeather) -> Result<(), FlightError> {
+    check_range("weather.latitude", custom.latitude, (-90.0, 90.0))?;
+    check_range("weather.longitude", custom.longitude, (-180.0, 180.0))?;
+    check_range("weather.elevation_m", custom.elevation_m, ANY)?;
+    check_range("weather.visibility_km", custom.visibility_km, NON_NEGATIVE)?;
+    let optional = [
+        ("weather.temperature_c", custom.temperature_c, ANY),
+        (
+            "weather.altimeter_mbar",
+            custom.altimeter_mbar,
+            NON_NEGATIVE,
+        ),
+        (
+            "weather.precipitation_ratio",
+            custom.precipitation_ratio,
+            RATIO,
+        ),
+    ];
+    for (field, value, range) in optional {
+        if let Some(value) = value {
+            check_range(field, value, range)?;
+        }
+    }
+    check_count("weather.clouds", custom.clouds.len(), (0, MAX_CLOUD_LAYERS))?;
+    check_count("weather.wind", custom.wind.len(), (0, MAX_WIND_LAYERS))?;
+    for cloud in &custom.clouds {
+        check_range("weather.clouds.cover_ratio", cloud.cover_ratio, RATIO)?;
+        check_range("weather.clouds.base_ft_msl", cloud.base_ft_msl, ANY)?;
+        // The top can't be below the base.
+        check_range(
+            "weather.clouds.top_ft_msl",
+            cloud.top_ft_msl,
+            (cloud.base_ft_msl, f64::MAX),
+        )?;
+    }
+    for wind in &custom.wind {
+        validate_wind_layer(wind)?;
+    }
+    Ok(())
+}
+
+fn validate_wind_layer(wind: &FlightWindLayer) -> Result<(), FlightError> {
+    check_range("weather.wind.altitude_ft_msl", wind.altitude_ft_msl, ANY)?;
+    check_range("weather.wind.speed_kt", wind.speed_kt, NON_NEGATIVE)?;
+    check_range(
+        "weather.wind.direction_true",
+        wind.direction_true,
+        DIRECTION,
+    )?;
+    let optional = [
+        (
+            "weather.wind.gust_increase_kt",
+            wind.gust_increase_kt,
+            NON_NEGATIVE,
+        ),
+        ("weather.wind.shear_degrees", wind.shear_degrees, DIRECTION),
+        (
+            "weather.wind.turbulence_ratio",
+            wind.turbulence_ratio,
+            RATIO,
+        ),
+    ];
+    for (field, value, range) in optional {
+        if let Some(value) = value {
+            check_range(field, value, range)?;
+        }
+    }
+    Ok(())
 }
 
 // ==============================================================
@@ -754,6 +1358,124 @@ struct WireFlight {
     time_enum: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     weather: Option<WireWeather>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failures: Option<WireFailures>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    weapons: Vec<WireWeapon>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ai_aircraft: Vec<WireAiAircraft>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    incursion: Option<WireIncursion>,
+}
+
+#[derive(Debug, Serialize)]
+struct WireAiAircraft {
+    aircraft: WireAircraft,
+    mission: &'static str,
+}
+
+impl From<&AiAircraft> for WireAiAircraft {
+    fn from(ai: &AiAircraft) -> Self {
+        Self {
+            aircraft: WireAircraft::from(&ai.aircraft),
+            mission: ai.mission.json_name(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct WireIncursion {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aircraft: Option<WireAircraft>,
+}
+
+impl From<&Incursion> for WireIncursion {
+    fn from(incursion: &Incursion) -> Self {
+        let (kind, aircraft) = incursion_type(incursion);
+        Self {
+            kind,
+            aircraft: aircraft.map(WireAircraft::from),
+        }
+    }
+}
+
+/// An incursion's `type` name, and its aircraft (none for clearing one).
+fn incursion_type(incursion: &Incursion) -> (&'static str, Option<&AircraftSpec>) {
+    match incursion {
+        Incursion::Flight(aircraft) => ("flight_incursion", Some(aircraft)),
+        Incursion::RunwayArm(aircraft) => ("runway_incursion_arm", Some(aircraft)),
+        Incursion::RunwayExecute(aircraft) => ("runway_incursion_execute", Some(aircraft)),
+        Incursion::Clear => ("clear_incursion", None),
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct WireFailures {
+    fix_everything: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mean_time_between_failures_in_hours: Option<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    operation_failures: Vec<WireFailure>,
+}
+
+impl From<&Failures> for WireFailures {
+    fn from(failures: &Failures) -> Self {
+        Self {
+            fix_everything: failures.fix_everything,
+            mean_time_between_failures_in_hours: failures.mean_time_between_failures_hours,
+            operation_failures: failures.failures.iter().map(WireFailure::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct WireFailure {
+    name: String,
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<f64>,
+}
+
+impl From<&Failure> for WireFailure {
+    fn from(failure: &Failure) -> Self {
+        let (status, value) = failure_status(failure.mode);
+        Self {
+            name: failure.name.clone(),
+            status,
+            value,
+        }
+    }
+}
+
+/// A failure mode's `status` name, and its `value` for the modes that have one. X-Plane needs a
+/// value for the timed ones; it accepts the others without one (SDK discrepancy 21).
+fn failure_status(mode: FailureMode) -> (&'static str, Option<f64>) {
+    match mode {
+        FailureMode::AlwaysWork => ("always_work", None),
+        FailureMode::MeanTimeHours(hours) => ("fail_mean_time_in_hours", Some(hours)),
+        FailureMode::ExactTimeHours(hours) => ("fail_exact_time_in_hours", Some(hours)),
+        FailureMode::AtSpeedKnots(knots) => ("fail_at_speed_in_knots", Some(knots)),
+        FailureMode::AtAltitudeFeet(feet) => ("fail_at_altitude_in_feet", Some(feet)),
+        FailureMode::AtCommandTrigger => ("fail_at_command_trigger", None),
+        FailureMode::Inoperative => ("inoperative", None),
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct WireWeapon {
+    index: u32,
+    filename: String,
+}
+
+impl From<&Weapon> for WireWeapon {
+    fn from(weapon: &Weapon) -> Self {
+        Self {
+            index: weapon.hardpoint,
+            filename: weapon.file_name.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -834,6 +1556,48 @@ struct WireLatLon {
 struct WireWeight {
     payload_weight_in_kilograms: Vec<f64>,
     fueltank_weight_in_kilograms: Vec<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    external_fueltank_weight_in_kilograms: Vec<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    jato_weight_in_kilograms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    jettisonable_weight_in_kilograms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shiftable_weight_in_kilograms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slung_load: Option<WireSlungLoad>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deice_holdover_time_in_minutes: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deice_fluid_in_liters: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    oxygen_pressure_in_millibars: Option<f64>,
+}
+
+impl From<&FlightWeight> for WireWeight {
+    fn from(weight: &FlightWeight) -> Self {
+        Self {
+            payload_weight_in_kilograms: weight.payload_kg.clone(),
+            fueltank_weight_in_kilograms: weight.fuel_tank_kg.clone(),
+            external_fueltank_weight_in_kilograms: weight.external_fuel_tank_kg.clone(),
+            jato_weight_in_kilograms: weight.jato_kg,
+            jettisonable_weight_in_kilograms: weight.jettisonable_kg,
+            shiftable_weight_in_kilograms: weight.shiftable_kg,
+            slung_load: weight.slung_load.as_ref().map(|load| WireSlungLoad {
+                path_to_obj: load.obj_path.clone(),
+                weight_in_kilograms: load.weight_kg,
+            }),
+            deice_holdover_time_in_minutes: weight.deice_holdover_minutes,
+            deice_fluid_in_liters: weight.deice_fluid_liters,
+            oxygen_pressure_in_millibars: weight.oxygen_pressure_mbar,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct WireSlungLoad {
+    path_to_obj: String,
+    weight_in_kilograms: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -862,13 +1626,102 @@ enum WireWeather {
 
 #[derive(Debug, Serialize)]
 struct WireScenario {
-    definition: &'static str,
+    definition: WireDefinition,
     vertical_speed_in_thermal_in_feet_per_minute: f64,
     wave_height_in_meters: f64,
     wave_direction_in_degrees: f64,
     terrain_state: &'static str,
     variation_across_region_percentage: f64,
     evolution_over_time_enum: &'static str,
+}
+
+/// A preset's name, or a custom definition object.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum WireDefinition {
+    Preset(&'static str),
+    Custom(WireCustomWeather),
+}
+
+/// The key names are X-Plane's, not the page's, where they differ (SDK discrepancy 21).
+#[derive(Debug, Serialize)]
+struct WireCustomWeather {
+    latitude_in_degrees: f64,
+    longitude_in_degrees: f64,
+    elevation_in_meters: f64,
+    visibility_in_kilometers: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature_in_degrees_celsius: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    altimeter_setting_in_mbar: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    precipitation_ratio: Option<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    clouds: Vec<WireCloud>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    wind: Vec<WireWind>,
+}
+
+impl From<&CustomWeather> for WireCustomWeather {
+    fn from(custom: &CustomWeather) -> Self {
+        Self {
+            latitude_in_degrees: custom.latitude,
+            longitude_in_degrees: custom.longitude,
+            elevation_in_meters: custom.elevation_m,
+            visibility_in_kilometers: custom.visibility_km,
+            temperature_in_degrees_celsius: custom.temperature_c,
+            altimeter_setting_in_mbar: custom.altimeter_mbar,
+            precipitation_ratio: custom.precipitation_ratio,
+            clouds: custom.clouds.iter().map(WireCloud::from).collect(),
+            wind: custom.wind.iter().map(WireWind::from).collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct WireCloud {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    cover_ratio: f64,
+    bases_in_feet_msl: f64,
+    tops_in_feet_msl: f64,
+}
+
+impl From<&FlightCloudLayer> for WireCloud {
+    fn from(cloud: &FlightCloudLayer) -> Self {
+        Self {
+            kind: cloud.kind.json_name(),
+            cover_ratio: cloud.cover_ratio,
+            bases_in_feet_msl: cloud.base_ft_msl,
+            tops_in_feet_msl: cloud.top_ft_msl,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct WireWind {
+    altitude_in_feet_msl: f64,
+    speed_in_knots: f64,
+    direction_in_degrees_true: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gust_increase_in_knots: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shear_in_degrees: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clear_air_turbulence_ratio: Option<f64>,
+}
+
+impl From<&FlightWindLayer> for WireWind {
+    fn from(wind: &FlightWindLayer) -> Self {
+        Self {
+            altitude_in_feet_msl: wind.altitude_ft_msl,
+            speed_in_knots: wind.speed_kt,
+            direction_in_degrees_true: wind.direction_true,
+            gust_increase_in_knots: wind.gust_increase_kt,
+            shear_in_degrees: wind.shear_degrees,
+            clear_air_turbulence_ratio: wind.turbulence_ratio,
+        }
+    }
 }
 
 impl WireFlight {
@@ -923,24 +1776,23 @@ impl WireFlight {
         }
     }
 
-    fn set_options(
-        &mut self,
-        weight: Option<&FlightWeight>,
-        engines_running: Option<bool>,
-        time: Option<&FlightTime>,
-        weather: Option<&FlightWeather>,
-    ) {
-        self.weight = weight.map(|weight| WireWeight {
-            payload_weight_in_kilograms: weight.payload_kg.clone(),
-            fueltank_weight_in_kilograms: weight.fuel_tank_kg.clone(),
-        });
-        self.engine_status = engines_running.map(|running| WireEngineStatus {
+    fn set_shared(&mut self, shared: &Shared<'_>) {
+        self.weight = shared.weight.map(WireWeight::from);
+        self.engine_status = shared.engines_running.map(|running| WireEngineStatus {
             all_engines: WireAllEngines { running },
         });
-        if let Some(time) = time {
+        if let Some(time) = shared.time {
             self.set_time(*time);
         }
-        self.weather = weather.map(wire_weather);
+        self.weather = shared.weather.map(wire_weather);
+        self.failures = shared.failures.map(WireFailures::from);
+        self.weapons = shared.weapons.iter().map(WireWeapon::from).collect();
+        self.ai_aircraft = shared
+            .ai_aircraft
+            .iter()
+            .map(WireAiAircraft::from)
+            .collect();
+        self.incursion = shared.incursion.map(WireIncursion::from);
     }
 
     fn set_time(&mut self, time: FlightTime) {
@@ -1023,8 +1875,11 @@ fn wire_weather(weather: &FlightWeather) -> WireWeather {
     match weather {
         FlightWeather::Real => WireWeather::Real("use_real_weather"),
         FlightWeather::Scenario(scenario) => WireWeather::Scenario(WireScenario {
-            definition: match scenario.definition {
-                WeatherDefinition::Preset(preset) => preset.json_name(),
+            definition: match &scenario.definition {
+                WeatherDefinition::Preset(preset) => WireDefinition::Preset(preset.json_name()),
+                WeatherDefinition::Custom(custom) => {
+                    WireDefinition::Custom(WireCustomWeather::from(custom))
+                }
             },
             vertical_speed_in_thermal_in_feet_per_minute: scenario.thermal_vertical_speed_fpm,
             wave_height_in_meters: scenario.wave_height_m,
@@ -1048,6 +1903,29 @@ impl BoatPosition {
             Self::Catapult3 => "catapult_3",
             Self::Catapult4 => "catapult_4",
             Self::Deck => "deck",
+        }
+    }
+}
+
+impl CloudType {
+    fn json_name(self) -> &'static str {
+        match self {
+            Self::Cirrus => "cirrus",
+            Self::Stratus => "stratus",
+            Self::Cumulus => "cumulus",
+            Self::Cumulonimbus => "cumulonimbus",
+        }
+    }
+}
+
+impl AiMission {
+    fn json_name(self) -> &'static str {
+        match self {
+            Self::Atc => "atc",
+            Self::CombatRed => "combat_team_red",
+            Self::CombatBlue => "combat_team_blue",
+            Self::CombatGreen => "combat_team_green",
+            Self::CombatGold => "combat_team_gold",
         }
     }
 }
@@ -1164,10 +2042,7 @@ mod tests {
             c172().with_livery("default"),
             kbos_22l(RunwayApproach::Threshold),
         );
-        flight.weight = Some(FlightWeight {
-            payload_kg: vec![80.0, 80.0],
-            fuel_tank_kg: vec![50.0, 50.0],
-        });
+        flight.weight = Some(FlightWeight::new(vec![80.0, 80.0], vec![50.0, 50.0]));
         flight.engines_running = Some(true);
         flight.time = Some(FlightTime::Local {
             day_of_year: 150,
@@ -1376,13 +2251,442 @@ mod tests {
         ));
     }
 
+    /// The weight example from Laminar's page, every field set.
+    #[test]
+    fn every_weight_field_matches_the_spec() {
+        let stations = vec![
+            100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 900.0,
+        ];
+        let mut weight = FlightWeight::new(stations.clone(), stations);
+        weight.jato_kg = Some(500.0);
+        weight.slung_load = Some(SlungLoad::new("path/to/slung/load.obj", 100.0));
+        weight.jettisonable_kg = Some(250.0);
+        weight.shiftable_kg = Some(75.0);
+        weight.deice_holdover_minutes = Some(60.0);
+        weight.oxygen_pressure_mbar = Some(3000.0);
+        weight.deice_fluid_liters = Some(1500.0);
+        weight.external_fuel_tank_kg = vec![1000.0, 1000.0];
+        let update = FlightUpdate {
+            weight: Some(weight),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update.to_json().map(|json| parsed(&json)),
+            Ok(json!({ "weight": {
+                "payload_weight_in_kilograms": [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 900.0],
+                "fueltank_weight_in_kilograms": [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 900.0],
+                "jato_weight_in_kilograms": 500.0,
+                "slung_load": {
+                    "path_to_obj": "path/to/slung/load.obj",
+                    "weight_in_kilograms": 100.0
+                },
+                "jettisonable_weight_in_kilograms": 250.0,
+                "shiftable_weight_in_kilograms": 75.0,
+                "deice_holdover_time_in_minutes": 60.0,
+                "oxygen_pressure_in_millibars": 3000.0,
+                "deice_fluid_in_liters": 1500.0,
+                "external_fueltank_weight_in_kilograms": [1000.0, 1000.0]
+            }}))
+        );
+    }
+
+    /// X-Plane refuses a weight without both lists, so both are always written, even an empty
+    /// payload list.
+    #[test]
+    fn weight_always_has_both_lists() {
+        let update = FlightUpdate {
+            weight: Some(FlightWeight::new(vec![], vec![40.0])),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update.to_json().map(|json| parsed(&json)),
+            Ok(json!({ "weight": {
+                "payload_weight_in_kilograms": [],
+                "fueltank_weight_in_kilograms": [40.0]
+            }}))
+        );
+    }
+
+    #[test]
+    fn negative_or_unnamed_loads_are_refused() {
+        let mut update = FlightUpdate::default();
+        let mut weight = FlightWeight::new(vec![], vec![40.0]);
+        weight.deice_fluid_liters = Some(-1.0);
+        update.weight = Some(weight.clone());
+        assert_eq!(
+            update.to_json(),
+            Err(FlightError::OutOfRange {
+                field: "weight.deice_fluid_liters",
+                value: -1.0,
+                min: 0.0,
+                max: f64::MAX
+            })
+        );
+        weight.deice_fluid_liters = None;
+        weight.external_fuel_tank_kg = vec![f64::NAN];
+        update.weight = Some(weight.clone());
+        assert!(matches!(
+            update.to_json(),
+            Err(FlightError::OutOfRange {
+                field: "weight.external_fuel_tank_kg",
+                ..
+            })
+        ));
+        weight.external_fuel_tank_kg = vec![];
+        weight.slung_load = Some(SlungLoad::new("", 10.0));
+        update.weight = Some(weight);
+        assert_eq!(
+            update.to_json(),
+            Err(FlightError::Empty {
+                field: "weight.slung_load.obj_path"
+            })
+        );
+    }
+
+    /// The failures and weapons examples from Laminar's page.
+    #[test]
+    fn failures_and_weapons_match_the_spec() {
+        let mut failures = Failures::new(false);
+        failures.mean_time_between_failures_hours = Some(5000.0);
+        failures.failures = vec![
+            Failure::new("fuel_water", FailureMode::AtSpeedKnots(150.0)),
+            Failure::new("inverter0", FailureMode::AtAltitudeFeet(5000.0)),
+        ];
+        let update = FlightUpdate {
+            failures: Some(failures),
+            weapons: vec![
+                Weapon::new(0, "AIM7-Sparrow.wpn"),
+                Weapon::new(1, "AIM9-Sidewinder.wpn"),
+            ],
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update.to_json().map(|json| parsed(&json)),
+            Ok(json!({
+                "failures": {
+                    "fix_everything": false,
+                    "mean_time_between_failures_in_hours": 5000.0,
+                    "operation_failures": [
+                        { "name": "fuel_water", "status": "fail_at_speed_in_knots", "value": 150.0 },
+                        { "name": "inverter0", "status": "fail_at_altitude_in_feet", "value": 5000.0 }
+                    ]
+                },
+                "weapons": [
+                    { "index": 0, "filename": "AIM7-Sparrow.wpn" },
+                    { "index": 1, "filename": "AIM9-Sidewinder.wpn" }
+                ]
+            }))
+        );
+    }
+
+    /// X-Plane accepts these three without a value (probe run 2), and `fix_everything` is always
+    /// written, since X-Plane refuses failures without it.
+    #[test]
+    fn untimed_failures_have_no_value() {
+        let mut failures = Failures::new(true);
+        failures.failures = vec![
+            Failure::new("fuel_water", FailureMode::Inoperative),
+            Failure::new("vasi", FailureMode::AlwaysWork),
+            Failure::new("rwy_lites", FailureMode::AtCommandTrigger),
+        ];
+        let update = FlightUpdate {
+            failures: Some(failures),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update.to_json().map(|json| parsed(&json)),
+            Ok(json!({ "failures": {
+                "fix_everything": true,
+                "operation_failures": [
+                    { "name": "fuel_water", "status": "inoperative" },
+                    { "name": "vasi", "status": "always_work" },
+                    { "name": "rwy_lites", "status": "fail_at_command_trigger" }
+                ]
+            }}))
+        );
+    }
+
+    #[test]
+    fn bad_failures_and_weapons_are_refused() {
+        let with_failure = |failure: Failure| {
+            let mut failures = Failures::new(true);
+            failures.failures.push(failure);
+            FlightUpdate {
+                failures: Some(failures),
+                ..FlightUpdate::default()
+            }
+            .to_json()
+        };
+        assert_eq!(
+            with_failure(Failure::new("", FailureMode::Inoperative)),
+            Err(FlightError::Empty {
+                field: "failures.name"
+            })
+        );
+        assert!(matches!(
+            with_failure(Failure::new("fuel_water", FailureMode::AtSpeedKnots(-1.0))),
+            Err(FlightError::OutOfRange {
+                field: "failures.value",
+                ..
+            })
+        ));
+        // Below sea level is a real altitude.
+        assert!(
+            with_failure(Failure::new(
+                "fuel_water",
+                FailureMode::AtAltitudeFeet(-100.0)
+            ))
+            .is_ok()
+        );
+        let mut failures = Failures::new(true);
+        failures.mean_time_between_failures_hours = Some(f64::INFINITY);
+        let random = FlightUpdate {
+            failures: Some(failures),
+            ..FlightUpdate::default()
+        };
+        assert!(matches!(
+            random.to_json(),
+            Err(FlightError::OutOfRange {
+                field: "failures.mean_time_between_failures_hours",
+                ..
+            })
+        ));
+        let mut flight = Flight::new(c172(), kbos_22l(RunwayApproach::Threshold));
+        flight.weapons.push(Weapon::new(0, ""));
+        assert_eq!(
+            flight.to_json(),
+            Err(FlightError::Empty {
+                field: "weapons.file_name"
+            })
+        );
+    }
+
+    /// The AI aircraft and incursion examples from Laminar's page.
+    #[test]
+    fn ai_aircraft_and_incursion_match_the_spec() {
+        let update = FlightUpdate {
+            ai_aircraft: vec![
+                AiAircraft::new(
+                    AircraftSpec::new("Aircraft/Laminar Research/Van's Aircraft RV-10/RV-10.acf"),
+                    AiMission::Atc,
+                ),
+                AiAircraft::new(
+                    AircraftSpec::new("Aircraft/Laminar Research/F-4 Phantom II/F-4.acf"),
+                    AiMission::CombatRed,
+                ),
+            ],
+            incursion: Some(Incursion::RunwayArm(AircraftSpec::new(
+                "Aircraft/Laminar Research/Boeing 737-800/b738.acf",
+            ))),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update.to_json().map(|json| parsed(&json)),
+            Ok(json!({
+                "ai_aircraft": [
+                    {
+                        "aircraft": { "path": "Aircraft/Laminar Research/Van's Aircraft RV-10/RV-10.acf" },
+                        "mission": "atc"
+                    },
+                    {
+                        "aircraft": { "path": "Aircraft/Laminar Research/F-4 Phantom II/F-4.acf" },
+                        "mission": "combat_team_red"
+                    }
+                ],
+                "incursion": {
+                    "aircraft": { "path": "Aircraft/Laminar Research/Boeing 737-800/b738.acf" },
+                    "type": "runway_incursion_arm"
+                }
+            }))
+        );
+    }
+
+    #[test]
+    fn clearing_an_incursion_sends_no_aircraft() {
+        let update = FlightUpdate {
+            incursion: Some(Incursion::Clear),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update.to_json().map(|json| parsed(&json)),
+            Ok(json!({ "incursion": { "type": "clear_incursion" } }))
+        );
+    }
+
+    #[test]
+    fn other_aircraft_need_a_path() {
+        let mut flight = Flight::new(c172(), kbos_22l(RunwayApproach::Threshold));
+        flight
+            .ai_aircraft
+            .push(AiAircraft::new(AircraftSpec::new(""), AiMission::Atc));
+        assert_eq!(
+            flight.to_json(),
+            Err(FlightError::Empty {
+                field: "ai_aircraft.aircraft.path"
+            })
+        );
+        let update = FlightUpdate {
+            incursion: Some(Incursion::Flight(AircraftSpec::new(""))),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update.to_json(),
+            Err(FlightError::Empty {
+                field: "incursion.aircraft.path"
+            })
+        );
+    }
+
+    /// The page's custom weather example, rebuilt; the scenario's other fields too.
+    fn page_custom_weather() -> CustomWeather {
+        let mut weather = CustomWeather::new(42.2342, -72.342_423, 500.0, 10.0);
+        weather.temperature_c = Some(15.0);
+        weather.altimeter_mbar = Some(1013.25);
+        weather.precipitation_ratio = Some(0.5);
+        weather.clouds.push(FlightCloudLayer::new(
+            CloudType::Cumulus,
+            0.2,
+            5000.0,
+            8000.0,
+        ));
+        let mut wind = FlightWindLayer::new(3000.0, 15.0, 260.0);
+        wind.gust_increase_kt = Some(10.0);
+        wind.shear_degrees = Some(30.0);
+        wind.turbulence_ratio = Some(0.2);
+        weather.wind.push(wind);
+        weather
+    }
+
+    fn update_with_weather(weather: CustomWeather) -> FlightUpdate {
+        FlightUpdate {
+            weather: Some(FlightWeather::Scenario(WeatherScenario::new(
+                WeatherDefinition::Custom(weather),
+            ))),
+            ..FlightUpdate::default()
+        }
+    }
+
+    /// The page's example, with X-Plane's names where the page's are ignored
+    /// (`altimeter_setting_in_mbar`, `clear_air_turbulence_ratio`), and the scenario fields X-Plane
+    /// needs with any definition (SDK discrepancy 21).
+    #[test]
+    fn custom_weather_uses_x_planes_names() {
+        assert_eq!(
+            update_with_weather(page_custom_weather())
+                .to_json()
+                .map(|json| parsed(&json)),
+            Ok(json!({ "weather": {
+                "definition": {
+                    "latitude_in_degrees": 42.2342,
+                    "longitude_in_degrees": -72.342_423,
+                    "elevation_in_meters": 500.0,
+                    "visibility_in_kilometers": 10.0,
+                    "temperature_in_degrees_celsius": 15.0,
+                    "altimeter_setting_in_mbar": 1013.25,
+                    "precipitation_ratio": 0.5,
+                    "clouds": [{
+                        "type": "cumulus",
+                        "cover_ratio": 0.2,
+                        "bases_in_feet_msl": 5000.0,
+                        "tops_in_feet_msl": 8000.0
+                    }],
+                    "wind": [{
+                        "altitude_in_feet_msl": 3000.0,
+                        "speed_in_knots": 15.0,
+                        "direction_in_degrees_true": 260.0,
+                        "gust_increase_in_knots": 10.0,
+                        "shear_in_degrees": 30.0,
+                        "clear_air_turbulence_ratio": 0.2
+                    }]
+                },
+                "vertical_speed_in_thermal_in_feet_per_minute": 0.0,
+                "wave_height_in_meters": 0.0,
+                "wave_direction_in_degrees": 0.0,
+                "terrain_state": "dry",
+                "variation_across_region_percentage": 0.0,
+                "evolution_over_time_enum": "static"
+            }}))
+        );
+    }
+
+    /// The page spells it `cumulunimbus`, which X-Plane refuses.
+    #[test]
+    fn cumulonimbus_is_spelled_as_x_plane_reads_it() {
+        let mut weather = CustomWeather::new(0.0, 0.0, 0.0, 10.0);
+        weather.clouds.push(FlightCloudLayer::new(
+            CloudType::Cumulonimbus,
+            0.5,
+            5000.0,
+            30000.0,
+        ));
+        let json = update_with_weather(weather)
+            .to_json()
+            .map(|json| parsed(&json));
+        assert_eq!(
+            json.map(|json| json["weather"]["definition"]["clouds"][0]["type"].clone()),
+            Ok(json!("cumulonimbus"))
+        );
+    }
+
+    #[test]
+    fn bad_custom_weather_is_refused() {
+        let check = |change: fn(&mut CustomWeather)| {
+            let mut weather = page_custom_weather();
+            change(&mut weather);
+            update_with_weather(weather).to_json()
+        };
+        assert!(matches!(
+            check(|weather| weather.latitude = 91.0),
+            Err(FlightError::OutOfRange {
+                field: "weather.latitude",
+                ..
+            })
+        ));
+        assert_eq!(
+            check(|weather| weather.clouds = vec![weather.clouds[0]; 4]),
+            Err(FlightError::Count {
+                field: "weather.clouds",
+                count: 4,
+                min: 0,
+                max: 3
+            })
+        );
+        assert_eq!(
+            check(|weather| weather.wind = vec![weather.wind[0]; 14]),
+            Err(FlightError::Count {
+                field: "weather.wind",
+                count: 14,
+                min: 0,
+                max: 13
+            })
+        );
+        assert!(matches!(
+            check(|weather| weather.clouds[0].top_ft_msl = 4000.0),
+            Err(FlightError::OutOfRange {
+                field: "weather.clouds.top_ft_msl",
+                ..
+            })
+        ));
+        assert!(matches!(
+            check(|weather| weather.wind[0].turbulence_ratio = Some(1.5)),
+            Err(FlightError::OutOfRange {
+                field: "weather.wind.turbulence_ratio",
+                ..
+            })
+        ));
+        assert!(matches!(
+            check(|weather| weather.precipitation_ratio = Some(-0.1)),
+            Err(FlightError::OutOfRange {
+                field: "weather.precipitation_ratio",
+                ..
+            })
+        ));
+    }
+
     #[test]
     fn bad_counts_and_empty_names_are_refused() {
         let mut no_fuel = Flight::new(c172(), kbos_22l(RunwayApproach::Threshold));
-        no_fuel.weight = Some(FlightWeight {
-            payload_kg: vec![],
-            fuel_tank_kg: vec![],
-        });
+        no_fuel.weight = Some(FlightWeight::new(vec![], vec![]));
         assert_eq!(
             no_fuel.to_json(),
             Err(FlightError::Count {

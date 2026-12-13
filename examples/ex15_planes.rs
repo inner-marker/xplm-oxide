@@ -17,6 +17,20 @@
 //! - **Release AI aircraft**, **AI aircraft 1: load this aircraft**, **AI aircraft 1: disable AI**,
 //!   **Active aircraft: 2**.
 //!
+//! **Planes Example → Flight description** changes the current flight with the rest of the flight
+//! description, and logs the datarefs that show it worked:
+//!
+//! - **Failures: one of each timed mode** / **Failures: fix everything**: four systems failing at a
+//!   mean time, an exact time, a speed and an altitude (their failure datarefs become 1 to 4).
+//! - **Weapons: Sidewinder on hardpoint 0**: for the F-14 (or any aircraft with that hardpoint).
+//! - **AI aircraft: add a red-team one**: this aircraft again, as a combat AI aircraft.
+//! - **Incursion: arm** / **execute** / **clear**: an aircraft (this one) holding short of the
+//!   runway, then crossing it. In X-Plane 12.4.4 only arming had a visible effect (see
+//!   `Incursion`).
+//! - **Weather: storm here**: custom weather at the aircraft (a cumulonimbus layer, low pressure,
+//!   gusty turbulent wind). **Update flight: real weather** puts the weather back.
+//! - **Slung load: a wheel chock**: X-Plane's `chock_large.obj`, hung under the aircraft.
+//!
 //! X-Plane's messages are logged as they arrive (`planes: X-Plane says PlaneLoaded(1)`, …). Loading
 //! an aircraft makes X-Plane send them during the call, while the menu handler is still running;
 //! the crate delivers them just after it returns.
@@ -47,10 +61,26 @@ enum Action {
     ReleaseAiAircraft,
     /// Needs the access `TakeAiAircraft` gets.
     WithAccess(AccessAction),
-    /// TEMPORARY (plan 28 probe): send `probe::PROBES[index]`.
-    Probe(usize),
-    /// TEMPORARY (plan 28 probe): log the datarefs the probes change.
-    ProbeState,
+}
+
+/// What an item in the Flight description submenu does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DescriptionAction {
+    FailEachTimedMode,
+    FixEverything,
+    LoadSidewinder,
+    AddRedTeamAi,
+    Incursion(IncursionStep),
+    StormHere,
+    SlungLoad,
+}
+
+/// The three steps of a runway incursion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IncursionStep {
+    Arm,
+    Execute,
+    Clear,
 }
 
 /// The actions that need access to the AI aircraft.
@@ -94,6 +124,38 @@ const MENU: &[(&str, Action)] = &[
     ),
 ];
 
+/// The Flight description submenu, in order. It's a submenu so the main menu fits on a small
+/// screen.
+const DESCRIPTION_MENU: &[(&str, DescriptionAction)] = &[
+    (
+        "Failures: one of each timed mode",
+        DescriptionAction::FailEachTimedMode,
+    ),
+    ("Failures: fix everything", DescriptionAction::FixEverything),
+    (
+        "Weapons: Sidewinder on hardpoint 0",
+        DescriptionAction::LoadSidewinder,
+    ),
+    (
+        "AI aircraft: add a red-team one",
+        DescriptionAction::AddRedTeamAi,
+    ),
+    (
+        "Incursion: arm",
+        DescriptionAction::Incursion(IncursionStep::Arm),
+    ),
+    (
+        "Incursion: execute",
+        DescriptionAction::Incursion(IncursionStep::Execute),
+    ),
+    (
+        "Incursion: clear",
+        DescriptionAction::Incursion(IncursionStep::Clear),
+    ),
+    ("Weather: storm here", DescriptionAction::StormHere),
+    ("Slung load: a wheel chock", DescriptionAction::SlungLoad),
+];
+
 /// The plugin's state: its menu, and its access to the AI aircraft while it has it.
 #[xplm_plugin(
     name = "Planes Example",
@@ -107,46 +169,12 @@ pub struct PlanesExample {
     items: Vec<(MenuItemIndex, Action)>,
     /// Exclusive access to the AI aircraft. Dropping it gives access back.
     access: Option<PlanesAccess>,
-    /// TEMPORARY (plan 28 probe): the probe submenus, kept alive while the plugin runs.
-    probe_menus: Vec<Menu>,
-    /// TEMPORARY (plan 28 probe): each probe item's group, its index in that group's submenu,
-    /// and its index in `probe::PROBES`.
-    probe_items: Vec<(char, MenuItemIndex, usize)>,
+    /// The Flight description submenu, and each of its items' index and action. The submenu
+    /// has its own handler: a handler only gets the item's index, and each menu numbers its items
+    /// from 0.
+    description_menu: Option<Menu>,
+    description_items: Vec<(MenuItemIndex, DescriptionAction)>,
 }
-
-/// TEMPORARY (plan 28 probe): a probe submenu's handler.
-type ProbeHandler = fn(&mut PlanesExample, Option<MenuItemIndex>);
-
-/// TEMPORARY (plan 28 probe): one submenu per probe group (the probes whose names start with the
-/// letter), so each fits on a small screen. Each has its own handler: a handler only gets the
-/// item's index, and every submenu numbers its items from 0.
-const PROBE_GROUPS: &[(char, &str, ProbeHandler)] = &[
-    (
-        'A',
-        "Probes A: existing keys",
-        PlanesExample::on_probe_item::<'A'>,
-    ),
-    (
-        'B',
-        "Probes B: failures",
-        PlanesExample::on_probe_item::<'B'>,
-    ),
-    (
-        'C',
-        "Probes C: custom weather",
-        PlanesExample::on_probe_item::<'C'>,
-    ),
-    (
-        'D',
-        "Probes D: other aircraft",
-        PlanesExample::on_probe_item::<'D'>,
-    ),
-    (
-        'E',
-        "Probes E: weight and weapons",
-        PlanesExample::on_probe_item::<'E'>,
-    ),
-];
 
 impl PlanesExample {
     fn new() -> Self {
@@ -154,20 +182,21 @@ impl PlanesExample {
             menu: None,
             items: Vec::new(),
             access: None,
-            probe_menus: Vec::new(),
-            probe_items: Vec::new(),
+            description_menu: None,
+            description_items: Vec::new(),
         }
     }
 
-    /// TEMPORARY (plan 28 probe): the handler for group `GROUP`'s submenu.
-    fn on_probe_item<const GROUP: char>(&mut self, item: Option<MenuItemIndex>) {
-        let probe = self
-            .probe_items
+    /// The Flight description submenu's handler.
+    fn on_description_item(&mut self, item: Option<MenuItemIndex>) {
+        let action = self
+            .description_items
             .iter()
-            .find(|&&(group, index, _)| group == GROUP && Some(index) == item)
-            .map(|&(_, _, probe)| probe);
-        if let Some(probe) = probe {
-            self.run(Action::Probe(probe));
+            .find(|(index, _)| Some(*index) == item)
+            .map(|&(_, action)| action);
+        if let Some(action) = action {
+            log!("planes: {action:?}\n");
+            description::run(action);
         }
     }
 
@@ -214,11 +243,6 @@ impl PlanesExample {
                 log!("planes: released the AI aircraft (had them: {had_it})\n");
             }
             Action::WithAccess(action) => self.with_access(action),
-            Action::Probe(index) => match probe_context() {
-                Some(context) => probe::run(index, &context),
-                None => log!("planes: couldn't describe this aircraft or read its position\n"),
-            },
-            Action::ProbeState => probe::log_state(),
         }
     }
 
@@ -290,62 +314,46 @@ impl PlanesExample {
                 return;
             }
         };
-        // TEMPORARY (plan 28 probe): after a separator, an item to log the probes' datarefs
-        // again.
-        let probe_state = [("Probe: log state again", Action::ProbeState)];
-        for &(name, action) in MENU.iter().chain(&probe_state) {
-            if action == Action::ProbeState {
-                menu.append_separator();
-            }
+        for &(name, action) in MENU {
             match menu.append_item(name) {
                 Ok(index) => self.items.push((index, action)),
                 Err(err) => log!("planes: could not add {name:?}: {err}\n"),
             }
         }
-        for &(group, title, handler) in PROBE_GROUPS {
-            self.add_probe_submenu(&mut menu, group, title, handler);
-        }
+        menu.append_separator();
+        self.add_description_menu(&mut menu);
         self.menu = Some(menu);
     }
 
-    /// TEMPORARY (plan 28 probe): add `title` to `menu`, with a submenu of group `group`'s probes.
-    fn add_probe_submenu(
-        &mut self,
-        menu: &mut Menu,
-        group: char,
-        title: &str,
-        handler: ProbeHandler,
-    ) {
-        let parent = match menu.append_item(title) {
+    /// Add the Flight description submenu to `menu`.
+    fn add_description_menu(&mut self, menu: &mut Menu) {
+        const TITLE: &str = "Flight description";
+        let parent = match menu.append_item(TITLE) {
             Ok(parent) => parent,
             Err(err) => {
-                log!("planes: could not add {title:?}: {err}\n");
+                log!("planes: could not add {TITLE:?}: {err}\n");
                 return;
             }
         };
         let mut submenu = match Menu::create_with_plugin_handler(
-            title,
+            TITLE,
             Some(menu.id()),
             parent.as_raw(),
-            handler,
+            Self::on_description_item,
         ) {
             Ok(submenu) => submenu,
             Err(err) => {
-                log!("planes: could not create {title:?}: {err}\n");
+                log!("planes: could not create {TITLE:?}: {err}\n");
                 return;
             }
         };
-        let in_group = probe::PROBES
-            .iter()
-            .enumerate()
-            .filter(|(_, probe)| probe.name.starts_with(group));
-        for (probe_index, probe) in in_group {
-            match submenu.append_item(probe.name) {
-                Ok(index) => self.probe_items.push((group, index, probe_index)),
-                Err(err) => log!("planes: could not add {:?}: {err}\n", probe.name),
+        for &(name, action) in DESCRIPTION_MENU {
+            match submenu.append_item(name) {
+                Ok(index) => self.description_items.push((index, action)),
+                Err(err) => log!("planes: could not add {name:?}: {err}\n"),
             }
         }
-        self.probe_menus.push(submenu);
+        self.description_menu = Some(submenu);
     }
 }
 
@@ -377,13 +385,17 @@ fn log_err<E: std::fmt::Display>(result: Result<(), E>) {
     }
 }
 
+/// A `double` dataref's value, if it exists.
+fn read_double(name: &str) -> Option<f64> {
+    DataRefDouble::find(name).ok().map(|dataref| dataref.get())
+}
+
 /// Place the user 600 m above where they are, flying at 60 m/s on their heading.
 fn place_in_air_here() {
-    let read = |name: &str| DataRefDouble::find(name).map(|dataref| dataref.get());
-    let (Ok(latitude), Ok(longitude), Ok(elevation)) = (
-        read("sim/flightmodel/position/latitude"),
-        read("sim/flightmodel/position/longitude"),
-        read("sim/flightmodel/position/elevation"),
+    let (Some(latitude), Some(longitude), Some(elevation)) = (
+        read_double("sim/flightmodel/position/latitude"),
+        read_double("sim/flightmodel/position/longitude"),
+        read_double("sim/flightmodel/position/elevation"),
     ) else {
         log!("planes: couldn't read the aircraft's position\n");
         return;
@@ -468,17 +480,6 @@ fn start_flight(flight: Option<Flight>) {
     log_err(init_flight(&flight));
 }
 
-/// TEMPORARY (plan 28 probe): this aircraft and where it is, for the probes' JSON.
-fn probe_context() -> Option<probe::Context> {
-    let aircraft = this_aircraft()?;
-    let read = |name: &str| DataRefDouble::find(name).ok().map(|dataref| dataref.get());
-    Some(probe::Context {
-        aircraft: serde_json::json!({ "path": aircraft.path }),
-        latitude: read("sim/flightmodel/position/latitude")?,
-        longitude: read("sim/flightmodel/position/longitude")?,
-    })
-}
-
 fn update(update: &FlightUpdate) {
     log_err(update_flight(update));
 }
@@ -490,8 +491,8 @@ impl Plugin for PlanesExample {
 
     fn plugin_stop(&mut self) {
         self.access = None;
-        // Submenus before the menu they hang from.
-        self.probe_menus.clear();
+        // The submenu before the menu it hangs from.
+        self.description_menu = None;
         self.menu = None;
     }
 
@@ -523,225 +524,185 @@ impl Plugin for PlanesExample {
     }
 }
 
-// ==============================================================
-// TEMPORARY: the plan 28 probe (docs/sub-plans/28-flight-description.md, chunk 1). Removed in
-// chunk 7, once the typed descriptions are written.
-//
-// Laminar's flight JSON page and X-Plane's parser disagree on some key names (SDK discrepancy 21).
-// Each probe sends one hand-written variant through `init_flight_json` / `update_flight_json` and
-// logs X-Plane's result. X-Plane may ignore a key it doesn't know without refusing the JSON, so
-// each probe also logs datarefs that show whether the value took effect.
-mod probe {
-    use serde_json::{Value, json};
+/// The Flight description submenu's actions: each builds a `FlightUpdate` with one part of the
+/// flight description, sends it, and logs the datarefs that show whether X-Plane used it.
+mod description {
     use xplm_oxide::prelude::*;
 
-    /// What a probe's JSON is built from: this aircraft and where it is.
-    pub struct Context {
-        /// This aircraft as an aircraft spec (`{"path": …}`).
-        pub aircraft: Value,
-        pub latitude: f64,
-        pub longitude: f64,
+    use super::{DescriptionAction, IncursionStep, log_err, read_double, this_aircraft};
+
+    pub fn run(action: DescriptionAction) {
+        match action {
+            DescriptionAction::FailEachTimedMode => fail_each_timed_mode(),
+            DescriptionAction::FixEverything => {
+                send_with(|update| {
+                    update.failures = Some(Failures::new(true));
+                });
+                log_failures();
+            }
+            DescriptionAction::LoadSidewinder => send_with(|update| {
+                update.weapons = vec![Weapon::new(0, "AIM_9M_Sidewinder.wpn")];
+            }),
+            DescriptionAction::AddRedTeamAi => add_red_team_ai(),
+            DescriptionAction::Incursion(step) => incursion(step),
+            DescriptionAction::StormHere => storm_here(),
+            DescriptionAction::SlungLoad => slung_load(),
+        }
     }
 
-    /// Whether a probe starts a new flight or changes the current one.
-    #[derive(Clone, Copy)]
-    enum Call {
-        Init,
-        Update,
+    /// Send an update with the fields `set` sets. `FlightUpdate` is `#[non_exhaustive]` (it gains
+    /// fields as the format grows), so it's built from `default()`, then changed.
+    fn send_with(set: impl FnOnce(&mut FlightUpdate)) {
+        let mut update = FlightUpdate::default();
+        set(&mut update);
+        send(&update);
     }
 
-    /// One probe: its menu name (starting with its ID, which the log lines repeat), the call, and
-    /// its JSON.
-    pub struct Probe {
-        pub name: &'static str,
-        call: Call,
-        body: fn(&Context) -> Value,
+    /// Check an update, log its JSON, and send it.
+    fn send(update: &FlightUpdate) {
+        match update.to_json() {
+            Ok(json) => log!("planes: updating {json}\n"),
+            Err(err) => log!("planes: invalid update: {err}\n"),
+        }
+        log_err(update_flight(update));
     }
 
-    /// The probes, grouped by letter: A existing keys, B failures, C custom weather, D other
-    /// aircraft, E weight and weapons. "(page)" is Laminar's form, "(parser)" the form found in
-    /// X-Plane's binary.
-    // One probe per line reads as a table; rustfmt would spread each over five lines.
-    #[rustfmt::skip]
-    pub const PROBES: &[Probe] = &[
-        Probe { name: "A1 init: air start, speed_enum (page)", call: Call::Init, body: |c| air_start(c, "speed_enum") },
-        Probe { name: "A2 init: air start, speed_mode (parser)", call: Call::Init, body: |c| air_start(c, "speed_mode") },
-        Probe { name: "A3 update: real weather as a string (page)", call: Call::Update, body: |_| json!({"weather": "use_real_weather"}) },
-        Probe { name: "A4 update: real weather as an object (parser)", call: Call::Update, body: |_| json!({"weather": {"use_real_weather": true}}) },
-        Probe { name: "B1 update: fail fuel_water, value 0 (page name)", call: Call::Update, body: |_| failure("fuel_water", "inoperative", Some(0.0)) },
-        Probe { name: "B2 update: fail rel_fuel_water, value 0 (parser name)", call: Call::Update, body: |_| failure("rel_fuel_water", "inoperative", Some(0.0)) },
-        Probe { name: "B3 update: fuel_water inoperative, no value", call: Call::Update, body: |_| failure("fuel_water", "inoperative", None) },
-        Probe { name: "B4 update: fuel_water always_work, no value", call: Call::Update, body: |_| failure("fuel_water", "always_work", None) },
-        Probe { name: "B5 update: fuel_water fail_at_command_trigger, no value", call: Call::Update, body: |_| failure("fuel_water", "fail_at_command_trigger", None) },
-        Probe { name: "B6 update: fuel_water fail_mean_time_in_hours, no value", call: Call::Update, body: |_| failure("fuel_water", "fail_mean_time_in_hours", None) },
-        Probe { name: "B7 update: no fix_everything", call: Call::Update, body: |_| json!({"failures": {"operation_failures": [{"name": "fuel_water", "status": "inoperative", "value": 0.0}]}}) },
-        Probe { name: "B8 update: fix everything (restores)", call: Call::Update, body: |_| json!({"failures": {"fix_everything": true}}) },
-        Probe { name: "C1 update: custom weather, no scenario fields (page)", call: Call::Update, body: |c| json!({"weather": {"definition": definition(c, &[], &[])}}) },
-        Probe { name: "C2 update: cloud cumulunimbus (page)", call: Call::Update, body: |c| custom_weather(c, "cumulunimbus", &[]) },
-        Probe { name: "C3 update: cumulonimbus, hpa 990, turbulence_ratio 0.3 (page)", call: Call::Update, body: |c| custom_weather(c, "cumulonimbus", &[("altimeter_setting_in_hpa", 990.0), ("turbulence_ratio", 0.3)]) },
-        Probe { name: "C4 update: cumulonimbus, mbar 970, clear_air_turbulence 0.9 (parser)", call: Call::Update, body: |c| custom_weather(c, "cumulonimbus", &[("altimeter_setting_in_mbar", 970.0), ("clear_air_turbulence_ratio", 0.9)]) },
-        Probe { name: "D1 update: clear_incursion, no aircraft", call: Call::Update, body: |_| json!({"incursion": {"type": "clear_incursion"}}) },
-        Probe { name: "D2 update: clear_incursion, with aircraft", call: Call::Update, body: |c| json!({"incursion": {"type": "clear_incursion", "aircraft": c.aircraft}}) },
-        Probe { name: "D3 update: formation_aircraft (page)", call: Call::Update, body: |c| json!({"formation_aircraft": c.aircraft}) },
-        Probe { name: "D4 update: formation (parser)", call: Call::Update, body: |c| json!({"formation": c.aircraft}) },
-        Probe { name: "D5 update: one ATC AI aircraft", call: Call::Update, body: |c| json!({"ai_aircraft": [{"aircraft": c.aircraft, "mission": "atc"}]}) },
-        Probe { name: "D6 init: KSEA 16L with formation_aircraft (page)", call: Call::Init, body: |c| with_runway_start(c, "formation_aircraft", c.aircraft.clone()) },
-        Probe { name: "D7 init: KSEA 16L with formation (parser)", call: Call::Init, body: |c| with_runway_start(c, "formation", c.aircraft.clone()) },
-        Probe { name: "D8 update: formation {aircraft: …} (nested guess)", call: Call::Update, body: |c| json!({"formation": {"aircraft": c.aircraft}}) },
-        Probe { name: "D9 init: KSEA 16L with formation {aircraft: …} (nested guess)", call: Call::Init, body: |c| with_runway_start(c, "formation", json!({"aircraft": c.aircraft})) },
-        Probe { name: "D10 init: KSEA 16L, formation_aircraft = C172 (page)", call: Call::Init, body: |c| with_runway_start(c, "formation_aircraft", cessna()) },
-        Probe { name: "D11 init: KSEA 16L, formation {aircraft: C172} (nested guess)", call: Call::Init, body: |c| with_runway_start(c, "formation", json!({"aircraft": cessna()})) },
-        Probe { name: "D12 update: formation {aircraft: C172} (nested guess)", call: Call::Update, body: |_| json!({"formation": {"aircraft": cessna()}}) },
-        Probe { name: "E1 update: weight with only jato (no arrays)", call: Call::Update, body: |_| json!({"weight": {"jato_weight_in_kilograms": 0.0}}) },
-        Probe { name: "E2 update: weight, current arrays + jato 0", call: Call::Update, body: |_| json!({"weight": {"payload_weight_in_kilograms": floats("sim/flightmodel/weight/m_stations"), "fueltank_weight_in_kilograms": floats("sim/flightmodel/weight/m_fuel"), "jato_weight_in_kilograms": 0.0}}) },
-        Probe { name: "E3 update: weapon AIM_9M_Sidewinder.wpn on hardpoint 0 (fly the F-14)", call: Call::Update, body: |_| json!({"weapons": [{"index": 0, "filename": "AIM_9M_Sidewinder.wpn"}]}) },
+    /// The failures this example sets, each with its dataref.
+    const FAILURES: [(&str, &str); 4] = [
+        ("vasi", "sim/operation/failures/rel_vasi"),
+        ("rwy_lites", "sim/operation/failures/rel_rwy_lites"),
+        ("fuel_water", "sim/operation/failures/rel_fuel_water"),
+        ("door_open", "sim/operation/failures/rel_door_open"),
     ];
 
-    /// Send probe `index`, then log X-Plane's result and the datarefs.
-    pub fn run(index: usize, context: &Context) {
-        let Some(probe) = PROBES.get(index) else {
+    /// Fix everything, then give four systems one timed mode each. The thresholds are far off,
+    /// so nothing fails yet; the datarefs show the modes (1 to 4).
+    fn fail_each_timed_mode() {
+        let modes = [
+            FailureMode::MeanTimeHours(1000.0),
+            FailureMode::ExactTimeHours(1000.0),
+            FailureMode::AtSpeedKnots(600.0),
+            FailureMode::AtAltitudeFeet(45_000.0),
+        ];
+        let mut failures = Failures::new(true);
+        failures.failures = FAILURES
+            .iter()
+            .zip(modes)
+            .map(|(&(name, _), mode)| Failure::new(name, mode))
+            .collect();
+        send_with(|update| {
+            update.failures = Some(failures);
+        });
+        log_failures();
+    }
+
+    fn log_failures() {
+        for (name, dataref) in FAILURES {
+            let mode = DataRefInt::find(dataref).ok().map(|dataref| dataref.get());
+            log!("planes:   failure {name}: {mode:?}\n");
+        }
+    }
+
+    fn add_red_team_ai() {
+        let Some(aircraft) = this_aircraft() else {
+            log!("planes: couldn't describe this aircraft\n");
             return;
         };
-        let json = (probe.body)(context).to_string();
-        log!("planes: probe {}\nplanes: probe json {json}\n", probe.name);
-        let result = match probe.call {
-            Call::Init => init_flight_json(&json),
-            Call::Update => update_flight_json(&json),
+        send_with(|update| {
+            update.ai_aircraft = vec![AiAircraft::new(aircraft, AiMission::CombatRed)];
+        });
+        super::log_aircraft();
+    }
+
+    fn incursion(step: IncursionStep) {
+        let incursion = match (step, this_aircraft()) {
+            (IncursionStep::Clear, _) => Incursion::Clear,
+            (IncursionStep::Arm, Some(aircraft)) => Incursion::RunwayArm(aircraft),
+            (IncursionStep::Execute, Some(aircraft)) => Incursion::RunwayExecute(aircraft),
+            (_, None) => {
+                log!("planes: couldn't describe this aircraft\n");
+                return;
+            }
         };
-        match result {
-            Ok(()) => log!("planes: probe result: accepted\n"),
-            Err(err) => log!("planes: probe result: {err}\n"),
-        }
-        log_state();
+        send_with(|update| {
+            update.incursion = Some(incursion);
+        });
+        // Arming loads the incursion aircraft into an AI slot, holding short of the runway.
+        super::log_aircraft();
     }
 
-    /// Log the datarefs the probes change. Weather can take a few seconds to settle, so the menu
-    /// has an item to log them again.
-    pub fn log_state() {
-        log!(
-            "planes: probe state: rel_fuel_water {:?}, weather_source {:?}, \
-             sealevel_pressure_pas {:?}, turbulence[0..3] {:?}, cloud_type[0..3] {:?}, \
-             aircraft {:?} ({:?} active)\n",
-            int("sim/operation/failures/rel_fuel_water"),
-            int("sim/weather/region/weather_source"),
-            DataRefFloat::find("sim/weather/region/sealevel_pressure_pas")
+    /// A storm defined at the aircraft: 5 km visibility, 995 mbar, a cumulonimbus layer and a
+    /// gusty, turbulent wind.
+    fn storm_here() {
+        let (Some(latitude), Some(longitude)) = (
+            read_double("sim/flightmodel/position/latitude"),
+            read_double("sim/flightmodel/position/longitude"),
+        ) else {
+            log!("planes: couldn't read the aircraft's position\n");
+            return;
+        };
+        let mut storm = CustomWeather::new(latitude, longitude, 0.0, 5.0);
+        storm.altimeter_mbar = Some(995.0);
+        storm.precipitation_ratio = Some(0.6);
+        storm.clouds.push(FlightCloudLayer::new(
+            CloudType::Cumulonimbus,
+            0.6,
+            3000.0,
+            30_000.0,
+        ));
+        let mut wind = FlightWindLayer::new(2000.0, 20.0, 250.0);
+        wind.gust_increase_kt = Some(10.0);
+        wind.turbulence_ratio = Some(0.5);
+        storm.wind.push(wind);
+        let mut scenario = WeatherScenario::new(WeatherDefinition::Custom(storm));
+        scenario.terrain = TerrainState::MediumWet;
+        send_with(|update| {
+            update.weather = Some(FlightWeather::Scenario(scenario));
+        });
+        // Expected: about 99500 Pa, cloud type 3 (cumulonimbus) in layer 0, and turbulence 0.5.
+        log_dataref("sim/weather/region/sealevel_pressure_pas", 0);
+        log_dataref("sim/weather/region/cloud_type", 3);
+        log_dataref("sim/weather/region/turbulence", 3);
+    }
+
+    /// Hang X-Plane's large wheel chock under the aircraft, keeping the current payload and fuel
+    /// (X-Plane needs both lists with any weight change).
+    fn slung_load() {
+        let nine = |name: &str| {
+            DataRefFloatArray::find(name).map_or_else(
+                |_| Vec::new(),
+                |dataref| dataref.get(0, 9).into_iter().map(f64::from).collect(),
+            )
+        };
+        let mut weight = FlightWeight::new(
+            nine("sim/flightmodel/weight/m_stations"),
+            nine("sim/flightmodel/weight/m_fuel"),
+        );
+        // Relative to the X-Plane folder, like the aircraft paths.
+        weight.slung_load = Some(SlungLoad::new(
+            "Resources/default scenery/sim objects/chocks/chock_large.obj",
+            200.0,
+        ));
+        send_with(|update| {
+            update.weight = Some(weight);
+        });
+        // The load's bounding box: all zeros if X-Plane didn't load the object.
+        log_dataref("sim/flightmodel/misc/slung_load_max_xyz", 3);
+    }
+
+    /// Log a dataref: a float array's first `count` values, or (with `count` 0) a single int or
+    /// float.
+    fn log_dataref(name: &str, count: usize) {
+        if count > 0 {
+            let values = DataRefFloatArray::find(name)
                 .ok()
-                .map(|dataref| dataref.get()),
-            first_three("sim/weather/region/turbulence"),
-            first_three("sim/weather/region/cloud_type"),
-            count_aircraft().total,
-            count_aircraft().active,
-        );
-    }
-
-    fn int(name: &str) -> Option<i32> {
-        DataRefInt::find(name).ok().map(|dataref| dataref.get())
-    }
-
-    fn first_three(name: &str) -> Option<Vec<f32>> {
-        DataRefFloatArray::find(name)
-            .ok()
-            .map(|dataref| dataref.get(0, 3))
-    }
-
-    /// All nine entries of a weight array, as JSON numbers.
-    fn floats(name: &str) -> Value {
-        let values = DataRefFloatArray::find(name).map_or_else(
-            |_| Vec::new(),
-            |dataref| dataref.get(0, 9).into_iter().map(f64::from).collect(),
-        );
-        json!(values)
-    }
-
-    /// `value` with `key` set to `entry`. Only objects get keys; anything else is returned as it
-    /// is (every caller passes an object, and indexing would panic on anything else).
-    fn with(mut value: Value, key: &str, entry: Value) -> Value {
-        if let Some(object) = value.as_object_mut() {
-            let _previous = object.insert(key.to_owned(), entry);
-        }
-        value
-    }
-
-    /// This aircraft 900 m up north of KSEA, heading south, with a preset speed under `speed_key`.
-    fn air_start(context: &Context, speed_key: &str) -> Value {
-        let start = json!({
-            "latitude": 47.55, "longitude": -122.31, "elevation_in_meters": 900.0,
-            "heading_true": 180.0,
-        });
-        let start = with(start, speed_key, json!("normal_approach"));
-        json!({"aircraft": context.aircraft, "lle_air_start": start})
-    }
-
-    /// Laminar's Cessna 172 SP: a formation aircraft that differs from the AI aircraft X-Plane
-    /// loads by itself (the user's aircraft), so `Log aircraft` shows whether it was used.
-    fn cessna() -> Value {
-        json!({"path": "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf"})
-    }
-
-    /// This aircraft on KSEA 16L, with `formation` (a formation aircraft) under `key`.
-    fn with_runway_start(context: &Context, key: &str, formation: Value) -> Value {
-        let flight = json!({
-            "aircraft": context.aircraft,
-            "runway_start": {"airport_id": "KSEA", "runway": "16L"},
-        });
-        with(flight, key, formation)
-    }
-
-    /// Fix everything, then set failure `name` to `status`, with `value` if given.
-    fn failure(name: &str, status: &str, value: Option<f64>) -> Value {
-        let mut entry = json!({"name": name, "status": status});
-        if let Some(value) = value {
-            entry = with(entry, "value", json!(value));
-        }
-        json!({"failures": {"fix_everything": true, "operation_failures": [entry]}})
-    }
-
-    /// A custom definition at the aircraft: 10 km visibility, the `clouds` layers, and one wind
-    /// layer with `wind_extra` added to it.
-    fn definition(context: &Context, clouds: &[Value], wind_extra: &[(&str, f64)]) -> Value {
-        let wind = wind_extra.iter().fold(
-            json!({"altitude_in_feet_msl": 3000.0, "speed_in_knots": 15.0,
-                   "direction_in_degrees_true": 260.0}),
-            |wind, &(key, value)| with(wind, key, json!(value)),
-        );
-        let definition = json!({
-            "latitude_in_degrees": context.latitude,
-            "longitude_in_degrees": context.longitude,
-            "elevation_in_meters": 0.0,
-            "visibility_in_kilometers": 10.0,
-            "wind": [wind],
-        });
-        if clouds.is_empty() {
-            definition
+                .map(|dataref| dataref.get(0, count));
+            log!("planes:   {name}: {values:?}\n");
+        } else if let Ok(dataref) = DataRefInt::find(name) {
+            log!("planes:   {name}: {}\n", dataref.get());
         } else {
-            with(definition, "clouds", json!(clouds))
+            let value = DataRefFloat::find(name).ok().map(|dataref| dataref.get());
+            log!("planes:   {name}: {value:?}\n");
         }
-    }
-
-    /// A JSON key and its number.
-    type Field<'a> = (&'a str, f64);
-
-    /// A full weather scenario with a custom definition: a `cloud_type` layer at 5,000–8,000 ft,
-    /// and each `(key, value)` added to the definition, or to its wind layer if the key has
-    /// "turbulence" in it.
-    fn custom_weather(context: &Context, cloud_type: &str, extra: &[(&str, f64)]) -> Value {
-        let cloud = json!({"type": cloud_type, "cover_ratio": 0.5,
-                           "bases_in_feet_msl": 5000.0, "tops_in_feet_msl": 8000.0});
-        let (wind_extra, definition_extra): (Vec<Field>, Vec<Field>) = extra
-            .iter()
-            .partition(|(key, _)| key.contains("turbulence"));
-        let definition = definition_extra.iter().fold(
-            definition(context, &[cloud], &wind_extra),
-            |definition, &(key, value)| with(definition, key, json!(value)),
-        );
-        json!({"weather": {
-            "definition": definition,
-            "vertical_speed_in_thermal_in_feet_per_minute": 200.0,
-            "wave_height_in_meters": 1.0,
-            "wave_direction_in_degrees": 180.0,
-            "terrain_state": "dry",
-            "variation_across_region_percentage": 0.0,
-            "evolution_over_time_enum": "static",
-        }})
     }
 }
