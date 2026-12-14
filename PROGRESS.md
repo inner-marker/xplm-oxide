@@ -262,8 +262,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMAvionicsInjectScript | 🆕 |
 | | XPLMAvionicsBrowserCallback_f | 🆕 |
 | | XPLMAvionicsAddBrowserFunction | 🆕 |
-| | XPLMSetObjectAvionics | 🆕 binds an avionics display to a 3-d object (EFBs, etc.) |
-| | XPLMClearObjectAvionics | 🆕 |
+| ✳️ | XPLMSetObjectAvionics | 🆕 `AvionicsDevice::bind_object` (the device keeps the `ObjectRef` loaded while bound); in-sim check pending |
+| ✳️ | XPLMClearObjectAvionics | 🆕 `AvionicsDevice::unbind_object` (gives the `ObjectRef` back); in-sim check pending |
 | ✅ | XPLMIsAvionicsBound | `AvionicsRef::is_bound` |
 | ✅ | XPLMSetAvionicsBrightnessRheo | `AvionicsRef::set_brightness_rheo` (clamped; NaN refused) |
 | ✅ | XPLMGetAvionicsBrightnessRheo | `AvionicsRef::brightness_rheo` |

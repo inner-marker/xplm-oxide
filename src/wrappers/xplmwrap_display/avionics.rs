@@ -110,6 +110,7 @@ pub use callbacks::{
 use {
     super::WindowContentType,
     crate::utils::struct_size,
+    crate::xplmwrap_scenery::ObjectRef,
     callbacks::AvionicsState,
     core::ffi::c_void,
     std::{ffi::CString, ops::Deref, ptr::NonNull},
@@ -210,6 +211,18 @@ pub enum AvionicsError {
     /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
     #[cfg(feature = "xplm440")]
     CreateFailed,
+    /// The object has no screen for this device: no `ATTR_cockpit_device` with the device's ID
+    /// (`XPLMSetObjectAvionics` returned 0).
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[cfg(feature = "xplm440")]
+    NoMatchingScreen,
+    /// The device is already bound to this object. (Loading the same OBJ file twice gives the
+    /// same object, so a second load counts as the same object.)
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[cfg(feature = "xplm440")]
+    AlreadyBound,
 }
 
 #[cfg(feature = "xplm410")]
@@ -232,6 +245,12 @@ impl core::fmt::Display for AvionicsError {
             }
             #[cfg(feature = "xplm440")]
             Self::CreateFailed => f.write_str("X-Plane could not create the device"),
+            #[cfg(feature = "xplm440")]
+            Self::NoMatchingScreen => {
+                f.write_str("the object has no ATTR_cockpit_device screen with the device's ID")
+            }
+            #[cfg(feature = "xplm440")]
+            Self::AlreadyBound => f.write_str("the device is already bound to this object"),
         }
     }
 }
@@ -758,11 +777,18 @@ impl Drop for CustomizedAvionics {
 /// `plugin_stop`. X-Plane stops calling a disabled plugin's callbacks but keeps its devices, so one
 /// kept while disabled stays on screen as a frozen copy of its last picture.
 ///
+/// It can also be shown on objects the plugin loads, for example ones it draws with instances:
+/// see [`bind_object`](Self::bind_object).
+///
 /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
 #[derive(Debug)]
 #[cfg(feature = "xplm440")]
 pub struct AvionicsDevice {
     registration: Registration,
+    /// The objects the device is bound to. The device keeps them loaded while bound: X-Plane
+    /// isn't told when an object is unloaded, so a bound object must outlive its binding. They
+    /// are dropped (unloaded) after `Drop` destroys the device, which clears its bindings.
+    objects: Vec<ObjectRef>,
 }
 
 #[cfg(feature = "xplm440")]
@@ -829,7 +855,80 @@ impl AvionicsDevice {
         }
         // SAFETY: `id` is the device just created for `state`, which `Drop` frees via `release`.
         let registration = unsafe { Registration::new(id, state, input.touch) };
-        Ok(Self { registration })
+        Ok(Self {
+            registration,
+            objects: Vec::new(),
+        })
+    }
+
+    /// Show the device on an object the plugin loaded (`XPLMSetObjectAvionics`), and keep the
+    /// object loaded while it's bound.
+    ///
+    /// The object shows the device on the triangles its OBJ marks with `ATTR_cockpit_device` and
+    /// the device's ID; the device's screen replaces their lit texture. The binding belongs to the
+    /// object, so every instance of it shows the device. The object's brightness follows the
+    /// device's brightness callback, not an aircraft's electrical system. For clicks on the object
+    /// to reach the device's screen callbacks, the OBJ also needs `ATTR_manip_device` on the
+    /// screen's triangles (see `ex22_avionics`).
+    ///
+    /// The device owns the object from now on (it's listed in
+    /// [`bound_objects`](Self::bound_objects)): [`unbind_object`](Self::unbind_object) gives it
+    /// back, and dropping the device unloads it, after destroying the device. Create the
+    /// object's instances before binding it, or from `bound_objects`.
+    ///
+    /// # Errors
+    ///
+    /// The object is given back in the error, with:
+    ///
+    /// - [`AvionicsError::AlreadyBound`] if the device is already bound to this object (or to
+    ///   another load of the same OBJ file, which X-Plane treats as the same object).
+    /// - [`AvionicsError::NoMatchingScreen`] if the object has no `ATTR_cockpit_device` screen
+    ///   with the device's ID.
+    pub fn bind_object(&mut self, object: ObjectRef) -> Result<(), BindObjectError> {
+        if self.position_of(&object).is_some() {
+            return Err(BindObjectError {
+                error: AvionicsError::AlreadyBound,
+                object,
+            });
+        }
+        // SAFETY: `object` is a loaded object, kept loaded by `self.objects` while bound; the
+        // device is the live one this handle owns.
+        let bound = unsafe { xplm_display::XPLMSetObjectAvionics(object.as_raw(), self.as_raw()) };
+        if bound == 0 {
+            return Err(BindObjectError {
+                error: AvionicsError::NoMatchingScreen,
+                object,
+            });
+        }
+        self.objects.push(object);
+        Ok(())
+    }
+
+    /// The objects the device is bound to, in the order they were bound.
+    #[must_use]
+    pub fn bound_objects(&self) -> &[ObjectRef] {
+        &self.objects
+    }
+
+    /// Unbind the object at `index` in [`bound_objects`](Self::bound_objects)
+    /// (`XPLMClearObjectAvionics`) and give it back; its device screen goes black. Returns `None`
+    /// if there's no object at `index`. Later objects move down one place.
+    pub fn unbind_object(&mut self, index: usize) -> Option<ObjectRef> {
+        if index >= self.objects.len() {
+            return None;
+        }
+        let object = self.objects.remove(index);
+        // SAFETY: `object` is still loaded (owned here) and bound to this live device.
+        unsafe { xplm_display::XPLMClearObjectAvionics(object.as_raw(), self.as_raw()) }
+        Some(object)
+    }
+
+    /// Where `object` (or another load of the same file, which has the same handle) is in
+    /// `objects`.
+    fn position_of(&self, object: &ObjectRef) -> Option<usize> {
+        self.objects
+            .iter()
+            .position(|bound| bound.as_raw() == object.as_raw())
     }
 
     /// Show the device's pop-up window in a VR floating window, or bring it back
@@ -868,6 +967,32 @@ impl Drop for AvionicsDevice {
             |id| unsafe { xplm_display::XPLMDestroyAvionics(id) },
             "AvionicsDevice",
         );
+    }
+}
+
+/// Why [`AvionicsDevice::bind_object`] failed, with the object it was given.
+///
+/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+#[derive(Debug)]
+#[cfg(feature = "xplm440")]
+pub struct BindObjectError {
+    /// What went wrong: [`AvionicsError::AlreadyBound`] or [`AvionicsError::NoMatchingScreen`].
+    pub error: AvionicsError,
+    /// The object, given back unbound.
+    pub object: ObjectRef,
+}
+
+#[cfg(feature = "xplm440")]
+impl core::fmt::Display for BindObjectError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "could not bind {}: {}", self.object.path(), self.error)
+    }
+}
+
+#[cfg(feature = "xplm440")]
+impl std::error::Error for BindObjectError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
     }
 }
 

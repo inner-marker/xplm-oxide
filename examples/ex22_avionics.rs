@@ -28,6 +28,10 @@
 //!   popped-out device back; hiding its pop-up and showing it again does. (Setting its geometry
 //!   doesn't: it only moves the pop-up within X-Plane.)
 //! - **Device: VR** maps it to a VR window and back (only with a headset).
+//! - **Device: show on a screen in front of the aircraft** loads `assets/screen.obj` (a panel
+//!   whose front is an `ATTR_cockpit_device` screen with the device's ID), draws it 10 m ahead of
+//!   the aircraft with an instance, and binds the device to it: the device's screen appears on
+//!   the panel. The same item removes it.
 //! - **Device: log its state** / **PFD: log its state**: geometry, pop-up, focus, bus volts and
 //!   brightness.
 //!
@@ -91,6 +95,7 @@ enum Action {
     TakeKeyboardFocus,
     ToggleVr,
     LogDevice,
+    ToggleScreen,
 }
 
 /// The menu, in order: each item's name and action.
@@ -110,6 +115,10 @@ const MENU: &[(&str, Action)] = &[
     ("Device: take keyboard focus", Action::TakeKeyboardFocus),
     ("Device: VR (on or off)", Action::ToggleVr),
     ("Device: log its state", Action::LogDevice),
+    (
+        "Device: show on a screen in front of the aircraft (or remove it)",
+        Action::ToggleScreen,
+    ),
 ];
 
 /// What the device's input callbacks change and its screen shows.
@@ -140,6 +149,8 @@ pub struct AvionicsExample {
     pfd_suppressed: Rc<Cell<bool>>,
     /// The example's own device, while the plugin is enabled. Dropping it destroys the device.
     device: Option<AvionicsDevice>,
+    /// The instance drawing the screen object the device is bound to, while it's shown.
+    screen: Option<Instance>,
     menu: Option<Menu>,
     /// Each menu item's index and action.
     items: Vec<(MenuItemIndex, Action)>,
@@ -152,6 +163,7 @@ impl AvionicsExample {
             pfd: None,
             pfd_suppressed: Rc::new(Cell::new(false)),
             device: None,
+            screen: None,
             menu: None,
             items: Vec::new(),
         }
@@ -164,9 +176,12 @@ impl AvionicsExample {
             .iter()
             .find(|(index, _)| Some(*index) == item)
             .map(|&(_, action)| action);
-        if let Some(action) = action {
-            log!("ex22: {action:?}\n");
-            self.run(action);
+        match action {
+            Some(action) => {
+                log!("ex22: {action:?}\n");
+                self.run(action);
+            }
+            None => log!("ex22: menu item {item:?} has no action\n"),
         }
     }
 
@@ -196,6 +211,26 @@ impl AvionicsExample {
                 Some(device) => run_on_device(device, action),
                 None => log!("ex22: there is no device\n"),
             },
+            Action::ToggleScreen => self.toggle_screen(),
+        }
+    }
+
+    /// Show the device on a screen object in front of the aircraft, or remove the screen.
+    fn toggle_screen(&mut self) {
+        let Some(device) = self.device.as_mut() else {
+            log!("ex22: there is no device\n");
+            return;
+        };
+        if self.screen.take().is_some() {
+            // The instance is dropped above; unbinding gives the object back, and dropping it
+            // unloads it.
+            drop(device.unbind_object(0));
+            log!("ex22: screen removed\n");
+            return;
+        }
+        match show_screen(device) {
+            Ok(instance) => self.screen = Some(instance),
+            Err(err) => log!("ex22: could not show the screen: {err}\n"),
         }
     }
 
@@ -257,8 +292,73 @@ fn run_on_device(device: &AvionicsDevice, action: Action) {
             log!("ex22: in VR: {}\n", device.is_mapped_to_vr());
         }
         Action::LogDevice => log_state("device", **device),
-        Action::TogglePfdSuppressed | Action::TogglePfdPopup | Action::LogPfd => {}
+        Action::TogglePfdSuppressed
+        | Action::TogglePfdPopup
+        | Action::LogPfd
+        | Action::ToggleScreen => {}
     }
+}
+
+// ############################################################
+// THE SCREEN IN FRONT OF THE AIRCRAFT
+// ############################################################
+
+/// The screen object, in this plugin's `assets` folder. Its front is an `ATTR_cockpit_device`
+/// screen for `xplm_oxide_ex22`.
+const SCREEN_OBJECT: &str = "screen.obj";
+/// How far in front of the aircraft the screen stands, in metres.
+const SCREEN_DISTANCE_M: f64 = 10.0;
+
+/// Load the screen object, draw it in front of the aircraft facing it, and bind the device to it.
+/// Returns the instance, which keeps the object drawn until it's dropped.
+fn show_screen(device: &mut AvionicsDevice) -> Result<Instance, String> {
+    let object = load_screen_object()?;
+    // The instance is made first: it keeps its own reference to the object, and binding hands
+    // the object to the device.
+    let instance = Instance::create(&object, &[]).map_err(|err| err.to_string())?;
+    let at = in_front_of_the_aircraft().map_err(|err| err.to_string())?;
+    instance
+        .set_position_double(&at, &[])
+        .map_err(|err| err.to_string())?;
+    device.bind_object(object).map_err(|err| err.to_string())?;
+    log!("ex22: screen shown at {at}\n");
+    Ok(instance)
+}
+
+/// `assets/screen.obj` in this plugin's folder, loaded.
+fn load_screen_object() -> Result<ObjectRef, String> {
+    let file = plugin_folder()
+        .ok_or("X-Plane has no path for this plugin")?
+        .join("assets")
+        .join(SCREEN_OBJECT);
+    let path = FilePathUtilities::new()
+        .xplane_relative_path(&file)
+        .ok_or_else(|| format!("{} isn't inside the X-Plane folder", file.display()))?;
+    load_object(&path).map_err(|err| {
+        format!(
+            "{path}: {err} (was it installed with `cargo xtask install`, which copies the assets?)"
+        )
+    })
+}
+
+/// A spot `SCREEN_DISTANCE_M` ahead of the aircraft, at its height, turned to face it.
+fn in_front_of_the_aircraft() -> Result<ObjectDrawInfoDouble, DataRefFindError> {
+    let x = DataRefDouble::find("sim/flightmodel/position/local_x")?.get();
+    let y = DataRefDouble::find("sim/flightmodel/position/local_y")?.get();
+    let z = DataRefDouble::find("sim/flightmodel/position/local_z")?.get();
+    // The heading is measured clockwise from the local -Z axis (north), so "ahead" is
+    // (sin, -cos). The screen's front faces +Z at heading 0, so turning it by the aircraft's
+    // heading makes it face back towards the aircraft.
+    let heading = f64::from(DataRefFloat::find("sim/flightmodel/position/psi")?.get());
+    let (sin, cos) = heading.to_radians().sin_cos();
+    Ok(ObjectDrawInfoDouble::new(
+        x + SCREEN_DISTANCE_M * sin,
+        y,
+        z - SCREEN_DISTANCE_M * cos,
+        0.0,
+        heading,
+        0.0,
+    ))
 }
 
 /// Log everything `AvionicsRef` can report about a device.
@@ -626,7 +726,9 @@ impl Plugin for AvionicsExample {
     }
 
     fn plugin_disable(&mut self) {
-        // Give the PFD back to X-Plane and destroy the device (closing its pop-up).
+        // Give the PFD back to X-Plane and destroy the device (closing its pop-up). The screen's
+        // instance goes first; dropping the device then unbinds and unloads the screen object.
+        self.screen = None;
         self.pfd = None;
         self.device = None;
         log!("ex22: disabled; the PFD is X-Plane's again and the device is destroyed\n");

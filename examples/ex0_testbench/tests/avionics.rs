@@ -10,6 +10,7 @@ use std::task::Poll;
 use xplm_oxide::prelude::*;
 
 use super::cases;
+use super::scenery::STOCK_OBJECT;
 use crate::harness::{AsyncTest, TestCase, TestResult};
 
 pub fn cases() -> Vec<TestCase> {
@@ -26,6 +27,8 @@ pub fn cases() -> Vec<TestCase> {
         new_device_is_not_bound_shown_or_in_vr,
         device_popup_shows_moves_and_hides async(5),
         on_demand_device_draws_after_needs_drawing async(5),
+        object_without_the_device_screen_is_refused,
+        device_binds_to_its_screen_and_unbinds,
     )
 }
 
@@ -456,4 +459,61 @@ impl Drop for OnDemandDeviceDraws {
     fn drop(&mut self) {
         self.device.set_popup_visible(false);
     }
+}
+
+/// The test bench's screen object, `assets/avionics_screen.obj`: a panel whose front is an
+/// `ATTR_cockpit_device` screen for the device `xplm_oxide_testbench_bind`.
+fn screen_object() -> Result<ObjectRef, String> {
+    let file = plugin_folder()
+        .ok_or("X-Plane has no path for this plugin")?
+        .join("assets")
+        .join("avionics_screen.obj");
+    let path = FilePathUtilities::new()
+        .xplane_relative_path(&file)
+        .ok_or_else(|| format!("{} isn't inside the X-Plane folder", file.display()))?;
+    load_object(&path).map_err(|err| {
+        format!("{path}: {err} (install with `cargo xtask install`, which copies the assets)")
+    })
+}
+
+fn object_without_the_device_screen_is_refused() -> TestResult {
+    let mut device = plain_device("bind")?;
+    let object = check_ok!(load_object(STOCK_OBJECT));
+    let Err(refused) = device.bind_object(object) else {
+        return Err("a stock object with no device screen was bound".to_owned());
+    };
+    check_eq!(refused.error, AvionicsError::NoMatchingScreen);
+    // The object comes back, still loaded.
+    check_eq!(refused.object.path(), STOCK_OBJECT);
+    check!(
+        device.bound_objects().is_empty(),
+        "a refused object is listed"
+    );
+    Ok(())
+}
+
+fn device_binds_to_its_screen_and_unbinds() -> TestResult {
+    let mut device = plain_device("bind")?;
+    if let Err(err) = device.bind_object(screen_object()?) {
+        return Err(format!("binding to its screen: {err}"));
+    }
+    check_eq!(device.bound_objects().len(), 1);
+
+    // A second load of the same file is the same object to X-Plane, so it's refused.
+    match device.bind_object(screen_object()?) {
+        Ok(()) => return Err("the same object was bound twice".to_owned()),
+        Err(refused) => check_eq!(refused.error, AvionicsError::AlreadyBound),
+    }
+    check_eq!(device.bound_objects().len(), 1);
+
+    // Unbinding gives the object back; it can be bound again.
+    let Some(object) = device.unbind_object(0) else {
+        return Err("unbind_object(0) gave nothing back".to_owned());
+    };
+    check!(device.unbind_object(0).is_none(), "unbound twice");
+    if let Err(err) = device.bind_object(object) {
+        return Err(format!("binding again after unbinding: {err}"));
+    }
+    // Dropping the device destroys it (clearing the binding), then unloads the object.
+    Ok(())
 }

@@ -147,7 +147,7 @@ Add a row when you add a shared helper.
 - Anything only a person can verify goes into the current phase's in-sim checklist, run at the end of the phase. Each item has:
   1. **Intended behaviour:** what should happen, including edge cases and what should be refused.
   2. **Setup:** aircraft, sim state and plugins needed first.
-  3. **Steps:** numbered, each with its **expected result**, so each is clearly pass or fail.
+  3. **Steps:** a table with the columns **Done**, **Step**, **Action** and **Expected result**, one row per action, so each is clearly pass or fail. **Done** starts as `[ ]` for the user to change to `[x]` as they work through it (markdown doesn't render task-list boxes inside tables). When a run's results come in, tick the rows that passed.
   4. **If it fails, capture:** which log (`Log.txt`, the plugin log file, the test bench result file) and any screenshots.
 - When the user reports a failure, **read and analyse the log before proposing a fix;** don't guess.
 - When a test fails, check the test's assumption as carefully as the wrapper. `DataRefs.txt` and `Commands.txt` (in the repository root, copied from X-Plane's `Resources/plugins/` and not checked in; see [CONTRIBUTING.md](CONTRIBUTING.md#2-files-to-copy-from-x-plane)) are the reference for dataref names, types and writability. If they're missing, ask the user to copy them in.
