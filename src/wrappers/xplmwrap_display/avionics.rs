@@ -28,6 +28,15 @@
 //! Mouse events reach a device from its pop-up window. In the 3-D cockpit, they need an
 //! `ATTR_manip_device` manipulator over the screen in the aircraft's OBJ.
 //!
+//! # Best practice: create in `plugin_enable`, drop in `plugin_disable`
+//!
+//! Make `CustomizedAvionics` and `AvionicsDevice` handles in `plugin_enable`, and drop them in
+//! `plugin_disable`, not `plugin_start` and `plugin_stop`. X-Plane stops calling a disabled
+//! plugin's callbacks but keeps its devices. A device kept while the plugin is disabled stays
+//! on screen as a frozen copy of its last picture that doesn't respond to input. Dropping the
+//! handles on disable gives built-in devices back to X-Plane and removes created ones. Things
+//! that don't show anything, such as fonts, can stay in `plugin_start`.
+//!
 //! # SDK levels
 //!
 //! - [`DeviceId`] and [`AvionicsRef::built_in`] work on any X-Plane 12 (XPLM 4.0).
@@ -289,7 +298,8 @@ impl AvionicsRef {
     ///
     /// For a device in the current aircraft, this is its slot of the
     /// `sim/cockpit2/switches/instrument_brightness_ratio` dataref; otherwise the device's own
-    /// setting.
+    /// setting, according to the SDK header. (In X-Plane 12.4.4, a built-in device the aircraft
+    /// doesn't use was seen to read `0.0` whatever had been set.)
     ///
     /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
     #[must_use]
@@ -361,8 +371,10 @@ impl AvionicsRef {
         unsafe { xplm_display::XPLMIsAvionicsPopupVisible(self.id) != 0 }
     }
 
-    /// Show or hide the device's pop-up window (`XPLMSetAvionicsPopupVisible`). It stays where it
-    /// was last put: inside X-Plane, popped out, or in VR.
+    /// Show or hide the device's pop-up window (`XPLMSetAvionicsPopupVisible`).
+    ///
+    /// The SDK has no call to bring a popped-out device back into X-Plane. Hiding the pop-up and
+    /// showing it again does: in X-Plane 12.4.4 it comes back inside X-Plane's window.
     ///
     /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
     pub fn set_popup_visible(&self, visible: bool) {
@@ -371,7 +383,8 @@ impl AvionicsRef {
     }
 
     /// Pop the device's pop-up window out into its own operating-system window
-    /// (`XPLMPopOutAvionics`).
+    /// (`XPLMPopOutAvionics`). To bring it back, hide and show it with
+    /// [`set_popup_visible`](Self::set_popup_visible).
     ///
     /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
     pub fn pop_out(&self) {
@@ -410,6 +423,9 @@ impl AvionicsRef {
     /// Position and size of the device's pop-up window, in global desktop boxels
     /// (`XPLMGetAvionicsGeometry`).
     ///
+    /// While the device is popped out, X-Plane 12.4.4 reports an all-zero rectangle; use
+    /// [`geometry_os`](Self::geometry_os) then.
+    ///
     /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
     #[must_use]
     pub fn geometry(&self) -> Rect {
@@ -429,6 +445,9 @@ impl AvionicsRef {
 
     /// Move and resize the device's pop-up window, in global desktop boxels
     /// (`XPLMSetAvionicsGeometry`).
+    ///
+    /// This is its place inside X-Plane's window: it doesn't bring a popped-out device back (in
+    /// X-Plane 12.4.4). Use [`set_geometry_os`](Self::set_geometry_os) for the popped-out window.
     ///
     /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
     pub fn set_geometry(&self, rect: Rect) {
@@ -648,6 +667,10 @@ impl Registration {
 /// while in use.) Create, use and drop it on the main thread, for example in the plugin struct; it
 /// isn't `Send`.
 ///
+/// Create it in `plugin_enable` and drop it in `plugin_disable`, not `plugin_start` and
+/// `plugin_stop`. X-Plane stops calling a disabled plugin's callbacks but keeps its devices, so one
+/// kept while disabled stays on screen as a frozen copy of its last picture.
+///
 /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
 #[derive(Debug)]
 #[cfg(feature = "xplm440")]
@@ -730,6 +753,10 @@ impl Drop for CustomizedAvionics {
 /// Don't drop it from inside one of its own callbacks. (If that happens, the device is destroyed
 /// but its callbacks are leaked rather than freed while in use.) Create, use and drop it on the
 /// main thread, for example in the plugin struct; it isn't `Send`.
+///
+/// Create it in `plugin_enable` and drop it in `plugin_disable`, not `plugin_start` and
+/// `plugin_stop`. X-Plane stops calling a disabled plugin's callbacks but keeps its devices, so one
+/// kept while disabled stays on screen as a frozen copy of its last picture.
 ///
 /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
 #[derive(Debug)]

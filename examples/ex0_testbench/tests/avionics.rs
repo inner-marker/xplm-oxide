@@ -148,9 +148,12 @@ fn bus_volts_follow_is_bound() -> TestResult {
 }
 
 fn brightness_rheo_round_trips() -> TestResult {
-    // An unused device keeps its own setting, so the aircraft's brightness datarefs aren't touched.
-    let Some((device, handle)) = first_device(false) else {
-        log!("avionics: the aircraft uses every built-in device; brightness not checked\n");
+    log_unused_device_brightness();
+    // A device the aircraft uses: this writes its slot of the brightness dataref, restored below.
+    // (An unused device was meant to keep its own setting, per the header, but X-Plane 12.4.4
+    // reads 0 back; see `log_unused_device_brightness`.)
+    let Some((device, handle)) = first_device(true) else {
+        log!("avionics: the aircraft uses no built-in device; brightness not checked\n");
         return Ok(());
     };
     let original = handle.brightness_rheo();
@@ -173,6 +176,23 @@ fn brightness_rheo_round_trips() -> TestResult {
     // Restore whatever happened above.
     check_ok!(handle.set_brightness_rheo(original));
     result
+}
+
+/// Log what a device the aircraft doesn't use reads back after a brightness is set. The header says
+/// it keeps its own setting, but in X-Plane 12.4.4 the GNS430 in the Cessna 172 G1000 read 0 after
+/// 0.25, so this is logged rather than checked.
+fn log_unused_device_brightness() {
+    let Some((device, handle)) = first_device(false) else {
+        return;
+    };
+    let original = handle.brightness_rheo();
+    if handle.set_brightness_rheo(0.25).is_ok() {
+        log!(
+            "avionics: unused {device:?}: brightness {} after setting 0.25 (was {original})\n",
+            handle.brightness_rheo()
+        );
+    }
+    let _ = handle.set_brightness_rheo(original);
 }
 
 fn invalid_brightness_is_refused() -> TestResult {

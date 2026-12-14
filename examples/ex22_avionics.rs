@@ -24,16 +24,20 @@
 //!   becomes a hand over them. The mouse wheel over the screen changes it too.
 //! - A right click on the screen logs its position, in screen texels.
 //! - **Device: take keyboard focus**, then type: the keys appear on the screen.
-//! - **Device: pop out**, and two ways to try to bring it back (the SDK has no call for it):
-//!   hiding and showing it, or setting its geometry inside X-Plane.
+//! - **Device: pop out**, and **Device: back into X-Plane**. The SDK has no call to bring a
+//!   popped-out device back; hiding its pop-up and showing it again does. (Setting its geometry
+//!   doesn't: it only moves the pop-up within X-Plane.)
 //! - **Device: VR** maps it to a VR window and back (only with a headset).
 //! - **Device: log its state** / **PFD: log its state**: geometry, pop-up, focus, bus volts and
 //!   brightness.
 //!
 //! # How it fits together
 //!
-//! - The customized PFD and the device are handles in the plugin struct. Dropping them gives the
-//!   PFD back to X-Plane and destroys the device.
+//! - The customized PFD and the device are handles in the plugin struct, made in `plugin_enable`
+//!   and dropped in `plugin_disable`. Dropping them gives the PFD back to X-Plane and destroys
+//!   the device, so a disabled plugin leaves nothing on screen. (X-Plane stops calling a disabled
+//!   plugin's callbacks but keeps its devices: a device kept while disabled stays on screen,
+//!   frozen.)
 //! - The device's callbacks are separate closures that share one `DisplayState` (an `Rc` of
 //!   `Cell`s): the bezel buttons, the wheel and the keyboard change it, and the screen draws it.
 //!   They all run on the main thread, so `Cell` and `RefCell` are enough.
@@ -83,8 +87,7 @@ enum Action {
     LogPfd,
     ToggleDevicePopup,
     PopOut,
-    BackInByHiding,
-    BackInByGeometry,
+    BackIn,
     TakeKeyboardFocus,
     ToggleVr,
     LogDevice,
@@ -102,11 +105,7 @@ const MENU: &[(&str, Action)] = &[
     ("Device: pop out", Action::PopOut),
     (
         "Device: back into X-Plane (hide, then show)",
-        Action::BackInByHiding,
-    ),
-    (
-        "Device: back into X-Plane (set its geometry)",
-        Action::BackInByGeometry,
+        Action::BackIn,
     ),
     ("Device: take keyboard focus", Action::TakeKeyboardFocus),
     ("Device: VR (on or off)", Action::ToggleVr),
@@ -132,11 +131,14 @@ struct DisplayState {
     new = AvionicsExample::new,
 )]
 pub struct AvionicsExample {
-    /// The pilot's G1000 PFD, customized. Dropping it gives the PFD back to X-Plane.
+    /// The font for every draw callback, made in `plugin_start`.
+    font: Option<Rc<Font>>,
+    /// The pilot's G1000 PFD, customized while the plugin is enabled. Dropping it gives the PFD
+    /// back to X-Plane.
     pfd: Option<CustomizedAvionics>,
     /// Whether the PFD's "before" callback stops X-Plane drawing; shared with that callback.
     pfd_suppressed: Rc<Cell<bool>>,
-    /// The example's own device. Dropping it destroys the device.
+    /// The example's own device, while the plugin is enabled. Dropping it destroys the device.
     device: Option<AvionicsDevice>,
     menu: Option<Menu>,
     /// Each menu item's index and action.
@@ -146,6 +148,7 @@ pub struct AvionicsExample {
 impl AvionicsExample {
     fn new() -> Self {
         Self {
+            font: None,
             pfd: None,
             pfd_suppressed: Rc::new(Cell::new(false)),
             device: None,
@@ -186,8 +189,7 @@ impl AvionicsExample {
             },
             Action::ToggleDevicePopup
             | Action::PopOut
-            | Action::BackInByHiding
-            | Action::BackInByGeometry
+            | Action::BackIn
             | Action::TakeKeyboardFocus
             | Action::ToggleVr
             | Action::LogDevice => match self.device.as_ref() {
@@ -237,19 +239,11 @@ fn run_on_device(device: &AvionicsDevice, action: Action) {
     match action {
         Action::ToggleDevicePopup => device.set_popup_visible(!device.is_popup_visible()),
         Action::PopOut => device.pop_out(),
-        Action::BackInByHiding => {
+        Action::BackIn => {
             device.set_popup_visible(false);
             device.set_popup_visible(true);
             log!(
                 "ex22: popped out after hiding and showing: {}\n",
-                device.is_popped_out()
-            );
-        }
-        Action::BackInByGeometry => {
-            let geometry = device.geometry();
-            device.set_geometry(geometry);
-            log!(
-                "ex22: popped out after setting the geometry to {geometry:?}: {}\n",
                 device.is_popped_out()
             );
         }
@@ -518,12 +512,28 @@ fn draw_screen(font: &Font, state: &DisplayState) -> Result<(), String> {
     text(16.0, TAP_BUTTON.bottom.saturating_add(14), "Tap me")
 }
 
-/// Draw the bezel: a frame tinted by the ambient light, and the two buttons.
+/// Draw the bezel: a frame tinted by the ambient light, black behind the screen, and the two
+/// buttons.
 fn draw_bezel(font: &Font, light: BezelLight) -> Result<(), String> {
     let (width, height) = BEZEL;
     // A dark grey, darker still at night.
     let frame = Color::rgba(0.3 * light.red, 0.3 * light.green, 0.32 * light.blue, 1.0);
     fill(frame, Rect::new(0, height, width, 0))?;
+    // Black behind the screen. The first in-sim run showed the screen's dark blue as a grey close
+    // to the frame's, and with the bezel gone the cockpit showed through its dark parts, so X-Plane
+    // seems to light the screen over the bezel rather than cover it (as a real display's glow).
+    // On black, the screen's own colours show as drawn.
+    let (screen_width, screen_height) = SCREEN;
+    let (left, bottom) = SCREEN_OFFSET;
+    fill(
+        Color::BLACK,
+        Rect::new(
+            left,
+            bottom.saturating_add(screen_height),
+            left.saturating_add(screen_width),
+            bottom,
+        ),
+    )?;
     for (button, label) in [(MINUS_BUTTON, "-"), (PLUS_BUTTON, "+")] {
         fill(BUTTON, button)?;
         font.draw_string(
@@ -580,12 +590,25 @@ fn report_once(result: Result<(), String>) {
 
 impl Plugin for AvionicsExample {
     fn plugin_start(&mut self) {
-        let font = match load_font() {
-            Ok(font) => Rc::new(font),
-            Err(err) => {
-                log!("ex22: could not load the font: {err}\n");
-                return;
-            }
+        // The font is made here, outside any draw callback, and kept while the plugin is loaded.
+        match load_font() {
+            Ok(font) => self.font = Some(Rc::new(font)),
+            Err(err) => log!("ex22: could not load the font: {err}\n"),
+        }
+        self.create_menu();
+    }
+
+    fn plugin_stop(&mut self) {
+        self.menu = None;
+        self.font = None;
+    }
+
+    // The PFD customization and the device exist only while the plugin is enabled. X-Plane stops
+    // calling a disabled plugin's callbacks but keeps its devices, so a device kept while
+    // disabled would stay on screen showing its last picture.
+    fn plugin_enable(&mut self) {
+        let Some(font) = self.font.clone() else {
+            return;
         };
         match customize_pfd(Rc::clone(&font), Rc::clone(&self.pfd_suppressed)) {
             Ok(pfd) => self.pfd = Some(pfd),
@@ -599,16 +622,15 @@ impl Plugin for AvionicsExample {
             }
             Err(err) => log!("ex22: could not create the device: {err}\n"),
         }
-        self.create_menu();
+        log!("ex22: enabled\n");
     }
 
-    fn plugin_stop(&mut self) {
+    fn plugin_disable(&mut self) {
+        // Give the PFD back to X-Plane and destroy the device (closing its pop-up).
         self.pfd = None;
         self.device = None;
-        self.menu = None;
+        log!("ex22: disabled; the PFD is X-Plane's again and the device is destroyed\n");
     }
 
-    fn plugin_enable(&mut self) {}
-    fn plugin_disable(&mut self) {}
     fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
 }

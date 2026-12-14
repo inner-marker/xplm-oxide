@@ -2,7 +2,7 @@
 
 From the task list in [TODO.md](../TODO.md) ("Avionics API"). The AVIONICS API section of `XPLMDisplay.h`, drawn with Panel Graphics only, plus `XPLMAvionicsSetTouchEventHandler` from `XPLMPanelGraphics.h`, the last Panel Graphics call left.
 
-**Status: in progress.** Approved 2026-12-13 (decisions all as recommended); chunks 1 to 3 built 2026-12-13; the in-sim checklist (below) is next, then chunk 4.
+**Status: in progress.** Approved 2026-12-13 (decisions all as recommended); chunks 1 to 3 built 2026-12-13; in-sim runs 1 to 3 done (results at the end): chunks 1 to 3 pass; chunk 4 is next.
 
 ## What's missing
 
@@ -140,7 +140,7 @@ Chunk 3:
 
 - **`examples/ex22_avionics.rs`** (`required-features = ["xplm440"]`), menu **Plugins → Avionics Example**:
   - The pilot's G1000 PFD: a red square and "xplm-oxide" at the screen's bottom-left, drawn after X-Plane; **PFD: suppress X-Plane's drawing** draws a note before X-Plane and returns `Suppress`. Screen and bezel clicks are logged and passed on. Show or hide its pop-up; log its state.
-  - Its own device, `xplm_oxide_ex22` (screen 320 x 240 in a 360 x 320 bezel): a coloured square in each screen corner (to check the orientation), a counter changed by **−** / **+** bezel buttons (hand cursor over them) and the wheel, typed keys shown on the screen, a **Tap me** touch zone, right clicks logged in texels, a brightness callback that follows the rheostat. Pop-up opened at start-up. Menu: show or hide, pop out, two ways to try to bring it back in (hide then show; set its geometry), take keyboard focus, VR on or off, log its state.
+  - Its own device, `xplm_oxide_ex22` (screen 320 x 240 in a 360 x 320 bezel): a coloured square in each screen corner (to check the orientation), a counter changed by **−** / **+** bezel buttons (hand cursor over them) and the wheel, typed keys shown on the screen, a **Tap me** touch zone, right clicks logged in texels, a brightness callback that follows the rheostat. Pop-up opened at start-up. Menu: show or hide, pop out, back into X-Plane (hide then show; a second item that set the geometry was removed after in-sim run 3 showed it doesn't work), take keyboard focus, VR on or off, log its state.
   - Not in it: a draw-on-demand item (planned). `on_demand_device_draws_after_needs_drawing` covers it, and the device would have to be recreated to switch.
 - Docs: the Panel Graphics module docs say avionics coordinates are texels and name the two callback builders; `TouchAction::Identifier` names the avionics `on_touch` methods; the avionics module docs point to `ex22`; README examples table and the `xplm440` list.
 - `scripts/check_xplane_version.py` on the debug build: 35 SDK functions, needs XPLM 4.4.
@@ -163,13 +163,67 @@ Chunks 1 to 3. Chunk 4 (object binding) adds its own steps.
    3. **PFD: show or hide the pop-up.** Expected: X-Plane's PFD pop-up opens, with the mark. Click a softkey on its bezel, then the screen. Expected: `ex22: PFD bezel click at …` and `ex22: PFD screen click at …`, and the softkey still does its job.
    4. **PFD: suppress X-Plane's drawing (or stop).** Expected: `PFD drawing suppressed: true`; the PFD shows only the note "X-Plane's PFD drawing is suppressed" at the bottom-left. Note whether the rest of the screen is black or keeps its last picture. (Screenshot.) Same item again: the PFD is back to normal.
    5. **PFD: log its state.** Expected: `in this aircraft true`, bus volts `Some(…)` above 0, a brightness between 0 and 1.
-   6. The **Avionics Example Display** pop-up (open at start-up; **Device: show or hide the pop-up** if not). Expected: a dark grey bezel with **−** and **+** buttons under the screen; a dark blue screen with a red square bottom-left, green bottom-right, blue top-left and white top-right; "Count: 0", "Typed:" and a grey **Tap me** button. Note where the pop-up's close and pop-out buttons are drawn (over the bezel is expected). (Screenshot.)
+   6. The **Avionics Example Display** pop-up (open at start-up; **Device: show or hide the pop-up** if not). Expected: a dark grey bezel with **−** and **+** buttons under the screen; a dark blue screen (on a black area of the bezel) with a red square bottom-left, green bottom-right, blue top-left and white top-right; "Count: 0", "Typed:" and a grey **Tap me** button. Note where the pop-up's close and pop-out buttons are drawn (over the bezel is expected). (Screenshot.)
    7. Click **+** three times and **−** once. Expected: "Count: 2"; the cursor is a hand over the buttons. Scroll the wheel over the screen. Expected: the count changes by one per wheel click (note which way is up).
    8. Click **Tap me**. Expected: lighter while held, green once released; click again: grey.
    9. Right-click the screen inside the red square, then inside the white one. Expected: `ex22: device screen (right) click at x, y (texels)` with x and y from 0 to 24 for red, x from 296 to 320 and y from 216 to 240 for white.
    10. Type a key with the pop-up not focused. Expected: X-Plane gets it (nothing on the screen). **Device: take keyboard focus**, then type `abc 1` and one backspace. Expected: `keyboard focus: true`, and "Typed: abc " on the screen; X-Plane doesn't act on the keys. Click in the 3-D view. Expected: `ex22: the device lost keyboard focus`.
-   11. **Device: pop out.** Expected: the pop-up moves into its own OS window, drawn the same, just scaled. **Device: log its state.** Expected: `popped out true` and an OS geometry `Some(…)`. Then **Device: back into X-Plane (hide, then show)**: note the log line and whether it came back. If not, **Device: back into X-Plane (set its geometry)**: note the same. (If neither works, close the OS window with its own close button and show it again.)
+   11. **Device: pop out.** Expected: the pop-up moves into its own OS window, drawn the same, just scaled. **Device: log its state.** Expected: `popped out true` and an OS geometry `Some(…)`. Then **Device: back into X-Plane (hide, then show)**. Expected: `popped out after hiding and showing: false`, and the pop-up is back inside X-Plane.
    12. **Device: VR (on or off).** Expected without a headset: `in VR: false`, and nothing moves.
-   13. **Plugins → Plugin Admin**, disable **Avionics Example**. Expected: the PFD mark disappears, the device's pop-up closes, no crash. Enable it again. Expected: the mark and the pop-up are back.
+   13. **Plugins → Plugin Admin**, disable **Avionics Example**. Expected: `ex22: disabled; …`, the PFD mark disappears, the device's pop-up closes, no crash. Enable it again. Expected: `ex22: enabled`, and the mark and the pop-up are back (the count and typed text start again from empty).
 4. **If a step fails, capture:** `Log.txt` (search `ex22:`, `avionics:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and screenshots of steps 2, 4, 6 and 11.
 
+
+### Run 1 (2026-12-13): results
+
+X-Plane 12.4.4 on a Mac, Cessna 172 SP G1000.
+
+- **Step 1:** 207 of 208 passed. `brightness_rheo_round_trips` failed: the GNS430 (not used by this aircraft) read `0` after setting `0.25`. The wrapper passes the value through, so X-Plane doesn't keep an unused built-in device's own setting, as the header says it does. **Fixed in the test:** it now round-trips on a device the aircraft uses (and restores it), and logs what an unused one reads back (`avionics: unused … brightness …`). The `brightness_rheo` docs note it. Other answers from the log:
+  - Built-in handles are stable (no "different handle" line).
+  - A second customization of the GNS430 is refused.
+  - The draw test used `G1000PfdPilot`.
+  - The test pop-up was shown at `(0, 140, 240, 0)`: the bottom-left corner of X-Plane's window.
+  - The on-demand screen was drawn once in 10 frames unasked (its first draw).
+- **Step 2:** pass (screenshot): red square and label at the PFD's bottom-left.
+- **Step 3:** bezel clicks logged in texels (`1347, 276`); no `PFD screen click` line and no `TogglePfdPopup` in the log, so the PFD pop-up and screen clicks are **not yet checked**.
+- **Step 4:** pass. While suppressed, the screen shows the bezel texture's dark screen area with the note; X-Plane doesn't keep its last picture.
+- **Step 5:** pass: `in this aircraft true`, bus volts `0.89`, brightness `0.75`.
+- **Step 6:** layout right (screenshot): corners the right way up, buttons, **Tap me**. The close and pop-out buttons are drawn over the bezel's top corners. **But the screen was grey, not dark blue:** close to the bezel's own grey. With the bezel gone (step 13), the cockpit showed through the screen's dark parts. So X-Plane appears to light the screen over the bezel rather than cover it. **Changed in `ex22`:** the bezel is black behind the screen. Check again: the screen should now be dark blue.
+- **Step 7:** the count reached 3 (screenshots); the hand cursor and the wheel direction weren't reported. **Not yet checked.**
+- **Step 8:** pass: the **Tap me** colours are as described.
+- **Step 9:** no right-click lines in the log. **Not yet checked** (or failed).
+- **Step 10:** pass: keys typed after taking focus appear ("dddaawwwww"); focus loss logged.
+- **Step 11:** the pop-out works (screenshot: its own OS window, drawn the same). Hiding and showing it was done with **Device: show or hide the pop-up**, and **Device: log its state** wasn't used, so whether it comes back into X-Plane is **not yet checked**.
+- **Step 12:** pass: `in VR: false`. X-Plane logs `E/VR: Warning: a plugin tried to put a window into VR mode when VR is disabled.`
+- **Step 13:** the PFD mark disappeared, but the device's pop-up stayed as a "ghost": its last screen picture, no bezel, not responding. Cause: `ex22` creates the device in `plugin_start` and drops it in `plugin_stop`, so a disabled plugin still owns it; X-Plane just stops calling its callbacks. No crash. **Changed in `ex22` (your choice, 2026-12-13):** the PFD customization and the device are now made in `plugin_enable` and dropped in `plugin_disable` (logged as `ex22: enabled` / `ex22: disabled; …`); the font and menu stay in `plugin_start`.
+
+### Re-run (run 2)
+
+Reinstall both plugins, same setup. Only these steps:
+
+- **Step 1**, or just the `avionics` group: 0 failed. Note the `avionics: unused … brightness …` line.
+- **Step 3:** use the menu item **PFD: show or hide the pop-up**; click a softkey and the screen.
+- **Step 6:** the screen is now dark blue (screenshot).
+- **Step 7:** as written; note the hand cursor and the wheel direction.
+- **Step 9:** as written; the right-click lines.
+- **Step 11:** as written, using the two **Device: back into X-Plane** items and **Device: log its state**.
+- **Step 13:** disabling closes the pop-up and gives the PFD back (`ex22: disabled; …`); enabling brings both back (`ex22: enabled`).
+
+### Run 2 (2026-12-13): results
+
+- **Step 1:** pass, 208 of 208. An unused GNS430 reads `0` after setting `0.25` (it was `0`), so X-Plane 12.4.4 doesn't keep an unused built-in device's own brightness.
+- **Step 3:** pass. The PFD pop-up opens from the menu; screen clicks (e.g. `616, 357`) and bezel clicks (e.g. `1372, 269`) are logged in texels.
+- **Step 6:** pass (screenshot): the screen is dark blue on the black area of the bezel. So the screen is lit over the bezel: a device's bezel should be dark behind the screen.
+- **Step 7:** the cursor is a hand over the buttons (pass). The wheel direction **isn't checked yet**.
+- **Step 9:** pass: red `17, 11`, white `305, 223` (and blue `16, 227`, green `312, 12`). Each corner was logged 4 times at the same position because it was right-clicked several times (confirmed), so one line per press.
+- **Step 11:** pass: popped out, the device reports `popped out true` with OS geometry `Some(67, 448, 427, 128)`. Its boxel geometry is all zeros while popped out. **Hiding and showing brings it back** (`popped out … false`). Setting the geometry didn't, but `ex22` had set it to that all-zero rectangle; **fixed:** it now uses a fixed rectangle inside X-Plane's window. The docs now say how to bring a device back and that `geometry` is all zeros while popped out (`set_popup_visible` had said the pop-up stays popped out, which was wrong).
+- **Step 13:** pass: `disabled` / `enabled` logged twice, no ghost.
+
+Left for run 3: step 7's wheel direction and step 11's **Device: back into X-Plane (set its geometry)** with the fixed rectangle.
+
+### Run 3 (2026-12-13): results
+
+- **Step 7:** pass: scrolling up (wheel top away from you) increases the counter.
+- **Step 11:** setting the geometry to `(100, 420, 460, 100)` leaves the device popped out (three tries, including after reloading the plugin); hiding and showing still brings it back. `XPLMSetAvionicsGeometry` only places the pop-up inside X-Plane, so this is X-Plane's behaviour. **Changed:** the **set its geometry** item is gone from `ex22`; the `set_geometry` docs say it doesn't bring a device back.
+
+Every step of the checklist for chunks 1 to 3 has now passed.
