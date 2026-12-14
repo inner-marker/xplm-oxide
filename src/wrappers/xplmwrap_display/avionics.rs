@@ -869,7 +869,8 @@ impl AvionicsDevice {
     /// object, so every instance of it shows the device. The object's brightness follows the
     /// device's brightness callback, not an aircraft's electrical system. For clicks on the object
     /// to reach the device's screen callbacks, the OBJ also needs `ATTR_manip_device` on the
-    /// screen's triangles (see `ex22_avionics`).
+    /// screen's triangles (see `ex22_avionics`). The cursor over the object comes from the device's
+    /// screen cursor callback, not the cursor named in `ATTR_manip_device`.
     ///
     /// The device owns the object from now on (it's listed in
     /// [`bound_objects`](Self::bound_objects)): [`unbind_object`](Self::unbind_object) gives it

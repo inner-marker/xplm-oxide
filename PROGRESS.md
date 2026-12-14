@@ -56,10 +56,10 @@ From the SDK release notes:
 	- [x] Map display
 	- [x] IMGUI helpers
 - [ ] [XPLMDisplay](https://developer.x-plane.com/sdk/XPLMDisplay/)
-	- [ ] Avionics API (drawn with Panel Graphics)
+	- [x] Avionics API (drawn with Panel Graphics)
 	- [x] Window API (drawn with Panel Graphics)
 	- [ ] Browser (CEF) content 🆕
-	- [ ] Avionics bound to objects, avionics in VR 🆕
+	- [x] Avionics bound to objects, avionics in VR 🆕 (VR not yet tested with a headset)
 	- [x] Key sniffers and hot keys
 	- 3-D OpenGL drawing callbacks are not planned
 - [x] [XPLMPlanes](https://developer.x-plane.com/sdk/XPLMPlanes/)
@@ -262,8 +262,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMAvionicsInjectScript | 🆕 |
 | | XPLMAvionicsBrowserCallback_f | 🆕 |
 | | XPLMAvionicsAddBrowserFunction | 🆕 |
-| ✳️ | XPLMSetObjectAvionics | 🆕 `AvionicsDevice::bind_object` (the device keeps the `ObjectRef` loaded while bound); in-sim check pending |
-| ✳️ | XPLMClearObjectAvionics | 🆕 `AvionicsDevice::unbind_object` (gives the `ObjectRef` back); in-sim check pending |
+| ✅ | XPLMSetObjectAvionics | 🆕 `AvionicsDevice::bind_object` (the device keeps the `ObjectRef` loaded while bound; clicks need `ATTR_manip_device` in the OBJ, see `ex22_avionics`) |
+| ✅ | XPLMClearObjectAvionics | 🆕 `AvionicsDevice::unbind_object` (gives the `ObjectRef` back) |
 | ✅ | XPLMIsAvionicsBound | `AvionicsRef::is_bound` |
 | ✅ | XPLMSetAvionicsBrightnessRheo | `AvionicsRef::set_brightness_rheo` (clamped; NaN refused) |
 | ✅ | XPLMGetAvionicsBrightnessRheo | `AvionicsRef::brightness_rheo` |

@@ -1,8 +1,8 @@
 # The avionics API
 
-From the task list in [TODO.md](../TODO.md) ("Avionics API"). The AVIONICS API section of `XPLMDisplay.h`, drawn with Panel Graphics only, plus `XPLMAvionicsSetTouchEventHandler` from `XPLMPanelGraphics.h`, the last Panel Graphics call left.
+From the task list in [TODO.md](../../TODO.md) ("Avionics API"). The AVIONICS API section of `XPLMDisplay.h`, drawn with Panel Graphics only, plus `XPLMAvionicsSetTouchEventHandler` from `XPLMPanelGraphics.h`, the last Panel Graphics call left.
 
-**Status: in progress.** Approved 2026-12-13 (decisions all as recommended); chunks 1 to 3 built 2026-12-13; in-sim runs 1 to 3 done (results at the end): chunks 1 to 3 pass. Chunk 4 built 2026-12-13; its in-sim run is next.
+**Status: done 2026-12-14.** Approved 2026-12-13 (decisions all as recommended, plus the object-ownership decision in chunk 4); chunks 1 to 4 built 2026-12-13; every step of the in-sim checklist passed by 2026-12-14 (results at the end). Not tested: VR with a headset.
 
 ## What's missing
 
@@ -105,7 +105,7 @@ Inside avionics draw callbacks, Panel Graphics coordinates are texels with the o
 1. **Done 2026-12-13.** **Handles and built-in devices:** `DeviceId`, `AvionicsRef` and its methods, `CustomizedAvionics`, `BuiltInCallbacks`, the input callbacks, `on_touch` (the touch handler), `AvionicsError`, unit and test bench tests, `PROGRESS.md` (and the Panel Graphics touch row ✅).
 2. **Done 2026-12-13.** **Created devices:** `AvionicsDevice`, `DeviceOptions`, `DeviceCallbacks` (screen, bezel, brightness), on-demand drawing, VR, unit and test bench tests, `PROGRESS.md`.
 3. **Done 2026-12-13.** **`ex22_avionics`** (without the object), the module docs (`xplmwrap_display`, `xplmwrap_panel_graphics`), the README examples list, and the in-sim checklist.
-4. **Built 2026-12-13, in-sim pending.** **Object binding** (decision 3): an in-sim probe with a hand-written OBJ first, then `bind_to_object` / `unbind_from_object`, the object in `ex22`, test bench tests, `PROGRESS.md`, and the checklist steps.
+4. **Done 2026-12-14.** **Object binding** (decision 3): an in-sim probe with a hand-written OBJ first, then `bind_to_object` / `unbind_from_object`, the object in `ex22`, test bench tests, `PROGRESS.md`, and the checklist steps.
 
 Then: tick the Avionics API and Panel Graphics items in `docs/TODO.md` and the Priorities checklist in `PROGRESS.md`, and archive this plan.
 
@@ -145,7 +145,7 @@ Chunk 3:
 - Docs: the Panel Graphics module docs say avionics coordinates are texels and name the two callback builders; `TouchAction::Identifier` names the avionics `on_touch` methods; the avionics module docs point to `ex22`; README examples table and the `xplm440` list.
 - `scripts/check_xplane_version.py` on the debug build: 35 SDK functions, needs XPLM 4.4.
 
-Chunk 4 (built 2026-12-13, not yet run in-sim):
+Chunk 4 (built 2026-12-13, passed in-sim 2026-12-14):
 
 - **Decision (2026-12-13):** the device owns a bound object, so it can't be unloaded while bound (the header doesn't say what X-Plane does then). Not the plan's `bind_to_object(&ObjectRef)`.
 - **`AvionicsDevice::bind_object(&mut self, ObjectRef) -> Result<(), BindObjectError>`**: refuses an object it's already bound to (`AlreadyBound`: a second load of the same OBJ is the same X-Plane object, and unbinding one would unbind both), then calls `XPLMSetObjectAvionics` (`NoMatchingScreen` if it returns 0). **`BindObjectError { error, object }`** gives the object back.
@@ -172,7 +172,7 @@ Chunks 1 to 3 (steps 1–13, all passed by run 3) and chunk 4 (steps 14–16, an
 
 | Done | Step | Action | Expected result |
 |---|---|---|---|
-| [ ] | 1 | Test bench → **Run all tests**. | 0 failed, including the 14 `avionics` tests. A small pop-up briefly appears twice. Note the `avionics:` lines in `Log.txt`. |
+| [x] | 1 | Test bench → **Run all tests**. | 0 failed, including the 14 `avionics` tests. A small pop-up briefly appears twice. Note the `avionics:` lines in `Log.txt`. |
 | [x] | 2 | In the 3-D cockpit, look at the pilot's PFD. | A red square at the screen's bottom-left with "xplm-oxide" beside it; the PFD otherwise normal. (Screenshot.) |
 | [x] | 3a | **PFD: show or hide the pop-up.** | X-Plane's PFD pop-up opens, with the mark. |
 | [x] | 3b | Click a softkey on the pop-up's bezel, then its screen. | `ex22: PFD bezel click at …` and `ex22: PFD screen click at …`; the softkey still does its job. |
@@ -195,14 +195,14 @@ Chunks 1 to 3 (steps 1–13, all passed by run 3) and chunk 4 (steps 14–16, an
 | [x] | 13b | Enable it again. | `ex22: enabled`; the mark and the pop-up are back, the count and typed text empty. |
 | [x] | 14a | (Chunk 4.) **Device: show on a screen in front of the aircraft (or remove it).** | `ex22: screen shown at …`; a 2 m x 1.5 m panel about 10 m ahead showing the device's screen, filling it, the right way up (red bottom-left, white top-right), without the bezel. (Screenshot.) |
 | [x] | 14b | Press **+** in the pop-up. | The count on the panel changes with the pop-up's. |
-| [ ] | 14c | Point at the panel. | A hand cursor. |
-| [ ] | 14d | Click **Tap me** on the panel. | It turns green, as in the pop-up. |
+| [x] | 14c | Point at **Tap me** on the panel, then elsewhere on it; the same in the pop-up. | A hand over **Tap me**, the arrow elsewhere, in both. (Run 3 of chunk 4: no hand anywhere on the panel or the pop-up's screen, because `ex22` had no screen cursor callback and the OBJ's `hand` doesn't show; `ex22` now sets one.) |
+| [x] | 14d | Click **Tap me** on the panel. | It turns green, as in the pop-up. |
 | [x] | 14e | Right-click each corner of the panel. | `ex22: device screen (right) click at …`, in texels at the matching corner. |
 | [x] | 14f | Scroll over the panel. | The count changes. |
 | [x] | 14g | Look at the panel's back. | Plain black. |
-| [ ] | 14h | The same menu item again. | `ex22: screen removed`; the panel goes. |
-| [ ] | 15 | Show the panel again, then disable **Avionics Example** in Plugin Admin (then enable it). | The panel goes with the device; no crash. |
-| [ ] | 16 | With the panel showing, **Device: log its state**. | Note the `brightness …` value (the panel looks dimmer than the pop-up). |
+| [x] | 14h | The same menu item again. | `ex22: screen removed`; the panel goes. |
+| [x] | 15 | Show the panel again, then disable **Avionics Example** in Plugin Admin (then enable it). | The panel goes with the device; no crash. |
+| [x] | 16 | With the panel showing, **Device: log its state**. | Note the `brightness …` value (the panel looks dimmer than the pop-up). |
 
 4. **If a step fails, capture:** `Log.txt` (search `ex22:`, `avionics:`, `[testbench]`, `[xplm-oxide]`), the test bench's `results.json`, and screenshots of steps 2, 4, 6 and 11.
 
@@ -268,3 +268,19 @@ Every step of the checklist for chunks 1 to 3 has now passed.
 - At first the panel didn't respond to the mouse. With `ATTR_manip_device` added, **clicks and the wheel on the 3-D panel reach the device's screen callbacks** (all clicks were on the panel): right clicks in the corners logged `12, 227`, `306, 225`, `307, 5`, `13, 9` (texels, correct), and the wheel changed the count. So the cockpit-only rule for manipulators in the spec doesn't apply to bound objects.
 - The panel looks dimmer than the pop-up. Not checked yet (the device's brightness follows the rheostat, which a bound object may not have).
 - **Still to run:** step 1 (the 14 `avionics` tests, including the two binding tests) and step 15 (disabling with the panel shown).
+
+### Chunk 4, run 3 (2026-12-14): results
+
+- **Step 1:** pass, 210 of 210, including `object_without_the_device_screen_is_refused` and `device_binds_to_its_screen_and_unbinds`. An unused GNS430 still reads brightness `0` after `0.25`.
+- **Steps 14d to 16:** pass. **Tap me** works on the panel; the panel goes with the device when the plugin is disabled, and comes back after enabling.
+- **Step 16:** the device's brightness is `1` (`bus volts None`, `in this aircraft false`), so the panel's dimness isn't the device's brightness: it's lit as a 3-D object in the scene, the pop-up isn't.
+- **Step 14c:** no hand cursor over the panel, nor over the pop-up's screen. `ex22` set a cursor only for the bezel (the hand over **−** / **+** works), and the `hand` in the OBJ's `ATTR_manip_device` doesn't show, so the device's screen cursor callback appears to decide the cursor on the object too. **Changed:** `ex22` now returns a hand over **Tap me** from a screen cursor callback. To check: 14c.
+
+### Chunk 4, run 4 (2026-12-14): result
+
+- **Step 14c:** pass. A hand over **Tap me** in the pop-up and on the panel, the arrow elsewhere: on a bound object, the cursor comes from the device's screen cursor callback, not the cursor named in `ATTR_manip_device`. The `bind_object` docs say so.
+\
+
+## Human Notes
+
+- No hand cursor over the panel or the popup.

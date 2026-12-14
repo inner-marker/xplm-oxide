@@ -19,7 +19,7 @@
 //!
 //! - The screen has a coloured square in each corner (red bottom-left, green bottom-right, blue
 //!   top-left, white top-right), so its orientation is easy to check. It shows a counter, the text
-//!   typed into it, and a **Tap me** button (a touch zone).
+//!   typed into it, and a **Tap me** button (a touch zone, with a hand cursor over it).
 //! - The bezel has **−** and **+** buttons under the screen that change the counter; the cursor
 //!   becomes a hand over them. The mouse wheel over the screen changes it too.
 //! - A right click on the screen logs its position, in screen texels.
@@ -492,6 +492,16 @@ fn create_device(font: Rc<Font>) -> Result<AvionicsDevice, AvionicsError> {
         .on_bezel_click(move |_, x, y, status| click_bezel(&bezel_state, x, y, status))
         .on_bezel_cursor(|_, x, y| {
             if MINUS_BUTTON.contains(x, y) || PLUS_BUTTON.contains(x, y) {
+                CursorStatus::Button
+            } else {
+                CursorStatus::Default
+            }
+        })
+        // A hand over **Tap me**, in the pop-up and on the screen object alike: on the object,
+        // this callback decides the cursor (the cursor named in the OBJ's `ATTR_manip_device`
+        // doesn't show).
+        .on_screen_cursor(|_, x, y| {
+            if TAP_BUTTON.contains(x, y) {
                 CursorStatus::Button
             } else {
                 CursorStatus::Default
