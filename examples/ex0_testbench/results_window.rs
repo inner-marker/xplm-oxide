@@ -36,6 +36,8 @@ const HEADER: i32 = 52;
 const MARKER: i32 = 10;
 /// Where row text starts, right of the marker.
 const TEXT_X: i32 = 24;
+/// The smallest space between a test's name and its duration; closer, the duration is left out.
+const DURATION_GAP: f32 = 12.0;
 
 const BACKGROUND: Color = Color::from_rgba8(20, 24, 28, 235);
 const TEXT: Color = Color::WHITE;
@@ -92,6 +94,20 @@ impl Scroll {
     }
 }
 
+/// Log a wheel event exactly as X-Plane sent it, with the modifier keys held, to find out what
+/// reaches a plugin window (plan 30: Shift + wheel, sideways swipes). Temporary: removed in plan
+/// 30's chunk 2.
+fn log_wheel(wheel: MouseWheel) {
+    let keys = get_modifier_keys();
+    log!(
+        "[testbench] wheel: wheel {}, clicks {}, shift {}, option {}\n",
+        wheel.wheel,
+        wheel.clicks,
+        keys.contains(KeyFlags::SHIFT),
+        keys.contains(KeyFlags::OPTION)
+    );
+}
+
 fn build() -> Result<Window, String> {
     let font = load_font();
     let scroll = Rc::new(Scroll::default());
@@ -99,6 +115,7 @@ fn build() -> Result<Window, String> {
     let draw_scroll = Rc::clone(&scroll);
     let callbacks = WindowCallbacks::new(move |window| draw(window, font.as_ref(), &draw_scroll))
         .on_mouse_wheel(move |_, wheel| {
+            log_wheel(wheel);
             if wheel.wheel != 0 {
                 return false; // horizontal wheel: not used
             }
@@ -197,13 +214,17 @@ fn draw(window: WindowRef, font: Option<&Font>, scroll: &Scroll) {
 
     // Draw relative to the window's bottom-left corner; the scissor below is window-local too.
     let _local = TransformScope::window_local(window);
+    // Everything is clipped to the window, so text on a narrow window stops at its edge.
+    let Ok(_window_clip) = ScissorScope::push(Rect::new(0, height, width, 0)) else {
+        return;
+    };
     fill_rect(BACKGROUND, 0, height, width, 0);
     draw_header(font, &snapshot, width, height);
 
-    // The list: everything below the header, clipped, scrolled by `offset`.
+    // The list: everything below the header, clipped to that too, scrolled by `offset`.
     let list_top = height.saturating_sub(HEADER);
     scroll.visible.set(list_top);
-    let Ok(_clip) = ScissorScope::push(Rect::new(0, list_top, width, 0)) else {
+    let Ok(_list_clip) = ScissorScope::push_intersect(Rect::new(0, list_top, width, 0)) else {
         return;
     };
     let mut top = list_top.saturating_add(scroll.offset.get());
@@ -302,15 +323,18 @@ fn draw_row(font: Option<&Font>, row: &Row, top: i32, width: i32, list_top: i32)
         Justification::Left,
     );
     let duration = format!("{:.2} ms", row.duration_ms);
-    text(
-        font,
-        DIM_TEXT,
-        FONT_SIZE,
-        width.saturating_sub(PAD),
-        baseline,
-        &duration,
-        Justification::Right,
-    );
+    let duration_right = width.saturating_sub(PAD);
+    if duration_fits(font, &row.label, &duration, duration_right) {
+        text(
+            font,
+            DIM_TEXT,
+            FONT_SIZE,
+            duration_right,
+            baseline,
+            &duration,
+            Justification::Right,
+        );
+    }
 
     if let Some(message) = &row.message {
         let mut line_top = top.saturating_sub(LINE);
@@ -328,6 +352,22 @@ fn draw_row(font: Option<&Font>, row: &Row, top: i32, width: i32, list_top: i32)
         }
     }
     next
+}
+
+/// Whether a row's duration, right-aligned at `duration_right`, leaves at least `DURATION_GAP`
+/// after its test's name; on a narrow window it would be drawn over the name. False without a font
+/// (nothing is drawn then anyway) or if either can't be measured.
+fn duration_fits(font: Option<&Font>, label: &str, duration: &str, duration_right: i32) -> bool {
+    let Some(font) = font else {
+        return false;
+    };
+    let (Ok(label_width), Ok(duration_width)) = (
+        font.measure(FONT_SIZE, label),
+        font.measure(FONT_SIZE, duration),
+    ) else {
+        return false;
+    };
+    px(TEXT_X) + label_width + DURATION_GAP <= px(duration_right) - duration_width
 }
 
 /// Draw `text` if there is a font. Drawing errors (a NUL byte in a message) are skipped.
