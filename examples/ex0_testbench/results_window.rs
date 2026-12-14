@@ -94,20 +94,6 @@ impl Scroll {
     }
 }
 
-/// Log a wheel event exactly as X-Plane sent it, with the modifier keys held, to find out what
-/// reaches a plugin window (plan 30: Shift + wheel, sideways swipes). Temporary: removed in plan
-/// 30's chunk 2.
-fn log_wheel(wheel: MouseWheel) {
-    let keys = get_modifier_keys();
-    log!(
-        "[testbench] wheel: wheel {}, clicks {}, shift {}, option {}\n",
-        wheel.wheel,
-        wheel.clicks,
-        keys.contains(KeyFlags::SHIFT),
-        keys.contains(KeyFlags::OPTION)
-    );
-}
-
 fn build() -> Result<Window, String> {
     let font = load_font();
     let scroll = Rc::new(Scroll::default());
@@ -115,7 +101,6 @@ fn build() -> Result<Window, String> {
     let draw_scroll = Rc::clone(&scroll);
     let callbacks = WindowCallbacks::new(move |window| draw(window, font.as_ref(), &draw_scroll))
         .on_mouse_wheel(move |_, wheel| {
-            log_wheel(wheel);
             if wheel.wheel != 0 {
                 return false; // horizontal wheel: not used
             }

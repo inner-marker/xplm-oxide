@@ -41,9 +41,13 @@ pub(crate) const fn button_down(status: MouseStatus) -> Option<bool> {
 /// An X-Plane wheel event as `ImGui`'s `[horizontal, vertical]` wheel delta.
 ///
 /// Wheel 0 is vertical: positive clicks scroll up, as in `ImGui`. With Shift held it scrolls
-/// horizontally instead, a common convention, because X-Plane doesn't pass trackpad sideways
-/// swipes to plugin windows (found in the sim): scrolling down (negative clicks) scrolls right, and
-/// `ImGui`'s positive horizontal delta scrolls left, so the sign carries over unchanged.
+/// horizontally instead, a common convention, because X-Plane doesn't pass sideways scrolling to
+/// plugin windows: scrolling down (negative clicks) scrolls right, and `ImGui`'s positive
+/// horizontal delta scrolls left, so the sign carries over unchanged.
+///
+/// That doesn't help on macOS: the system turns Shift + wheel into a sideways scroll, which
+/// X-Plane 12.4.4 passes on as wheel 0 with 0 clicks (plan 30, `docs/sdk-discrepancies.md` entry
+/// 12). The mapping is kept for Windows and Linux, where it's untested.
 ///
 /// Wheel 1 is a real horizontal wheel, if X-Plane ever sends one: its positive clicks are taken as
 /// "right", so the sign is flipped. (Unconfirmed: X-Plane 12.4.4 sent none.)

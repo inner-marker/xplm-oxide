@@ -155,11 +155,12 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Observed:**
 
 - no horizontal wheel events reach a plugin window: a sideways two-finger trackpad swipe never arrives with `wheel = 1`;
+- sideways scrolling does arrive, but as `wheel = 0` with `clicks = 0`, so its direction and amount are lost. On macOS, Shift + mouse wheel (which the system turns into a sideways scroll) arrived 89 times in one run, every time as `wheel 0, clicks 0` with Shift held; trackpad swipes gave many more `clicks 0` events. No plain wheel event with Option held arrived either (X-Plane 12.4.4, macOS; [plan 30](sub-plans/archive/30-imgui-and-results-window-bugs.md));
 - mouse events don't carry the modifier keys, so a plugin has to poll `XPLMGetModifierKeys` to see Shift-click or Ctrl-click.
 
 **Found by:** [plan 01](sub-plans/archive/01-testbench.md), phase 4 (input in `ImguiWindow`); still open in [TODO](TODO.md#bugs) (horizontal scrolling).
 
-**Status:** confirmed for a trackpad. A mouse with a real horizontal wheel wasn't tried.
+**Status:** confirmed for a trackpad and for Shift + wheel on macOS (2026-12-14). A mouse with a real horizontal wheel, and Windows and Linux, weren't tried.
 
 ## 13. Panel Graphics origin in a window's draw callback
 
