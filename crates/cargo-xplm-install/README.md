@@ -51,7 +51,7 @@ Your plugin is a library crate that builds a `cdylib` (see the [Quick start](../
 crate-type = ["cdylib"]
 
 [dependencies]
-xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }
+xplm-oxide = "0.1"
 
 # Optional: a folder installed next to the plugin as `assets/` (objects, textures, sounds).
 [package.metadata.xplm-install]

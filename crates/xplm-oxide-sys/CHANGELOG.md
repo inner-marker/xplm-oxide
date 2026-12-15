@@ -1,8 +1,10 @@
-# xplm-sys changelog
+# xplm-oxide-sys changelog
 
-## 0.6.0 - 2026-??-??
+## 0.1.0 - Unreleased
 
-* Updated X-Plane SDK to version 4.4.0 (adds `XPLMPanelGraphics`)
+The first release under the name `xplm-oxide-sys`. It continues xplm-sys 0.5.1 (below); the version starts again with the new name.
+
+* Updated X-Plane SDK to version 4.4.0-r2, the final 4.4.0 (adds `XPLMPanelGraphics`)
 * Updated X-Plane SDK to version 4.3.0
 * Removed bindings for the C++ wrapper headers in `SDK/CHeaders/Wrappers` (`xpc_*` modules). They required compiling the SDK's C++ sources and broke bindgen on Linux.
 * Export each header and its bindings as a separate module, instead of putting all bindings in a single module. This allows users to only import the modules they need, which can reduce compile times and binary size.
@@ -10,7 +12,9 @@
 
 ---
 
-Changes before this point were the work of other contributors.
+## xplm-sys (before the fork)
+
+Published as `xplm-sys`. Changes before this point were the work of other contributors.
 
 ## 0.5.1 - 2024-11-13
 

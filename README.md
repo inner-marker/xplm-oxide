@@ -2,7 +2,11 @@
 
 XPLM Oxide is a Rust library for writing [X-Plane](https://www.x-plane.com/) plugins. It provides safe, idiomatic Rust wrappers around the X-Plane Plugin SDK (XPLM), plus an `#[xplm_plugin]` attribute macro that generates the five C entry points (`XPluginStart`, `XPluginStop`, `XPluginEnable`, `XPluginDisable`, `XPluginReceiveMessage`) for you, so you never write FFI boilerplate by hand.
 
+[![crates.io](https://img.shields.io/crates/v/xplm-oxide.svg)](https://crates.io/crates/xplm-oxide)
+[![docs.rs](https://img.shields.io/docsrs/xplm-oxide)](https://docs.rs/xplm-oxide)
+
 - **Guide:** the [XPLM Oxide Book](https://inner-marker.github.io/xplm-oxide-book/)
+- **API reference:** [docs.rs/xplm-oxide](https://docs.rs/xplm-oxide) (every feature, including `imgui`)
 - **API coverage:** [PROGRESS.md](PROGRESS.md) (every SDK symbol and its status; symbols new in SDK 4.4.0 are marked 🆕)
 
 ## AI Usage
@@ -25,8 +29,10 @@ Create a library crate and make it build a dynamic library:
 crate-type = ["cdylib"]
 
 [dependencies]
-xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }
+xplm-oxide = "0.1"
 ```
+
+To try changes that haven't been released yet, depend on the repository instead: `xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }`. What has changed since the last release is under "Unreleased" in the [CHANGELOG](CHANGELOG.md).
 
 Then mark your plugin struct with `#[xplm_plugin(...)]` and implement the `Plugin` trait:
 
@@ -82,7 +88,7 @@ Enable a feature in your plugin's `Cargo.toml`:
 
 ```toml
 [dependencies]
-xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide", features = ["imgui"] }
+xplm-oxide = { version = "0.1", features = ["imgui"] }
 ```
 
 With `imgui`, use the Dear ImGui bindings through `xplm_oxide::imgui::dear_imgui` rather than adding `dear-imgui-rs` yourself. xplm-oxide pins one exact version, and your plugin must use the same one.
@@ -98,7 +104,7 @@ To support an older X-Plane, turn the default features off and pick a level:
 ```toml
 [dependencies]
 # Runs on X-Plane 12.3.0 or newer. Using a 4.4 wrapper is now a compile error.
-xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide", default-features = false, features = ["xplm420"] }
+xplm-oxide = { version = "0.1", default-features = false, features = ["xplm420"] }
 ```
 
 With `default-features = false` and no level at all, a plugin runs on X-Plane 12.04 (XPLM 4.0). Note that `Window` needs 12.4.4: it draws with Panel Graphics, and xplm-oxide doesn't wrap the old OpenGL drawing, so a plugin for an older X-Plane can't draw windows with this crate.
@@ -221,8 +227,8 @@ Restart X-Plane to load a newly installed plugin.
 | --- | --- |
 | `src/wrappers/xplmwrap_*.rs` | Safe wrappers, one module per SDK header (e.g. `xplmwrap_processing.rs` wraps `XPLMProcessing.h`). Everything is re-exported at the crate root. |
 | `src/plugin.rs`, `src/macros.rs` | The `Plugin` trait, what the generated entry points call, and the logging macros |
-| `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK |
-| `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points |
+| `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK ([crates.io](https://crates.io/crates/xplm-oxide-sys)) |
+| `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points ([crates.io](https://crates.io/crates/xplm-oxide-macro); use it through `xplm-oxide`) |
 | `crates/cargo-xplm-install` | `cargo xplm-install`: builds a plugin and installs it into X-Plane (working name, not yet on crates.io). See its [README](crates/cargo-xplm-install/README.md) |
 | `xtask/` | Repository tasks: `cargo xtask install` builds and installs the examples. See its [README](xtask/README.md) |
 | `scripts/` | Developer scripts, e.g. `check_xplane_version.py` |
@@ -252,7 +258,7 @@ The crate builds with `clippy::pedantic` and denies panicking constructs: `unwra
 
 ## Status
 
-XPLM Oxide is pre-1.0, and its API may change between versions. Coverage is tracked in [PROGRESS.md](PROGRESS.md).
+XPLM Oxide is pre-1.0, and its API may change between versions: a breaking change raises the minor version (0.1 → 0.2). Changes are listed in the [CHANGELOG](CHANGELOG.md), and coverage is tracked in [PROGRESS.md](PROGRESS.md). How a release is made: [RELEASING.md](RELEASING.md).
 
 ## License
 
