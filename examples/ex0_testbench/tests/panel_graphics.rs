@@ -166,6 +166,9 @@ struct DrawResources {
     font: Font,
     atlas: TextureAtlas,
     image: AtlasImage,
+    /// Recorded before the window opened, with resources that were dropped straight away (see
+    /// `record_with_dropped_resources`).
+    prerecorded: RetainedDrawing,
 }
 
 fn window_draws_primitives() -> Result<Box<dyn AsyncTest>, String> {
@@ -183,10 +186,12 @@ fn window_draws_primitives() -> Result<Box<dyn AsyncTest>, String> {
     let font = test_font()?;
     let mut builder = check_ok!(AtlasBuilder::new());
     let image = check_ok!(builder.add_pixels(&gradient(12, 12), 12, 12));
+    let prerecorded = record_with_dropped_resources()?;
     let resources = Rc::new(DrawResources {
         font,
         atlas: builder.bake(),
         image,
+        prerecorded,
     });
     let result = Rc::new(RefCell::new(None));
     let draw_result = Rc::clone(&result);
@@ -378,7 +383,8 @@ fn svt_rejects_bad_scale() -> TestResult {
 
 fn map_orientation_and_layers() -> TestResult {
     check_eq!(EgpwsStyle::Smooth.as_raw(), 1);
-    check_eq!(MapDisplayLayers::all().bits(), 255);
+    // Nine layers, one bit each (SDK 4.4.0-r2 added grayscale cloud tops).
+    check_eq!(MapDisplayLayers::all().bits(), 511);
     let display = check_ok!(MapDisplay::new(SvtSide::Pilot));
     let view = MapView {
         layers: MapDisplayLayers::TOPO,
@@ -612,6 +618,70 @@ fn draw_retained(resources: &DrawResources) -> TestResult {
     Ok(())
 }
 
+/// Record outside a draw callback (the test runs from the menu), using a font, an atlas, a
+/// texture and an inner retained drawing that are all dropped before the recording is replayed.
+/// The recording keeps them alive, so the replay in `draw_prerecorded` is safe. The inner drawing
+/// holds draw calls, so the outer one must refuse a rotated replay too.
+fn record_with_dropped_resources() -> Result<RetainedDrawing, String> {
+    let font = test_font()?;
+    let mut builder = check_ok!(AtlasBuilder::new());
+    let image = check_ok!(builder.add_pixels(&gradient(8, 8), 8, 8));
+    let atlas = builder.bake();
+    let texture = check_ok!(Texture::from_rgba(&[255, 200, 0, 255], 1, 1));
+
+    let corner = |x: f32, y: f32| MeshVertex {
+        pos: [x, y],
+        uv: [0.0, 0.0],
+        color: [255, 255, 255, 255],
+    };
+    let vertices = [
+        corner(150.0, 10.0),
+        corner(190.0, 10.0),
+        corner(190.0, 30.0),
+        corner(150.0, 30.0),
+    ];
+    let indices = [0, 1, 2, 0, 2, 3];
+    let mesh = Mesh {
+        vertices: &vertices,
+        indices: &indices,
+    };
+    let call = DrawCall {
+        texture: &texture,
+        clip: ClipRect {
+            left: 0.0,
+            top: 0.0,
+            right: 200.0,
+            bottom: 100.0,
+        },
+        index_offset: 0,
+        index_count: 6,
+        vertex_offset: 0,
+    };
+    let recorder = check_ok!(RetainedRecorder::begin());
+    check_ok!(draw_calls(&mesh, &[call]));
+    let inner = check_ok!(recorder.finish());
+
+    let recorder = check_ok!(RetainedRecorder::begin());
+    check_ok!(font.draw_string(Color::WHITE, 10.0, 150.0, 40.0, "kept", Justification::Left));
+    check_ok!(atlas.draw(image, Color::WHITE, ImageDraw::At { x: 150.0, y: 60.0 }));
+    check_ok!(inner.draw());
+    let outer = check_ok!(recorder.finish());
+
+    log!("testbench: dropping the font, atlas, texture and inner drawing a recording uses\n");
+    drop((font, atlas, texture, inner));
+    Ok(outer)
+}
+
+/// Replay the drawing from `record_with_dropped_resources`: it still draws, and it inherited the
+/// inner drawing's draw calls, so a rotated replay is refused.
+fn draw_prerecorded(drawing: &RetainedDrawing) -> TestResult {
+    check_ok!(drawing.draw());
+    let transform = TransformScope::push();
+    transform.rotate(100.0, 50.0, 20.0);
+    check_eq!(drawing.draw(), Err(PanelGraphicsError::AxisAlignedContent));
+    Ok(())
+}
+
 /// Declare one zone of each kind, plus the refusal under rotation.
 fn draw_touch_zones() -> TestResult {
     let pause = check_ok!(Command::find("sim/operation/pause_toggle"));
@@ -739,6 +809,7 @@ fn draw_primitives(resources: &DrawResources) -> TestResult {
     draw_radar()?;
     draw_touch_zones()?;
     draw_retained(resources)?;
+    draw_prerecorded(&resources.prerecorded)?;
 
     draw_text_layouts(font)?;
 

@@ -1,0 +1,49 @@
+I
+800
+OBJ
+
+# The screen ex22_avionics shows its device on.
+# A 2 m x 1.5 m panel standing on its origin, facing +Z (south at heading 0). Its front shows the
+# cockpit device `xplm_oxide_ex22` once a plugin binds the device to it (XPLMSetObjectAvionics);
+# the back is plain. Clicks on the front go to the device. Hand-written from Laminar's OBJ8 specification (OBJ8, X-Plane 11+;
+# binding to a plugin-loaded object needs X-Plane 12.4.4).
+#
+# The device's screen replaces the lit texture, and is lit over the base texture rather than
+# covering it, so both textures are black: the screen shows its own colours.
+# Front faces are clockwise as seen from the front. The front's texture coordinates run from
+# (0, 0) at the bottom-left to (1, 1) at the top-right.
+
+TEXTURE black.png
+TEXTURE_LIT black.png
+
+# 8 vertices (4 for each side), 0 lines, 0 lights, 12 indices.
+POINT_COUNTS 8 0 0 12
+
+# Front: top-left, top-right, bottom-right, bottom-left; normal +Z.
+VT -1 1.5 0 0 0 1 0 1
+VT 1 1.5 0 0 0 1 1 1
+VT 1 0 0 0 0 1 1 0
+VT -1 0 0 0 0 1 0 0
+# Back: the same corners, normal -Z.
+VT -1 1.5 0 0 0 -1 0 1
+VT 1 1.5 0 0 0 -1 1 1
+VT 1 0 0 0 0 -1 1 0
+VT -1 0 0 0 0 -1 0 0
+
+# Front (clockwise from +Z), then back (the reverse order, clockwise from -Z).
+IDX10 0 1 2 0 2 3 4 6 5 4
+IDX 7
+IDX 6
+
+# The back: plain.
+TRIS 6 6
+
+# The front: the device's screen, and a touch-screen manipulator on the same triangles, so clicks
+# reach the device's screen callbacks (ATTR_manip_device <cursor> <device> <tooltip>, new in
+# X-Plane 12.1: it must be tagged with ATTR_cockpit_device, and have the screen's shape and texture
+# mapping). ATTR_manip_none ends it.
+ATTR_cockpit_device xplm_oxide_ex22 0 0 1
+ATTR_manip_device hand xplm_oxide_ex22 Avionics_Example_Display
+TRIS 0 6
+ATTR_manip_none
+ATTR_no_cockpit

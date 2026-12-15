@@ -16,6 +16,12 @@
 //! window's bottom-left corner instead, or [`TransformScope::window_top_left`] to draw with a
 //! top-left origin and y growing downward (as Dear `ImGui` does).
 //!
+//! **In an avionics draw callback, panel coordinates are texels of the device's screen or bezel,**
+//! from its bottom-left corner, so no transform is needed. Those callbacks are given with
+//! [`BuiltInCallbacks`](crate::wrappers::xplmwrap_display::BuiltInCallbacks) (drawing over one of
+//! X-Plane's devices) or [`DeviceCallbacks`](crate::wrappers::xplmwrap_display::DeviceCallbacks)
+//! (a device the plugin creates); see the `ex22_avionics` example.
+//!
 //! # Example
 //!
 //! Panel Graphics calls go in a window's draw callback. The window is created in `plugin_start`
@@ -55,15 +61,20 @@
 //!     if let Err(err) = polygon(Color::GREEN, &triangle) {
 //!         log!("{err}\n");
 //!     }
-//!     if let Some(font) = font {
-//!         let _ = font.draw_string(Color::WHITE, 14.0, 10.0, 100.0, "Hello", Justification::Left);
+//!     if let Some(font) = font
+//!         && let Err(err) =
+//!             font.draw_string(Color::WHITE, 14.0, 10.0, 100.0, "Hello", Justification::Left)
+//!     {
+//!         log!("{err}\n");
 //!     }
 //!
 //!     // The same triangle again, shifted right and clipped to a rectangle.
 //!     let transform = TransformScope::push();
 //!     transform.translate(120.0, 0.0);
-//!     if let Ok(_clip) = ScissorScope::push(Rect::new(0, 60, 120, 0)) {
-//!         let _ = polygon(Color::RED, &triangle);
+//!     if let Ok(_clip) = ScissorScope::push(Rect::new(0, 60, 120, 0))
+//!         && let Err(err) = polygon(Color::RED, &triangle)
+//!     {
+//!         log!("{err}\n");
 //!     } // the scissor, then the transform, are popped here
 //! }
 //! ```
@@ -76,6 +87,7 @@ use std::cell::Cell;
 use std::ffi::CString;
 use std::marker::PhantomData;
 use std::path::Path;
+use std::rc::Rc;
 
 use bitflags::bitflags;
 use xplm_oxide_sys::xplm_panel_graphics::{self as xplmpg, XPLMVertex_t};
@@ -567,6 +579,9 @@ thread_local! {
     static RETAINED_RECORDING: Cell<bool> = const { Cell::new(false) };
     /// Whether the live recording has captured something axis-aligned (a scissor or draw calls).
     static RECORDED_AXIS_ALIGNED: Cell<bool> = const { Cell::new(false) };
+    /// The resources the live recording has drawn with, handed to its `RetainedDrawing` so they
+    /// outlive it. A `Cell` (taken and put back) rather than a `RefCell`, so it can't panic.
+    static RECORDED_RESOURCES: Cell<Vec<RetainedResource>> = const { Cell::new(Vec::new()) };
 }
 
 /// A pushed transform (`XPLMTransformPush`), popped when dropped (`XPLMTransformPop`).
@@ -610,9 +625,11 @@ impl TransformScope {
     /// drawing inside its draw callback uses top-left coordinates: x to the right, y **downward**,
     /// from (0, 0) to (width, height). This is the layout Dear `ImGui` produces.
     ///
-    /// Use it around [`draw_calls`]: despite the SDK header, X-Plane draws mesh positions and clip
-    /// rectangles in the current panel coordinates (Y up), without flipping them (found in the sim).
-    /// Inside this scope, `ImGui`'s positions and clip rectangles can be passed through unchanged.
+    /// Use it around [`draw_calls`]: X-Plane draws mesh positions and clip rectangles in the
+    /// current panel coordinates (Y up), without flipping them, so Dear `ImGui`'s top-left data
+    /// needs this transform. (This is the setup the SDK 4.4.0-r2 header describes; the earlier
+    /// beta header said X-Plane flipped Y itself.) Inside this scope, `ImGui`'s positions and clip
+    /// rectangles can be passed through unchanged.
     /// Text drawn here would be upside down; draw text in a [`window_local`](Self::window_local)
     /// scope instead.
     #[must_use = "the transform is popped as soon as the scope is dropped"]
@@ -845,7 +862,10 @@ pub enum TouchAction<'a> {
     /// Begin the command on mouse-down and end it on mouse-up (`xplm_TouchZone_Command`).
     Command(&'a Command),
     /// Deliver events carrying this identifier to the handler set with
-    /// [`WindowCallbacks::on_touch`](crate::wrappers::xplmwrap_display::WindowCallbacks::on_touch)
+    /// [`WindowCallbacks::on_touch`](crate::wrappers::xplmwrap_display::WindowCallbacks::on_touch),
+    /// or for an avionics device
+    /// [`BuiltInCallbacks::on_touch`](crate::wrappers::xplmwrap_display::BuiltInCallbacks::on_touch)
+    /// or [`DeviceCallbacks::on_touch`](crate::wrappers::xplmwrap_display::DeviceCallbacks::on_touch)
     /// (`xplm_TouchZone_Identifier`).
     Identifier(i32),
 }
@@ -918,14 +938,54 @@ impl<'a> TouchZone<'a> {
 // RETAINED DRAWING
 // ############################################################
 
+/// A resource that a retained drawing refers to. X-Plane's retained drawings keep references to the
+/// fonts, atlases, textures and other retained drawings used while recording, and replaying one
+/// after any of those is destroyed is undefined behaviour. So each recording keeps a shared owner of
+/// every resource it used, and the resource is only destroyed once nothing uses it.
+#[derive(Debug, Clone)]
+enum RetainedResource {
+    Font(Rc<FontHandle>),
+    Atlas(Rc<AtlasHandle>),
+    Texture(Rc<TextureHandle>),
+    Drawing(Rc<RetainedHandle>),
+}
+
+impl RetainedResource {
+    /// Whether both refer to the same resource, so a recording keeps each one only once.
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Font(a), Self::Font(b)) => Rc::ptr_eq(a, b),
+            (Self::Atlas(a), Self::Atlas(b)) => Rc::ptr_eq(a, b),
+            (Self::Texture(a), Self::Texture(b)) => Rc::ptr_eq(a, b),
+            (Self::Drawing(a), Self::Drawing(b)) => Rc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+/// If a recording is open, note that it drew with `resource`, so its `RetainedDrawing` keeps the
+/// resource alive. `resource` is a closure so nothing is cloned when no recording is open.
+fn keep_for_recording(resource: impl FnOnce() -> RetainedResource) {
+    if !RETAINED_RECORDING.get() {
+        return;
+    }
+    let resource = resource();
+    let mut kept = RECORDED_RESOURCES.take();
+    if !kept.iter().any(|known| known.is_same(&resource)) {
+        kept.push(resource);
+    }
+    RECORDED_RESOURCES.set(kept);
+}
+
 /// Records Panel Graphics calls instead of drawing them (`XPLMBeginRetainedDrawing`). Call
 /// [`finish`](Self::finish) to get a [`RetainedDrawing`] that replays them cheaply, which suits
 /// parts of a display that rarely change. Dropping the recorder without finishing discards the
 /// recording.
 ///
-/// Recordings can't nest, and touch zones can't be declared during one. A recording keeps references
-/// to the fonts and atlases it used, so drop it before they are destroyed. Only inside a Panel
-/// Graphics draw callback.
+/// Recording works anywhere on the main thread: inside a draw callback, or outside one (for
+/// example in `plugin_enable` or a flight loop). Either way, **finish or drop the recorder before
+/// that same callback returns**: X-Plane reports a recording left open and discards it. Recordings
+/// can't nest, and touch zones can't be declared during one. Main thread only.
 #[derive(Debug)]
 pub struct RetainedRecorder {
     /// Main thread only; also stops the recorder being sent elsewhere.
@@ -946,6 +1006,7 @@ impl RetainedRecorder {
         unsafe { xplmpg::XPLMBeginRetainedDrawing() };
         RETAINED_RECORDING.set(true);
         RECORDED_AXIS_ALIGNED.set(false);
+        RECORDED_RESOURCES.set(Vec::new());
         Ok(Self {
             _not_send: PhantomData,
         })
@@ -959,15 +1020,18 @@ impl RetainedRecorder {
     pub fn finish(self) -> Result<RetainedDrawing, PanelGraphicsError> {
         let _this = core::mem::ManuallyDrop::new(self);
         // SAFETY: a recording is in progress, started by `begin`; `Drop` is suppressed above.
-        let handle = unsafe { xplmpg::XPLMEndRetainedDrawing() };
+        let raw = unsafe { xplmpg::XPLMEndRetainedDrawing() };
         RETAINED_RECORDING.set(false);
-        if handle.is_null() {
+        let resources = RECORDED_RESOURCES.take();
+        if raw.is_null() {
             return Err(PanelGraphicsError::CreateFailed);
         }
         Ok(RetainedDrawing {
-            handle,
+            handle: Rc::new(RetainedHandle {
+                raw,
+                _resources: resources,
+            }),
             axis_aligned: RECORDED_AXIS_ALIGNED.get(),
-            _not_send: PhantomData,
         })
     }
 }
@@ -975,32 +1039,57 @@ impl RetainedRecorder {
 impl Drop for RetainedRecorder {
     fn drop(&mut self) {
         // SAFETY: a recording is in progress, started by `begin`; the result is discarded.
-        let handle = unsafe { xplmpg::XPLMEndRetainedDrawing() };
+        let raw = unsafe { xplmpg::XPLMEndRetainedDrawing() };
         RETAINED_RECORDING.set(false);
-        if !handle.is_null() {
+        // Destroy the discarded drawing before the resources it used (dropped at the end).
+        let resources = RECORDED_RESOURCES.take();
+        if !raw.is_null() {
             // SAFETY: the handle was just returned and isn't used anywhere else.
-            unsafe { xplmpg::XPLMDestroyRetainedDrawing(handle) };
+            unsafe { xplmpg::XPLMDestroyRetainedDrawing(raw) };
         }
+        drop(resources);
+    }
+}
+
+/// Owns an `XPLMRetainedDrawing_t` and the resources it was recorded with.
+#[derive(Debug)]
+struct RetainedHandle {
+    raw: xplmpg::XPLMRetainedDrawing_t,
+    /// Only held, never read: dropped after `Drop` has destroyed the drawing, as the SDK requires
+    /// (a drawing goes before anything it uses, including retained drawings replayed into it).
+    _resources: Vec<RetainedResource>,
+}
+
+impl Drop for RetainedHandle {
+    fn drop(&mut self) {
+        // SAFETY: `raw` came from `XPLMEndRetainedDrawing` and is destroyed only here; the
+        // resources it refers to are still alive (they're dropped after this).
+        unsafe { xplmpg::XPLMDestroyRetainedDrawing(self.raw) }
     }
 }
 
 /// A recorded sequence of drawing commands (`XPLMRetainedDrawing_t`), made by
 /// [`RetainedRecorder::finish`]. Dropping it destroys it (`XPLMDestroyRetainedDrawing`).
 ///
-/// It refers to the fonts and atlases used while recording, so it must be dropped before them.
-/// Replaying draws where it is replayed, in the transform in force, so translate and scale it to
-/// place it. Main thread only.
+/// It keeps alive every [`Font`], [`TextureAtlas`], [`Texture`] and other `RetainedDrawing` it was
+/// recorded with, so those can be dropped in any order: X-Plane only destroys one once no drawing
+/// uses it. That moves when a font or atlas is destroyed: if this drawing is the last user, it goes
+/// with this drawing, and X-Plane forbids destroying fonts and atlases inside a draw callback (it
+/// logs a violation). So drop a drawing that might be the last user outside draw callbacks.
+///
+/// Replaying draws where it is replayed, in the transform, scissor and stencil in force, so
+/// translate and scale it to place it. Main thread only.
 #[derive(Debug)]
 pub struct RetainedDrawing {
-    handle: xplmpg::XPLMRetainedDrawing_t,
+    /// Shared, so a drawing replayed while recording another stays alive as long as that one.
+    /// `Rc` also keeps it on the main thread.
+    handle: Rc<RetainedHandle>,
     axis_aligned: bool,
-    /// Main thread only.
-    _not_send: PhantomData<*const ()>,
 }
 
 impl RetainedDrawing {
-    /// Replay the recording (`XPLMDrawRetained`), any number of times per frame. Only inside a Panel
-    /// Graphics draw callback.
+    /// Replay the recording (`XPLMDrawRetained`), any number of times per frame, in a Panel
+    /// Graphics draw callback or while recording another drawing.
     ///
     /// # Errors
     ///
@@ -1010,16 +1099,15 @@ impl RetainedDrawing {
         if self.axis_aligned && ROTATED_SCOPES.get() > 0 {
             return Err(PanelGraphicsError::AxisAlignedContent);
         }
-        // SAFETY: `handle` is a live retained drawing.
-        unsafe { xplmpg::XPLMDrawRetained(self.handle) };
+        // A drawing replayed into another passes on its scissors and draw calls, and must live
+        // as long as the other.
+        if self.axis_aligned {
+            RECORDED_AXIS_ALIGNED.set(true);
+        }
+        keep_for_recording(|| RetainedResource::Drawing(Rc::clone(&self.handle)));
+        // SAFETY: `handle` is a live retained drawing, and so is everything it was recorded with.
+        unsafe { xplmpg::XPLMDrawRetained(self.handle.raw) };
         Ok(())
-    }
-}
-
-impl Drop for RetainedDrawing {
-    fn drop(&mut self) {
-        // SAFETY: `handle` came from `XPLMEndRetainedDrawing` and is destroyed only here.
-        unsafe { xplmpg::XPLMDestroyRetainedDrawing(self.handle) }
     }
 }
 
@@ -1141,6 +1229,7 @@ impl SvtDisplay {
     pub fn draw_in(&self, features: SvtFeatures, rect: Rect, overrides: Option<&SvtOverrides>) {
         RECORDED_AXIS_ALIGNED.set(true);
         let mut raw = overrides.map(|values| xplmpg::XPLMSVTCustomData_t {
+            structSize: struct_size::<xplmpg::XPLMSVTCustomData_t>(),
             pitchDeg: values.pitch_deg,
             rollDeg: values.roll_deg,
             headingMagDeg: values.heading_mag_deg,
@@ -1182,14 +1271,17 @@ impl Drop for SvtDisplay {
 
 bitflags! {
     /// Which layers a map display draws (`XPLMMapLayers`). Not every mix works: weather radar and
-    /// EGPWS exclude each other, and so do NEXRAD and cloud IR. Airport layouts only show when
-    /// zoomed in close.
+    /// EGPWS exclude each other, and only one of [`NEXRAD`](Self::NEXRAD),
+    /// [`CLOUDS`](Self::CLOUDS) and [`COLOR_IR`](Self::COLOR_IR) can be shown at a time. Airport
+    /// layouts only show when zoomed in close.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct MapDisplayLayers: xplmpg::XPLMMapLayers {
         /// Radar composite reflectivity.
         const NEXRAD = xplmpg::xplm_Map_Nexrad.cast_signed();
-        /// Infrared false-colour cloud tops.
-        const IR = xplmpg::xplm_Map_IR.cast_signed();
+        /// Grayscale cloud tops.
+        const CLOUDS = xplmpg::xplm_Map_clouds.cast_signed();
+        /// Infrared false-colour cloud tops (a satellite-style image).
+        const COLOR_IR = xplmpg::xplm_Map_color_IR.cast_signed();
         /// Topography: an elevation colour scale that ignores aircraft altitude.
         const TOPO = xplmpg::xplm_Map_Topo.cast_signed();
         /// Terrain elevation relative to aircraft altitude.
@@ -1318,6 +1410,15 @@ fn raw_map_overrides(values: &MapOverrides) -> xplmpg::XPLMMapCustomData_t {
 /// It starts loading terrain at once, and drawing does nothing until the tiles are ready. Draw your
 /// own symbols on top, placed with [`project`](Self::project). The SDK says to draw it from an
 /// avionics drawing callback. Create and drop it outside draw callbacks. Main thread only.
+///
+/// **Colours:** the topography, EGPWS and NEXRAD layers take their colours from PNG "colour
+/// stripes" that the user's aircraft can replace with files of the same name in its
+/// `cockpit/EFIS/` folder: `g1000_land.png` ([`TOPO`](MapDisplayLayers::TOPO)), `EGPWS.png`
+/// ([`EGPWS`](MapDisplayLayers::EGPWS)) and `NEXRAD.png` ([`NEXRAD`](MapDisplayLayers::NEXRAD),
+/// which must have alpha). Otherwise X-Plane uses its own, in `Resources/bitmaps/world/maps/`;
+/// copy those as templates, keeping their size. No other layer's colours can be changed. X-Plane
+/// reads the stripes once, from the user's aircraft at the time [`new`](Self::new) runs: to pick up
+/// another aircraft's, drop the display and create a new one.
 #[derive(Debug)]
 pub struct MapDisplay {
     handle: xplmpg::XPLMMapDisplayRef,
@@ -1563,17 +1664,33 @@ pub struct FontMetrics {
     pub descent: f32,
 }
 
-/// A TrueType font for Panel Graphics (`XPLMCreateFont`). Dropping it destroys it.
+/// A TrueType font for Panel Graphics (`XPLMCreateFont`). Dropping it destroys it, unless a
+/// [`RetainedDrawing`] recorded with it is still alive: then the font goes with the last such
+/// drawing.
 ///
 /// Add at least one face with [`add_face`](Self::add_face); later faces are fallbacks for glyphs
 /// missing from earlier ones. A font with no faces draws nothing. Create and use it on the main
 /// thread only; drawing only works inside a Panel Graphics draw callback.
 ///
 /// X-Plane forbids creating or destroying a font inside a draw callback (it logs a violation), so
-/// keep the font somewhere that outlives the callback and is dropped elsewhere.
+/// keep the font somewhere that outlives the callback and is dropped elsewhere (and the same for a
+/// retained drawing that may be the font's last user).
 #[derive(Debug)]
 pub struct Font {
-    handle: xplmpg::XPLMFontHandle,
+    /// Shared with any retained drawing recorded with this font, which keeps it alive.
+    handle: Rc<FontHandle>,
+}
+
+/// Owns an `XPLMFontHandle`; dropping the last owner destroys the font.
+#[derive(Debug)]
+struct FontHandle(xplmpg::XPLMFontHandle);
+
+impl Drop for FontHandle {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from `XPLMCreateFont` and is destroyed only here, once nothing
+        // (no `Font`, no retained drawing) uses it.
+        unsafe { xplmpg::XPLMDestroyFont(self.0) }
+    }
 }
 
 impl Font {
@@ -1588,7 +1705,9 @@ impl Font {
         if handle.is_null() {
             return Err(FontError::CreateFailed);
         }
-        Ok(Self { handle })
+        Ok(Self {
+            handle: Rc::new(FontHandle(handle)),
+        })
     }
 
     /// Add a `.ttf` or `.otf` face. If it fails, the font is unchanged, so another path can be
@@ -1602,7 +1721,7 @@ impl Font {
         let path = path.to_str().ok_or(FontError::PathNotUtf8)?;
         let c_path = CString::new(path).map_err(|_| FontError::ContainsNul)?;
         // SAFETY: `handle` is a live font; `c_path` is NUL-terminated and outlives the call.
-        let added = unsafe { xplmpg::XPLMFontAddFace(self.handle, c_path.as_ptr()) };
+        let added = unsafe { xplmpg::XPLMFontAddFace(self.handle.0, c_path.as_ptr()) };
         if added == 0 {
             return Err(FontError::FaceNotLoaded(path.to_owned()));
         }
@@ -1619,7 +1738,7 @@ impl Font {
             lineDescent: 0.0,
         };
         // SAFETY: `handle` is a live font; `raw` is writable with its `structSize` set.
-        unsafe { xplmpg::XPLMFontGetMetrics(self.handle, size, &raw mut raw) }
+        unsafe { xplmpg::XPLMFontGetMetrics(self.handle.0, size, &raw mut raw) }
         FontMetrics {
             line_height: raw.lineHeight,
             ascent: raw.lineAscent,
@@ -1635,7 +1754,7 @@ impl Font {
     pub fn measure(&self, size: f32, text: &str) -> Result<f32, FontError> {
         let c_text = CString::new(text).map_err(|_| FontError::ContainsNul)?;
         // SAFETY: `handle` is a live font; `c_text` is NUL-terminated and outlives the call.
-        Ok(unsafe { xplmpg::XPLMFontMeasureString(self.handle, size, c_text.as_ptr()) })
+        Ok(unsafe { xplmpg::XPLMFontMeasureString(self.handle.0, size, c_text.as_ptr()) })
     }
 
     /// Draw `text` with its baseline at `(x, y)` in panel coordinates. `justification` says which
@@ -1654,10 +1773,11 @@ impl Font {
         justification: Justification,
     ) -> Result<(), FontError> {
         let c_text = CString::new(text).map_err(|_| FontError::ContainsNul)?;
+        keep_for_recording(|| RetainedResource::Font(Rc::clone(&self.handle)));
         // SAFETY: `handle` is a live font; `c_text` is NUL-terminated and outlives the call.
         unsafe {
             xplmpg::XPLMFontDrawString(
-                self.handle,
+                self.handle.0,
                 color.as_raw(),
                 size,
                 x,
@@ -1678,7 +1798,7 @@ impl Font {
         let c_text = CString::new(text).map_err(|_| FontError::ContainsNul)?;
         // SAFETY: `handle` is a live font; `c_text` is NUL-terminated and outlives the call.
         let lines =
-            unsafe { xplmpg::XPLMFontGetLineCount(self.handle, size, c_text.as_ptr(), width) };
+            unsafe { xplmpg::XPLMFontGetLineCount(self.handle.0, size, c_text.as_ptr(), width) };
         Ok(usize::try_from(lines).unwrap_or(0))
     }
 
@@ -1691,7 +1811,8 @@ impl Font {
     pub fn fit_forward(&self, size: f32, text: &str, width: f32) -> Result<usize, FontError> {
         let c_text = CString::new(text).map_err(|_| FontError::ContainsNul)?;
         // SAFETY: `handle` is a live font; `c_text` is NUL-terminated and outlives the call.
-        let fit = unsafe { xplmpg::XPLMFontFitForward(self.handle, size, c_text.as_ptr(), width) };
+        let fit =
+            unsafe { xplmpg::XPLMFontFitForward(self.handle.0, size, c_text.as_ptr(), width) };
         Ok(usize::try_from(fit).unwrap_or(0))
     }
 
@@ -1704,7 +1825,8 @@ impl Font {
     pub fn fit_reverse(&self, size: f32, text: &str, width: f32) -> Result<usize, FontError> {
         let c_text = CString::new(text).map_err(|_| FontError::ContainsNul)?;
         // SAFETY: `handle` is a live font; `c_text` is NUL-terminated and outlives the call.
-        let skip = unsafe { xplmpg::XPLMFontFitReverse(self.handle, size, c_text.as_ptr(), width) };
+        let skip =
+            unsafe { xplmpg::XPLMFontFitReverse(self.handle.0, size, c_text.as_ptr(), width) };
         Ok(usize::try_from(skip).unwrap_or(0))
     }
 
@@ -1726,8 +1848,9 @@ impl Font {
         justification: Justification,
     ) -> Result<(), FontError> {
         let c_text = CString::new(text).map_err(|_| FontError::ContainsNul)?;
+        keep_for_recording(|| RetainedResource::Font(Rc::clone(&self.handle)));
         let (handle, color, text, justification) = (
-            self.handle,
+            self.handle.0,
             color.as_raw(),
             c_text.as_ptr(),
             justification.as_raw(),
@@ -1799,13 +1922,6 @@ pub enum TextLayout {
         /// The angle in degrees; positive is clockwise.
         degrees: f32,
     },
-}
-
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: `handle` came from `XPLMCreateFont` and is destroyed only here.
-        unsafe { xplmpg::XPLMDestroyFont(self.handle) }
-    }
 }
 
 // ############################################################
@@ -2203,9 +2319,8 @@ impl AtlasBuilder {
         // builder's `Drop` is suppressed by `ManuallyDrop`.
         unsafe { xplmpg::XPLMTextureAtlasBake(this.handle) };
         TextureAtlas {
-            handle: this.handle,
+            handle: Rc::new(AtlasHandle(this.handle)),
             id: this.id,
-            _not_send: PhantomData,
         }
     }
 }
@@ -2240,13 +2355,26 @@ fn atlas_image_height(
 }
 
 /// A baked texture atlas, ready to draw from. Made by [`AtlasBuilder::bake`]. Dropping it destroys
-/// the atlas (`XPLMDestroyTextureAtlas`). Main thread only.
+/// the atlas (`XPLMDestroyTextureAtlas`), unless a [`RetainedDrawing`] recorded with it is still
+/// alive: then the atlas goes with the last such drawing. Main thread only.
 #[derive(Debug)]
 pub struct TextureAtlas {
-    handle: xplmpg::XPLMTextureAtlasRef,
+    /// Shared with any retained drawing recorded with this atlas, which keeps it alive. `Rc` also
+    /// keeps the atlas on the main thread.
+    handle: Rc<AtlasHandle>,
     id: u64,
-    /// Main thread only.
-    _not_send: PhantomData<*const ()>,
+}
+
+/// Owns a baked `XPLMTextureAtlasRef`; dropping the last owner destroys the atlas.
+#[derive(Debug)]
+struct AtlasHandle(xplmpg::XPLMTextureAtlasRef);
+
+impl Drop for AtlasHandle {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from `XPLMCreateTextureAtlas` and is destroyed only here, once
+        // nothing (no `TextureAtlas`, no retained drawing) uses it.
+        unsafe { xplmpg::XPLMDestroyTextureAtlas(self.0) }
+    }
 }
 
 impl TextureAtlas {
@@ -2256,7 +2384,7 @@ impl TextureAtlas {
     ///
     /// [`AtlasError::WrongAtlas`] if `image` came from a different atlas.
     pub fn image_width(&self, image: AtlasImage) -> Result<u32, AtlasError> {
-        atlas_image_width(self.handle, self.id, image)
+        atlas_image_width(self.handle.0, self.id, image)
     }
 
     /// Height in pixels of `image`.
@@ -2265,7 +2393,7 @@ impl TextureAtlas {
     ///
     /// [`AtlasError::WrongAtlas`] if `image` came from a different atlas.
     pub fn image_height(&self, image: AtlasImage) -> Result<u32, AtlasError> {
-        atlas_image_height(self.handle, self.id, image)
+        atlas_image_height(self.handle.0, self.id, image)
     }
 
     /// Draw `image`, multiplied by `tint` (use [`Color::WHITE`] for none), as `placement` says.
@@ -2282,7 +2410,8 @@ impl TextureAtlas {
         placement: ImageDraw<'_>,
     ) -> Result<(), AtlasError> {
         let index = atlas_image_index(self.id, image)?;
-        let (handle, tint) = (self.handle, tint.as_raw());
+        keep_for_recording(|| RetainedResource::Atlas(Rc::clone(&self.handle)));
+        let (handle, tint) = (self.handle.0, tint.as_raw());
         // SAFETY: `handle` is a live, baked atlas and `index` came from its builder. The mesh pointer
         // and count describe a live slice of layout-compatible vertices (checked below).
         unsafe {
@@ -2339,13 +2468,6 @@ impl TextureAtlas {
             }
         }
         Ok(())
-    }
-}
-
-impl Drop for TextureAtlas {
-    fn drop(&mut self) {
-        // SAFETY: `handle` came from `XPLMCreateTextureAtlas` and is destroyed only here.
-        unsafe { xplmpg::XPLMDestroyTextureAtlas(self.handle) }
     }
 }
 
@@ -2473,12 +2595,31 @@ fn texture_size(len: usize, width: u32, height: u32) -> Result<(c_int, c_int), T
 /// IMGUI helpers. Dropping it destroys it (`XPLMDestroyTexture`).
 ///
 /// X-Plane samples it bilinearly, clamped to the edges, without mipmaps. Alpha is straight (not
-/// premultiplied). Creating and destroying textures every frame is safe. Main thread only.
+/// premultiplied). Main thread only.
+///
+/// It can be created and dropped anywhere, every frame if need be, including inside a draw
+/// callback right after drawing with it: X-Plane keeps it until that drawing has been rendered. A
+/// [`RetainedDrawing`] recorded with it keeps it alive until the drawing is dropped.
 #[derive(Debug)]
 pub struct Texture {
-    handle: *mut c_void,
+    /// Shared with any retained drawing recorded with this texture, which keeps it alive. `Rc`
+    /// also keeps the texture on the main thread.
+    handle: Rc<TextureHandle>,
     width: u32,
     height: u32,
+}
+
+/// Owns a texture from `XPLMCreateTexture`; dropping the last owner destroys it.
+#[derive(Debug)]
+struct TextureHandle(*mut c_void);
+
+impl Drop for TextureHandle {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from `XPLMCreateTexture` and is destroyed only here, once nothing
+        // (no `Texture`, no retained drawing) uses it. X-Plane keeps it until any drawing already
+        // queued with it this frame has been rendered.
+        unsafe { xplmpg::XPLMDestroyTexture(self.0) }
+    }
 }
 
 impl Texture {
@@ -2500,7 +2641,7 @@ impl Texture {
             return Err(TextureError::CreateFailed);
         }
         Ok(Self {
-            handle,
+            handle: Rc::new(TextureHandle(handle)),
             width,
             height,
         })
@@ -2521,14 +2662,7 @@ impl Texture {
     /// The raw texture handle, e.g. for logging. Only X-Plane's draw calls can use it.
     #[must_use]
     pub fn as_raw(&self) -> *mut c_void {
-        self.handle
-    }
-}
-
-impl Drop for Texture {
-    fn drop(&mut self) {
-        // SAFETY: `handle` came from `XPLMCreateTexture` and is destroyed only here.
-        unsafe { xplmpg::XPLMDestroyTexture(self.handle) }
+        self.handle.0
     }
 }
 
@@ -2569,8 +2703,10 @@ pub struct Mesh<'a> {
 }
 
 /// A draw call's clip rectangle, in the same coordinates as the mesh's positions: inside
-/// [`TransformScope::window_top_left`], top-left window coordinates. X-Plane accepts `top` and
-/// `bottom` in either order (found in the sim). An empty rectangle draws nothing.
+/// [`TransformScope::window_top_left`], top-left window coordinates. It is two opposite corners,
+/// so `top` and `bottom` may come in either order (Dear `ImGui`'s `ClipRect` as it is). X-Plane
+/// intersects it with the scissor already in force (e.g. a [`ScissorScope`]), so a draw call can
+/// narrow the clip but never escape it. An empty rectangle draws nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ClipRect {
     /// Left edge.
@@ -2739,11 +2875,14 @@ fn check_draw_calls(
 /// layout matches Dear `ImGui`'s `ImDrawData` exactly. Only inside a Panel Graphics window's draw
 /// callback.
 ///
-/// **Coordinates:** the SDK header says positions and clip rectangles are window-local with a
-/// top-left origin, and that X-Plane flips Y. In the sim (X-Plane 12.4.4), they are drawn in the
-/// current panel coordinates instead: Y up, relative to the current transform (the desktop's
-/// bottom-left with none). Call it inside [`TransformScope::window_top_left`] to pass Dear
-/// `ImGui`'s top-left data through unchanged. See `docs/laminar-report-xplmdrawcalls.md`.
+/// **Coordinates:** positions and clip rectangles are in the current panel coordinates: Y up,
+/// relative to the current transform (the desktop's bottom-left with none). Nothing is translated
+/// or flipped. Call it inside [`TransformScope::window_top_left`] to pass Dear `ImGui`'s top-left
+/// data through unchanged. (The SDK 4.4.0-r2 header says the same; the beta header said X-Plane
+/// flipped Y, see SDK discrepancy 1 in `docs/sdk-discrepancies.md`.) Each clip rectangle is
+/// intersected with the scissor in force.
+///
+/// Works in a Panel Graphics draw callback, or while recording a [`RetainedRecorder`] anywhere.
 ///
 /// The scissor state is saved and restored around the call. Everything is validated first, so a bad mesh is refused
 /// instead of being drawn; checking every index is a linear scan, which is cheap at `ImGui`'s
@@ -2766,6 +2905,9 @@ pub fn draw_calls(mesh: &Mesh<'_>, calls: &[DrawCall<'_>]) -> Result<(), DrawCal
     let checked = check_draw_calls(mesh.vertices.len(), mesh.indices, ranges)?;
     if calls.is_empty() {
         return Ok(());
+    }
+    for call in calls {
+        keep_for_recording(|| RetainedResource::Texture(Rc::clone(&call.texture.handle)));
     }
 
     let raw_calls: Vec<xplmpg::XPLMDrawCall_t> = calls

@@ -2,7 +2,11 @@
 
 XPLM Oxide is a Rust library for writing [X-Plane](https://www.x-plane.com/) plugins. It provides safe, idiomatic Rust wrappers around the X-Plane Plugin SDK (XPLM), plus an `#[xplm_plugin]` attribute macro that generates the five C entry points (`XPluginStart`, `XPluginStop`, `XPluginEnable`, `XPluginDisable`, `XPluginReceiveMessage`) for you, so you never write FFI boilerplate by hand.
 
+[![crates.io](https://img.shields.io/crates/v/xplm-oxide.svg)](https://crates.io/crates/xplm-oxide)
+[![docs.rs](https://img.shields.io/docsrs/xplm-oxide)](https://docs.rs/xplm-oxide)
+
 - **Guide:** the [XPLM Oxide Book](https://inner-marker.github.io/xplm-oxide-book/)
+- **API reference:** [docs.rs/xplm-oxide](https://docs.rs/xplm-oxide) (every feature, including `imgui`)
 - **API coverage:** [PROGRESS.md](PROGRESS.md) (every SDK symbol and its status; symbols new in SDK 4.4.0 are marked 🆕)
 
 ## AI Usage
@@ -25,14 +29,16 @@ Create a library crate and make it build a dynamic library:
 crate-type = ["cdylib"]
 
 [dependencies]
-xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }
+xplm-oxide = "0.1"
 ```
+
+To try changes that haven't been released yet, depend on the repository instead: `xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }`. What has changed since the last release is under "Unreleased" in the [CHANGELOG](CHANGELOG.md).
 
 Then mark your plugin struct with `#[xplm_plugin(...)]` and implement the `Plugin` trait:
 
 ```rust
 // src/lib.rs
-use xplm_oxide::*;
+use xplm_oxide::prelude::*;
 
 #[xplm_plugin(
     name = "Hello Plugin",                // shown in Plugin Admin
@@ -62,7 +68,7 @@ cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-instal
 cargo xplm-install                                                                  # in your plugin's folder
 ```
 
-The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `Log.txt` only), `log_plugin!` (this plugin's log file only), and `log_to!(LogDestination::Both, ...)`.
+The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `Log.txt` only), `log_plugin!` (this plugin's log file only), and `log_to!(LogDestination::Both, ...)`. The plugin's log file is `<signature>_plugin_log.txt` in the X-Plane folder, next to `Log.txt` (e.g. `com.example.hello_plugin_log.txt`; characters other than letters, digits, `-`, `_` and `.` become `_`).
 
 **Paths are native by default.** `#[xplm_plugin]` enables X-Plane's `XPLM_USE_NATIVE_PATHS` feature before calling `plugin_start`, so every path the SDK returns or accepts is in native form (POSIX on macOS, e.g. `/Users/pilot/X-Plane 12/`), and works with Rust's file APIs. Without it, macOS paths come as old-style `Disk:Folder:` paths. To use those instead, call `XPLMFeature::UseNativePaths.set_enabled(false)` at the start of `plugin_start`.
 
@@ -74,7 +80,7 @@ The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `L
 | --- | --- | --- | --- |
 | `xplm410` | on | Wrappers new in XPLM 4.1: the FMS flight plan functions. | X-Plane 12.1.0 |
 | `xplm420` | on | XPLM 4.2: double-precision instance positions, instance auto-shift, the extra cursors, setting the weather (`update_weather`) and the layered fields of `WeatherInfo`. Turns on `xplm410`. | X-Plane 12.3.0 |
-| `xplm430` | on | XPLM 4.3: `init_flight` / `update_flight` from a typed `Flight` description (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. | X-Plane 12.4.0 |
+| `xplm430` | on | XPLM 4.3: `init_flight` / `update_flight` from a typed `Flight` description, or from raw JSON (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. | X-Plane 12.4.0 |
 | `xplm440` | on | XPLM 4.4: Panel Graphics, `Window`, multi-object instances and coordinate spaces, `get_modifier_keys`, `reload_this_plugin`. Turns on `xplm430`. | X-Plane 12.4.4 |
 | `imgui` | off | [Dear ImGui](https://github.com/ocornut/imgui) windows in X-Plane: `ImguiWindow` in the `xplm_oxide::imgui` module. Drawing, mouse and keyboard input (with X-Plane's keyboard-focus conventions), fonts and style; see `examples/ex11_imgui.rs`. Background: [Phase 4 of the test bench plan](docs/sub-plans/archive/01-testbench.md#phase-4--dear-imgui-ui-). Turns on `xplm440`. | X-Plane 12.4.4, and a C++ compiler: the feature builds Dear ImGui from source. |
 
@@ -82,7 +88,7 @@ Enable a feature in your plugin's `Cargo.toml`:
 
 ```toml
 [dependencies]
-xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide", features = ["imgui"] }
+xplm-oxide = { version = "0.1", features = ["imgui"] }
 ```
 
 With `imgui`, use the Dear ImGui bindings through `xplm_oxide::imgui::dear_imgui` rather than adding `dear-imgui-rs` yourself. xplm-oxide pins one exact version, and your plugin must use the same one.
@@ -98,7 +104,7 @@ To support an older X-Plane, turn the default features off and pick a level:
 ```toml
 [dependencies]
 # Runs on X-Plane 12.3.0 or newer. Using a 4.4 wrapper is now a compile error.
-xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide", default-features = false, features = ["xplm420"] }
+xplm-oxide = { version = "0.1", default-features = false, features = ["xplm420"] }
 ```
 
 With `default-features = false` and no level at all, a plugin runs on X-Plane 12.04 (XPLM 4.0). Note that `Window` needs 12.4.4: it draws with Panel Graphics, and xplm-oxide doesn't wrap the old OpenGL drawing, so a plugin for an older X-Plane can't draw windows with this crate.
@@ -189,13 +195,14 @@ Each example is a complete plugin in [`examples/`](examples):
 | `ex12_panel_graphics` | An airspeed gauge in a window: polygons, lines, text, a rotated needle, a scissor and a touch button |
 | `ex13_instances` | Animated 30 m giants drawn with the instance API: per-instance dataref values, a multi-object instance and one in aircraft space. A terrain probe stands each giant on the ground. Uses the generated object in `examples/ex13_instances_assets/` (copied by `cargo xtask install`). |
 | `ex14_shared_data` | Sharing a counter with other plugins: change notifications, a menu item to increment it, and a plugin message that asks it to (used by the test bench) |
-| `ex15_planes` | Starting a flight from a typed description, updating it, moving the user's aircraft, and taking the AI aircraft (load a model, disable its AI). Needs `xplm430`. |
+| `ex15_planes` | Starting a flight from a typed description, updating it, moving the user's aircraft, and taking the AI aircraft (load a model, disable its AI). A **Flight description** submenu sets failures, weapons, an AI aircraft, a runway incursion, custom weather and a slung load. Needs `xplm430`. |
 | `ex16_weather` | Reading the weather and the nearest METAR, and setting then erasing weather (fog at an airport, a storm at the aircraft), from a before-flight-model flight loop. Needs `xplm420`. |
 | `ex17_jumping_giant` | The sound API: a giant squats, jumps and lands with a 3-D thud from its feet (`PcmSound::from_wav`, `set_position`, `set_fade_distance`). Uses the giant and `thud.wav` from `examples/ex17_jumping_giant_assets/` (copied by `cargo xtask install`). Needs `xplm420`. |
 | `ex18_map_trail` | The map API: a breadcrumb trail of the aircraft's path in the map window and the IOS, with icons from a generated sheet (`examples/ex18_map_trail_assets/`), an arrow turned to the aircraft's track, two labels, and a layer checkbox. |
 | `ex19_widgets` | The widget API: a "flight notes" dialog from X-Plane's own widgets (a text field, a check box, radio buttons, a slider driving a progress bar, push buttons), with events on the window, and a Pop out button that moves it into its own OS window. Needs `xplm440` (for `WindowRef`). |
 | `ex20_closure_datarefs` | Datarefs backed by closures (`PublishedDataRef`): values computed when read, a setting whose write closure clamps it (in the plugin struct, via `*_plugin_fn`), read-only datarefs, one readable as both int and float, a float array and a string stored by a flight loop, and a log of how often a dataref is read. Watch them in `DataRefTool`. |
 | `ex21_windows` | Windows beyond drawing: pop out and back, resize a popped-out window in OS pixels, centre on each monitor, VR, gravity and resizing limits, all from a menu; a Shift+F8 hot key that shows and hides the window; a key sniffer that logs keys before or after windows; and logs of the monitors and every plugin's hot keys. Needs `xplm440`. |
+| `ex22_avionics` | Cockpit devices drawn with Panel Graphics: a mark drawn over the G1000 PFD (or instead of X-Plane's drawing), logged PFD clicks, and a device of its own in a pop-up window, with a bezel, buttons that change a counter, a touch zone, the mouse wheel and typed keys; pop out, VR and state logging from a menu. Needs `xplm440`. |
 
 Build and install one with `cargo xtask install`, the repository's version of `cargo xplm-install` for its examples (see the [xtask README](xtask/README.md)):
 
@@ -208,7 +215,7 @@ cargo xtask install ex0_testbench --global --release # the in-sim test bench, op
 
 It takes the same destination options as `cargo xplm-install` (`--global`, `--aircraft`, `--scenery`, `--xplane`, `--out-dir`, `--universal`), and turns on the cargo features each example needs (its `required-features` in `Cargo.toml`, e.g. `imgui` for `ex0_testbench`). An example's assets in `examples/<name>_assets/` are installed as its `assets/` folder. Building by hand, add the features yourself: `cargo build --example ex0_testbench --features imgui`. Plain `cargo build --examples` skips examples whose features aren't enabled.
 
-With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances`, `ex19_widgets` and `ex21_windows` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
+With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances`, `ex19_widgets`, `ex21_windows` and `ex22_avionics` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
 
 **Run the examples on the newest X-Plane.** They're weak-linked to the X-Plane libraries (macOS), or delay-load them (Windows), because they're built in the same package as the crate's unit tests, which need that to start outside X-Plane (see `build.rs`). So on an X-Plane older than an example needs, the example loads, and then crashes X-Plane when it calls a function that X-Plane doesn't have, instead of X-Plane refusing to load it. **Your own plugin isn't affected:** in its own crate, it links normally, and X-Plane refuses to load it if a function it uses is missing (or, with `Plugin::MINIMUM_SDK`, it refuses to start and says why).
 
@@ -220,8 +227,8 @@ Restart X-Plane to load a newly installed plugin.
 | --- | --- |
 | `src/wrappers/xplmwrap_*.rs` | Safe wrappers, one module per SDK header (e.g. `xplmwrap_processing.rs` wraps `XPLMProcessing.h`). Everything is re-exported at the crate root. |
 | `src/plugin.rs`, `src/macros.rs` | The `Plugin` trait, what the generated entry points call, and the logging macros |
-| `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK |
-| `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points |
+| `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK ([crates.io](https://crates.io/crates/xplm-oxide-sys)) |
+| `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points ([crates.io](https://crates.io/crates/xplm-oxide-macro); use it through `xplm-oxide`) |
 | `crates/cargo-xplm-install` | `cargo xplm-install`: builds a plugin and installs it into X-Plane (working name, not yet on crates.io). See its [README](crates/cargo-xplm-install/README.md) |
 | `xtask/` | Repository tasks: `cargo xtask install` builds and installs the examples. See its [README](xtask/README.md) |
 | `scripts/` | Developer scripts, e.g. `check_xplane_version.py` |
@@ -251,7 +258,7 @@ The crate builds with `clippy::pedantic` and denies panicking constructs: `unwra
 
 ## Status
 
-XPLM Oxide is pre-1.0, and its API may change between versions. Coverage is tracked in [PROGRESS.md](PROGRESS.md).
+XPLM Oxide is pre-1.0, and its API may change between versions: a breaking change raises the minor version (0.1 → 0.2). Changes are listed in the [CHANGELOG](CHANGELOG.md), and coverage is tracked in [PROGRESS.md](PROGRESS.md). How a release is made: [RELEASING.md](RELEASING.md).
 
 ## License
 

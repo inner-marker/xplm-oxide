@@ -8,6 +8,13 @@
 //! - `XPLMWorldToLocal`, `XPLMLocalToWorld`: [`world_to_local_coordinates`],
 //!   [`local_to_world_coordinates`].
 //! - `XPLMDrawTranslucentDarkBox`: [`draw_translucent_box`].
+//!
+//! The legacy drawing calls ([`draw_translucent_box`], [`draw_string`], [`draw_number`]) are
+//! OpenGL: they only work in OpenGL drawing. In this crate that should be a widget's `Draw`
+//! message handler (widgets are drawn the legacy way; not yet checked in the sim).
+//! In a Panel Graphics callback (any `Window` or avionics device made by this crate) X-Plane logs
+//! an error and draws nothing; use `Font::draw_string` from the Panel Graphics module there.
+//!
 //! - `XPLMFontID`, `XPLMDrawString`, `XPLMDrawNumber`, `XPLMGetFontDimensions`,
 //!   `XPLMMeasureString`: [`FontID`], [`draw_string`], [`draw_number`], [`get_font_dimensions`],
 //!   [`measure_string`].
@@ -31,7 +38,7 @@ use crate::utils::len_to_c_int;
 
 /// Converts Local OpenGL Coordinates to Global Lat-Lon-Elevation Coordinates
 ///
-/// # Arguements
+/// # Arguments
 /// - `x: f64` - Local OpenGL X in meters
 /// - `y: f64` - Local OpenGL Y in meters
 /// - `z: f64` - Local OpenGL Z in meters
@@ -69,7 +76,7 @@ pub fn local_to_world_coordinates(x: f64, y: f64, z: f64) -> (f64, f64, f64) {
 /// Converts Lattitude, Longitude (both in decimal degrees), and altitude (meters MSL) to
 /// local OpenGL coordinates.
 ///
-/// # Arguements
+/// # Arguments
 /// -`lat_dd: f64` - Global Lattitude (decimal degrees)
 /// -`lon_dd: f64` - Global Longitude (decimal degrees)
 /// -`alt_m: f64` - Altitude (meters MSL)
@@ -99,7 +106,10 @@ pub fn world_to_local_coordinates(lat_dd: f64, lon_dd: f64, alt_m: f64) -> (f64,
 ///
 /// The boundaries are in pixels. The SDK header doesn't say where they're measured from.
 ///
-/// # Arguements
+/// OpenGL drawing only: in a Panel Graphics callback X-Plane logs an error and draws nothing (see
+/// the [module docs](self)).
+///
+/// # Arguments
 /// - `left: i32` - Left boundary of the box
 /// - `top: i32` - Top boundary of the box
 /// - `right: i32` - Right boundary of the box
@@ -200,7 +210,10 @@ fn text_to_c(text: &str) -> (CString, c_int) {
 ///
 /// Text after a NUL byte isn't drawn: C strings end at the first one.
 ///
-/// # Arguements
+/// OpenGL drawing only: in a Panel Graphics callback X-Plane logs an error and draws nothing; use
+/// `Font::draw_string` there (see the [module docs](self)).
+///
+/// # Arguments
 /// - `color: ColorRGB` - RGB vlaues for the color of the text
 /// - `x: i32` - lower left corner to start
 /// - `y: i32` - lower left corner to start
@@ -226,9 +239,12 @@ pub fn draw_string(color: ColorRGB, x: i32, y: i32, text: &str, wrap_width: i32,
     }
 }
 
-/// Draw a number on screen
+/// Draw a number on screen.
 ///
-/// # Arguements
+/// OpenGL drawing only: in a Panel Graphics callback X-Plane logs an error and draws nothing (see
+/// the [module docs](self)).
+///
+/// # Arguments
 /// - `color: ColorRGB`
 /// - `x: i32` - x coordinate of the lower left corner
 /// - `y: i32` - y coordinate of the lower left corner
@@ -275,7 +291,7 @@ pub fn draw_number(
 /// From the XPLM API Documentation:
 /// > "This routine returns the width and height of a character in a given font. It also tells you if the font only supports numeric digits. Pass NULL if you don’t need a given field. Note that for a proportional font the width will be an arbitrary, hopefully average width."
 ///
-/// # Arguements
+/// # Arguments
 /// - `font: FontID` - the font you want to measure
 ///
 /// # Returns

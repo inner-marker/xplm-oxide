@@ -70,20 +70,16 @@ impl SharedDataExample {
             match SharedData::share_with_callback(COUNTER_NAME, DataRefType::Int, log_change) {
                 Ok(shared) => shared,
                 Err(err) => {
-                    log_msg(&format!(
-                        "shared_data: could not share {COUNTER_NAME}: {err}\n"
-                    ));
+                    log!("shared_data: could not share {COUNTER_NAME}: {err}\n");
                     return;
                 }
             };
-        log_msg(&format!("shared_data: sharing {}\n", shared.name()));
+        log!("shared_data: sharing {}\n", shared.name());
 
         // `share` created the data if no other plugin had, so `find` succeeds now.
         match DataRefInt::find(shared.name()) {
             Ok(counter) => self.counter = Some(counter),
-            Err(err) => log_msg(&format!(
-                "shared_data: could not find {COUNTER_NAME}: {err}\n"
-            )),
+            Err(err) => log!("shared_data: could not find {COUNTER_NAME}: {err}\n"),
         }
         self.shared = Some(shared);
     }
@@ -91,13 +87,13 @@ impl SharedDataExample {
     /// Add 1 to the counter. Every plugin sharing it with a callback is told.
     fn increment(&self) {
         let Some(counter) = &self.counter else {
-            log_msg("shared_data: no counter to increment\n");
+            log!("shared_data: no counter to increment\n");
             return;
         };
         let new_value = counter.get().wrapping_add(1);
         match counter.set(new_value) {
-            Ok(()) => log_msg(&format!("shared_data: set the counter to {new_value}\n")),
-            Err(err) => log_msg(&format!("shared_data: could not set the counter: {err}\n")),
+            Ok(()) => log!("shared_data: set the counter to {new_value}\n"),
+            Err(err) => log!("shared_data: could not set the counter: {err}\n"),
         }
     }
 
@@ -110,8 +106,8 @@ impl SharedDataExample {
             self.increment();
         } else if Some(item) == self.log_item {
             match &self.counter {
-                Some(counter) => log_msg(&format!("shared_data: counter is {}\n", counter.get())),
-                None => log_msg("shared_data: no counter\n"),
+                Some(counter) => log!("shared_data: counter is {}\n", counter.get()),
+                None => log!("shared_data: no counter\n"),
             }
         }
     }
@@ -119,13 +115,13 @@ impl SharedDataExample {
     /// Build Plugins → Shared Data Example. Logs and gives up on any failure.
     fn create_menu(&mut self) {
         let Some(plugins_menu) = get_plugin_menu_id() else {
-            log_msg("shared_data: plugins menu unavailable\n");
+            log!("shared_data: plugins menu unavailable\n");
             return;
         };
         let parent_item = match append_item_to(plugins_menu, "Shared Data Example") {
             Ok(item) => item,
             Err(err) => {
-                log_msg(&format!("shared_data: could not add the menu: {err}\n"));
+                log!("shared_data: could not add the menu: {err}\n");
                 return;
             }
         };
@@ -137,7 +133,7 @@ impl SharedDataExample {
         ) {
             Ok(menu) => menu,
             Err(err) => {
-                log_msg(&format!("shared_data: could not create the menu: {err}\n"));
+                log!("shared_data: could not create the menu: {err}\n");
                 return;
             }
         };
@@ -152,13 +148,8 @@ impl SharedDataExample {
 /// It looks the counter up each time rather than keeping a handle, so it needs no state.
 fn log_change() {
     match DataRefInt::find(COUNTER_NAME) {
-        Ok(counter) => log_msg(&format!(
-            "shared_data: counter changed to {}\n",
-            counter.get()
-        )),
-        Err(err) => log_msg(&format!(
-            "shared_data: counter changed, but can't be read: {err}\n"
-        )),
+        Ok(counter) => log!("shared_data: counter changed to {}\n", counter.get()),
+        Err(err) => log!("shared_data: counter changed, but can't be read: {err}\n"),
     }
 }
 
@@ -183,10 +174,7 @@ impl Plugin for SharedDataExample {
     /// (X-Plane's own messages, such as "plane loaded", arrive here too).
     fn plugin_receive_message(&mut self, msg: PluginMessage) {
         if msg.message == INCREMENT_MESSAGE {
-            log_msg(&format!(
-                "shared_data: plugin {} asked for an increment\n",
-                msg.from
-            ));
+            log!("shared_data: plugin {} asked for an increment\n", msg.from);
             self.increment();
         }
     }

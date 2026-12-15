@@ -6,6 +6,10 @@
 //!      Clicking the item toggles the battery and immediately updates the mark.
 //!   2. "Say Hello" — clicking calls a plain function that logs a message.
 //!   3. "Reload This Plugin" — reloads only this plugin (requires X-Plane 12.4.4+).
+//!   4. "Remove This Menu" — drops the menu from inside its own handler, which is safe: the
+//!      menu is destroyed, and its handler's state is kept (leaked, with a log line) rather than
+//!      freed while it runs. The "Menus Example Plugin" entry stays in the Plugins menu, empty,
+//!      until the plugin is reloaded.
 //!
 //! # Background
 //! A `menu` contains multiple `items`. You add a menu to either the plugins menu (for a stand-along plugin)
@@ -36,6 +40,7 @@ pub struct MenusExample {
     battery_item: Option<MenuItemIndex>,
     hello_item: Option<MenuItemIndex>,
     reload_item: Option<MenuItemIndex>,
+    remove_item: Option<MenuItemIndex>,
 
     /// Dataref handle for the battery dataref
     battery_on_dr: Option<DataRefInt>,
@@ -52,6 +57,7 @@ impl MenusExample {
             battery_item: None,
             hello_item: None,
             reload_item: None,
+            remove_item: None,
             battery_on_dr: None,
             flight_loop: None,
         }
@@ -90,9 +96,11 @@ impl MenusExample {
                 // otherwise it is 0. Converting the `bool` avoids arithmetic that could overflow.
                 let new_val = i32::from(dr.get() == 0);
 
-                // set the dataref to the new value.
-                // Ignore the result, since we don't care if it fails for this example.
-                let _ = dr.set(new_val);
+                // Set the dataref to the new value. `set` fails if the dataref isn't writable;
+                // log that rather than ignore it.
+                if let Err(err) = dr.set(new_val) {
+                    log!("menus: could not set battery_on: {err}\n");
+                }
             }
 
             // Sync the check mark immediately after toggling the dataref. (The return value is
@@ -106,29 +114,38 @@ impl MenusExample {
             // X-Plane reloads the plugin after this callback returns.
             dbg_xp_msg!("Reloading this plugin");
             reload_this_plugin(false);
+        // else if the "Remove This Menu" item was clicked...
+        } else if self.remove_item == Some(index) {
+            // Dropping the menu here, inside its own handler, destroys it in X-Plane. The
+            // handler is still running, so the library keeps its state instead of freeing it.
+            self.menu = None;
+            log!("menus: removed the menu from its own handler\n");
         }
     }
 }
 
-// Impliment the plugin trait functions.
+// Implement the plugin trait functions.
 impl Plugin for MenusExample {
     /// Called when the plugin starts. Sets up the menu and flight loop.
     fn plugin_start(&mut self) {
         // local time
+        // `dbg_xp_msg!` (and `dbg_xp!`) log the plugin's name, file and line, but only in debug
+        // builds: these progress messages vanish from a release build. Errors use `log!`, so
+        // they're always logged.
         dbg_xp_msg!("Starting Plugin");
 
         // Find the battery dataref.
         self.battery_on_dr = match DataRefInt::find("sim/cockpit/electrical/battery_on") {
             Ok(dr) => Some(dr),
             Err(e) => {
-                dbg_xp!("battery_on not found: {e}");
+                log!("menus: battery_on not found: {e}\n");
                 None
             }
         };
 
         // Get the reference to X-Plane's Plugins menu to act as the submenu's parent.
         let Some(plugins_menu) = get_plugin_menu_id() else {
-            dbg_xp_msg!("plugins menu unavailable");
+            log!("menus: plugins menu unavailable\n");
             return;
         };
 
@@ -136,7 +153,7 @@ impl Plugin for MenusExample {
         let parent_item = match append_item_to(plugins_menu, "Menus Example Plugin") {
             Ok(idx) => idx, // save the index of the new item
             Err(e) => {
-                dbg_xp!("failed to add plugins menu entry: {e}");
+                log!("menus: failed to add plugins menu entry: {e}\n");
                 return;
             }
         };
@@ -152,15 +169,17 @@ impl Plugin for MenusExample {
         ) {
             Ok(m) => m,
             Err(e) => {
-                dbg_xp!("failed to create menu: {e}");
+                log!("menus: failed to create menu: {e}\n");
                 return;
             }
         };
 
-        // Append items. Battery is index 0, Say Hello is index 1, Reload is index 2.
+        // Append items. Battery is index 0, Say Hello is index 1, Reload is index 2, Remove is
+        // index 3.
         self.battery_item = menu.append_item("Battery On?").ok();
         self.hello_item = menu.append_item("Say Hello").ok();
         self.reload_item = menu.append_item("Reload This Plugin").ok();
+        self.remove_item = menu.append_item("Remove This Menu").ok();
         self.menu = Some(menu);
 
         // Set the initial check mark state before the flight loop starts.
@@ -173,7 +192,7 @@ impl Plugin for MenusExample {
         ) {
             Ok(fl) => fl,
             Err(e) => {
-                dbg_xp!("failed to create flight loop: {e}");
+                log!("menus: failed to create flight loop: {e}\n");
                 return;
             }
         };
@@ -185,7 +204,7 @@ impl Plugin for MenusExample {
 
     /// Called when the plugin is unloaded.
     ///
-    /// Release all the refrences to X-Plane objects. The Drop implimentations will
+    /// Release all the references to X-Plane objects. The Drop implementations will
     /// clean up the menu and flight loop.
     fn plugin_stop(&mut self) {
         self.flight_loop = None; // cancels the loop
@@ -204,5 +223,5 @@ impl Plugin for MenusExample {
 
 /// Called when the user clicks "Say Hello".
 fn say_hello() {
-    dbg_xp_msg!("Hello from the menu!");
+    log!("menus: Hello from the menu!\n");
 }

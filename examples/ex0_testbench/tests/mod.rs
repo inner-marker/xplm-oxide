@@ -1,5 +1,6 @@
 //! Runtime tests, one module per wrapper area.
 
+mod avionics;
 mod camera;
 mod data_access;
 mod display;
@@ -58,6 +59,7 @@ pub fn registry() -> Vec<TestCase> {
         instance::cases(),
         camera::cases(),
         display::cases(),
+        avionics::cases(),
         panel_graphics::cases(),
         imgui::cases(),
         menus::cases(),

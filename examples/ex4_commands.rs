@@ -5,6 +5,11 @@
 //! handler function and register it with a Command, and then that function will be called
 //! whenever the command is executed, regardless of whether you have a flight loop or not.
 //!
+//! **Plugins → Commands Example → Toggle pause** runs X-Plane's built-in
+//! `sim/operation/pause_toggle` command once (`Command::once`), to show running a command that
+//! X-Plane or another plugin defined. It only runs when chosen: running it in `plugin_start`
+//! would pause X-Plane every time the plugin loads.
+//!
 //! A future example will demonstrate keeping track of datarefs in a flight loop
 //! while modifying those datarefs in a command handler.
 
@@ -21,6 +26,10 @@ pub struct CommandsExample {
     sim_pause_toggle_cmd: Option<Command>,
     custom_command: Option<Command>,
     custom_handler: Option<CommandHandler>,
+    /// Plugins → Commands Example. Dropping it removes the menu.
+    menu: Option<Menu>,
+    /// The **Toggle pause** item's index, to recognise it in the menu handler.
+    pause_item: Option<MenuItemIndex>,
 }
 
 impl CommandsExample {
@@ -31,7 +40,53 @@ impl CommandsExample {
             sim_pause_toggle_cmd: None,
             custom_command: None,
             custom_handler: None,
+            menu: None,
+            pause_item: None,
         }
+    }
+
+    /// The menu handler: **Toggle pause** runs X-Plane's pause command once.
+    fn on_menu_item(&mut self, item: Option<MenuItemIndex>) {
+        if item.is_none() || item != self.pause_item {
+            return;
+        }
+        match &self.sim_pause_toggle_cmd {
+            // `once` begins and ends the command straight away, like a quick key press.
+            Some(pause_cmd) => pause_cmd.once(),
+            None => log!("commands_example: the pause command wasn't found\n"),
+        }
+    }
+
+    /// Build Plugins → Commands Example → Toggle pause. Logs and gives up on any failure.
+    fn create_menu(&mut self) {
+        let Some(plugins_menu) = get_plugin_menu_id() else {
+            log!("commands_example: plugins menu unavailable\n");
+            return;
+        };
+        let parent = match append_item_to(plugins_menu, "Commands Example") {
+            Ok(item) => item,
+            Err(err) => {
+                log!("commands_example: could not add the menu: {err}\n");
+                return;
+            }
+        };
+        let mut menu = match Menu::create_with_plugin_handler(
+            "Commands Example",
+            Some(plugins_menu),
+            parent.as_raw(),
+            Self::on_menu_item,
+        ) {
+            Ok(menu) => menu,
+            Err(err) => {
+                log!("commands_example: could not create the menu: {err}\n");
+                return;
+            }
+        };
+        match menu.append_item("Toggle pause") {
+            Ok(index) => self.pause_item = Some(index),
+            Err(err) => log!("commands_example: could not add Toggle pause: {err}\n"),
+        }
+        self.menu = Some(menu);
     }
 }
 
@@ -40,9 +95,9 @@ impl CommandsExample {
 fn custom_command_handler(phase: CommandPhase) -> CommandHandlerResult {
     // if the command is just starting (as opposed to ending), log a message.
     if phase == CommandPhase::Begin {
-        log_msg("commands_example: custom command BEGIN\n");
+        log!("commands_example: custom command BEGIN\n");
     } else if phase == CommandPhase::End {
-        log_msg("commands_example: custom command END\n");
+        log!("commands_example: custom command END\n");
     }
 
     // We must return a CommandHandlerResult from this function to indicate whether
@@ -60,9 +115,7 @@ impl Plugin for CommandsExample {
         self.sim_pause_toggle_cmd = match Command::find("sim/operation/pause_toggle") {
             Ok(cmd) => Some(cmd),
             Err(err) => {
-                log_msg(&format!(
-                    "commands_example: failed to find pause command: {err}\n"
-                ));
+                log!("commands_example: failed to find pause command: {err}\n");
                 None
             }
         };
@@ -75,7 +128,7 @@ impl Plugin for CommandsExample {
         ) {
             Ok(cmd) => Some(cmd),
             Err(err) => {
-                dbg_xp!("commands_example: failed to create command: {err}\n");
+                log!("commands_example: failed to create command: {err}\n");
                 None
             }
         };
@@ -86,13 +139,12 @@ impl Plugin for CommandsExample {
                 Some(custom_command.register_handler_fn(true, custom_command_handler));
         }
 
-        // Trigger the built-in command once during startup just as a demo.
-        if let Some(pause_cmd) = &self.sim_pause_toggle_cmd {
-            pause_cmd.once();
-        }
+        // The pause command runs from the menu (see `on_menu_item`), not here.
+        self.create_menu();
     }
 
     fn plugin_stop(&mut self) {
+        self.menu = None;
         self.custom_handler = None;
         self.custom_command = None;
         self.sim_pause_toggle_cmd = None;

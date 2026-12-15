@@ -235,7 +235,13 @@ impl Plugin for TestBench {
 
         // Not `FlightLoop::create_plugin_fn`: that would borrow the plugin while tests run, so a
         // callback a test triggers couldn't reach it (`StateError::Busy`).
-        match FlightLoop::create(FlightLoopPhase::AfterFlightModel, |_, _, _| harness::tick()) {
+        //
+        // Before the flight model: tests create instances, move aircraft and change datarefs,
+        // and SDK 4.4.0 says not to change the flight after the flight model (X-Plane 12.4.4
+        // warns when an instance is created there).
+        match FlightLoop::create(FlightLoopPhase::BeforeFlightModel, |_, _, _| {
+            harness::tick()
+        }) {
             Ok(flight_loop) => {
                 flight_loop.schedule_seconds(0.5, true);
                 self.flight_loop = Some(flight_loop);

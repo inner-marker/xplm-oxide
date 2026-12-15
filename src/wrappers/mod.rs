@@ -3,7 +3,7 @@
 //! This module contains Rust wrappers for the XPLM C headers, organized into submodules based on
 //! the organizatin of the X-Plane SDK.
 //!
-//! Note that not all functionality of all C Headers will be implimented by this crate. Many legacy (deprecated)
+//! Note that not all functionality of all C Headers will be implemented by this crate. Many legacy (deprecated)
 //! functions and types will be left out.
 
 /// Defines a Rust enum for a C enum, with `as_raw`, `from_raw` and an `ALL` list of variants.

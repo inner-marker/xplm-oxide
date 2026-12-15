@@ -282,7 +282,10 @@ impl Drop for State {
 ///   [`ImguiConfig::keyboard_focus`]). Moving the mouse away ends any text edit and gives the
 ///   keyboard back to X-Plane. While the window has the keyboard, a blue outline is drawn around it
 ///   (see [`ImguiConfig::focus_outline`]); mark an active text field with [`focus_ring`](super::focus_ring);
-/// - Shift + mouse wheel scrolls horizontally (X-Plane doesn't pass sideways trackpad swipes on).
+/// - horizontal scrolling doesn't work on macOS: X-Plane 12.4.4 passes sideways scrolling (a
+///   trackpad swipe, or Shift + wheel, which macOS turns into one) to plugin windows with 0 clicks,
+///   so drag the horizontal scrollbar instead. Shift + wheel is mapped to horizontal for Windows and
+///   Linux, untested there.
 ///
 /// Keys: the text editing and navigation keys, and the shortcuts (Cmd+A/C/V/X/Y/Z on macOS,
 /// Ctrl elsewhere). **Tab** moves between text fields, sliders and drags only: that's Dear

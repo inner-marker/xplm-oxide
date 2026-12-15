@@ -43,9 +43,7 @@ fn every_frame_handler(
     _elapsed_since_any_loop: f32,
     counter: i32,
 ) -> f32 {
-    log_msg(&format!(
-        "[every-frame] callback called, counter: {counter}\n"
-    ));
+    log!("[every-frame] callback called, counter: {counter}\n");
     -1.0 // returning -1 tells X-Plane to call this callback again at the next flight loop
 }
 
@@ -55,7 +53,7 @@ fn every_two_seconds_handler(
     _elapsed_since_any_loop: f32,
     counter: i32,
 ) -> f32 {
-    log_msg(&format!("[5-second] callback called, counter: {counter}\n"));
+    log!("[5-second] callback called, counter: {counter}\n");
     log_plugin!("Scheduled next 2-second callback, logged in plugin log only\n");
     2.0 // returning 2 tells X-Plane to call this callback again after 2 seconds
 }
@@ -83,9 +81,7 @@ impl Plugin for FlightLoopPluginExample {
             match FlightLoop::create_fn(FlightLoopPhase::AfterFlightModel, every_frame_handler) {
                 Ok(flight_loop) => flight_loop,
                 Err(err) => {
-                    log_msg(&format!(
-                        "Failed to create every-frame flight loop: {err}\n"
-                    ));
+                    log!("Failed to create every-frame flight loop: {err}\n");
                     return;
                 }
             };
@@ -97,7 +93,7 @@ impl Plugin for FlightLoopPluginExample {
         ) {
             Ok(flight_loop) => flight_loop,
             Err(err) => {
-                log_msg(&format!("Failed to create 5-second flight loop: {err}\n"));
+                log!("Failed to create 5-second flight loop: {err}\n");
                 return;
             }
         };

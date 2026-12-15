@@ -1,12 +1,15 @@
 //! Example plugin that demonstrates flight loops plus dataref creation,
 //! lookup, read, and write operations.
 //!
-//! This plugin finds X-Planes dataref for elevation in meters. Also, it
+//! This plugin finds X-Plane's dataref for elevation in meters. Also, it
 //! creates a new dataref for elevation in feet. Every five seconds, the
 //! plugin reads the elevation in meters, converts it to feet, writes the
 //! converted value to the new dataref, and logs (to Log.txt) the elevation in feet.
 
 use xplm_oxide::prelude::*;
+
+/// How often the flight loop runs, in seconds.
+const INTERVAL_SECONDS: f32 = 5.0;
 
 /// The plugin's state: the flight loop and the datarefs it uses.
 #[xplm_plugin(
@@ -17,15 +20,15 @@ use xplm_oxide::prelude::*;
 )]
 pub struct FlightLoopWithDatarefsExample {
     // We want a flight loop. This will let us do some processing every so often
-    // durring X-Plane's run. We can have the flight loop run every so many frames,
+    // during X-Plane's run. We can have the flight loop run every so many frames,
     // every so many seconds, or not at all.
     flight_loop: Option<FlightLoop>,
 
     // Datarefs are declared as fields of our plugin struct.
     elevation_meters_dr: Option<DataRefDouble>,
 
-    // Here is a dataref that we will create/register outselves
-    // I am using th style `_dr` suffix to indicate that this field is a dataref handle,
+    // Here is a dataref that we will create/register ourselves
+    // I am using the `_dr` suffix to indicate that this field is a dataref handle,
     // but this is just a convention and not required by xplm-oxide.
     elevation_feet_dr: Option<DataRefDouble>,
 }
@@ -44,10 +47,8 @@ impl FlightLoopWithDatarefsExample {
     ) -> f32 {
         // Get the elevation dataref handle from the plugin state. If it is unavailable, log a message and skip this callback.
         let Some(elevation_meters_dr_h) = &self.elevation_meters_dr else {
-            log_msg(
-                "flight_loop_with_datarefs: elevation dataref unavailable; skipping callback\n",
-            );
-            return -1.0;
+            log!("flight_loop_with_datarefs: elevation dataref unavailable; skipping callback\n",);
+            return INTERVAL_SECONDS;
         };
 
         let elevation_meters_val: f64 = elevation_meters_dr_h.get();
@@ -56,15 +57,20 @@ impl FlightLoopWithDatarefsExample {
         let elev_ft_val: f64 = elevation_meters_val * 3.28084;
 
         // Write the elevation in feet to our custom dataref.
-        if let Some(elev_feet_dr) = &self.elevation_feet_dr {
-            let _ = elev_feet_dr.set(elev_ft_val);
+        // `set` returns a `Result` (it fails if the dataref isn't writable); log a failure rather
+        // than ignore it.
+        if let Some(elev_feet_dr) = &self.elevation_feet_dr
+            && let Err(err) = elev_feet_dr.set(elev_ft_val)
+        {
+            log!("flight_loop_with_datarefs: could not set the elevation in feet: {err}\n");
         }
 
-        log_msg(&format!(
-            "[5-second] callback called, elevation: {elev_ft_val} ft\n"
-        ));
+        log!("[5-second] callback called, elevation: {elev_ft_val} ft\n");
 
-        -1.0
+        // The return value schedules the next call: a positive number is seconds from now, so this
+        // runs again in 5 s. (A negative one counts flight loops instead: -1.0 would be every
+        // frame. 0.0 would stop it.)
+        INTERVAL_SECONDS
     }
 
     fn new() -> Self {
@@ -87,9 +93,7 @@ impl Plugin for FlightLoopWithDatarefsExample {
         self.elevation_meters_dr = match DataRefDouble::find("sim/flightmodel/position/elevation") {
             Ok(dr) => Some(dr),
             Err(err) => {
-                log_msg(&format!(
-                    "flight_loop_with_datarefs: failed to bind sim elevation dataref: {err}\n"
-                ));
+                log!("flight_loop_with_datarefs: failed to bind sim elevation dataref: {err}\n");
                 None
             }
         };
@@ -102,9 +106,7 @@ impl Plugin for FlightLoopWithDatarefsExample {
         ) {
             Ok(dr) => Some(dr),
             Err(err) => {
-                log_msg(&format!(
-                    "flight_loop_with_datarefs: failed to create elevation_feet dataref: {err}\n"
-                ));
+                log!("flight_loop_with_datarefs: failed to create elevation_feet dataref: {err}\n");
                 None
             }
         };
@@ -119,15 +121,13 @@ impl Plugin for FlightLoopWithDatarefsExample {
         ) {
             Ok(flight_loop) => flight_loop,
             Err(err) => {
-                log_msg(&format!(
-                    "flight_loop_with_datarefs: failed to create 5-second flight loop: {err}\n"
-                ));
+                log!("flight_loop_with_datarefs: failed to create 5-second flight loop: {err}\n");
                 return;
             }
         };
 
         // schedule the first call to happen in 5 seconds.
-        flight_loop_callback.schedule_seconds(5.0, true);
+        flight_loop_callback.schedule_seconds(INTERVAL_SECONDS, true);
 
         // Store the flight loop handle in the plugin's state
         self.flight_loop = Some(flight_loop_callback);

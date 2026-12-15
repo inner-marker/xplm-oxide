@@ -2,7 +2,14 @@
 name = "xplm-oxide-macro"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
+description = "The #[xplm_plugin] attribute macro for xplm-oxide (use it through the xplm-oxide crate)"
+repository = "https://github.com/inner-marker/xplm-oxide"
+documentation = "https://docs.rs/xplm-oxide-macro"
+readme = "README.md"
+keywords = ["x-plane", "xplm", "plugin", "macro"]
+categories = ["development-tools::procedural-macro-helpers", "game-development"]
 
 [lib]
 proc-macro = true

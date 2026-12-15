@@ -73,20 +73,20 @@ impl CameraControlPlugin {
         if is_losing_control {
             // X-Plane is taking the camera back (e.g. the user picked another view). The return
             // value is ignored.
-            log_msg("camera_control: X-Plane took the camera back\n");
+            log!("camera_control: X-Plane took the camera back\n");
             return false;
         }
 
         self.callback_calls = self.callback_calls.saturating_add(1);
         if self.callback_calls == 1 {
-            log_msg("camera_control: camera callback is running\n");
+            log!("camera_control: camera callback is running\n");
         }
 
         if let Some(new_position) = self.camera_position_near_plane() {
             *position = new_position;
             true
         } else {
-            log_msg("camera_control: aircraft position unavailable; giving the camera back\n");
+            log!("camera_control: aircraft position unavailable; giving the camera back\n");
             false
         }
     }
@@ -118,7 +118,7 @@ impl CameraControlPlugin {
             duration,
             Self::on_camera_control,
         ));
-        log_msg(&format!("camera_control: took the camera ({duration:?})\n"));
+        log!("camera_control: took the camera ({duration:?})\n");
         Self::log_status(self.camera_control.as_ref());
     }
 
@@ -128,11 +128,9 @@ impl CameraControlPlugin {
             Some(handle) => {
                 let had_camera = handle.is_in_control();
                 drop(handle);
-                log_msg(&format!(
-                    "camera_control: released the handle (it had the camera: {had_camera})\n"
-                ));
+                log!("camera_control: released the handle (it had the camera: {had_camera})\n");
             }
-            None => log_msg("camera_control: nothing to release\n"),
+            None => log!("camera_control: nothing to release\n"),
         }
         Self::log_status(self.camera_control.as_ref());
     }
@@ -141,7 +139,7 @@ impl CameraControlPlugin {
     fn log_status(handle: Option<&CameraControlHandle>) {
         let mine = handle.is_some_and(CameraControlHandle::is_in_control);
         let position = read_camera_position();
-        log_msg(&format!(
+        log!(
             "camera_control: status: any plugin controls the camera: {:?}; this plugin: {mine}; \
              camera at x {:.0}, y {:.0}, z {:.0}, heading {:.0}\n",
             is_camera_being_controlled(),
@@ -149,7 +147,7 @@ impl CameraControlPlugin {
             position.y,
             position.z,
             position.heading,
-        ));
+        );
     }
 
     /// The menu handler: dispatch on the chosen item.
@@ -164,10 +162,10 @@ impl CameraControlPlugin {
         } else if Some(item) == self.release_item {
             self.release_camera();
         } else if Some(item) == self.status_item {
-            log_msg(&format!(
+            log!(
                 "camera_control: callback ran {} times since the camera was taken\n",
                 self.callback_calls
-            ));
+            );
             Self::log_status(self.camera_control.as_ref());
         }
     }
@@ -175,13 +173,13 @@ impl CameraControlPlugin {
     /// Build Plugins → Camera Control Example. Logs and gives up on any failure.
     fn create_menu(&mut self) {
         let Some(plugins_menu) = get_plugin_menu_id() else {
-            log_msg("camera_control: plugins menu unavailable\n");
+            log!("camera_control: plugins menu unavailable\n");
             return;
         };
         let parent_item = match append_item_to(plugins_menu, "Camera Control Example") {
             Ok(item) => item,
             Err(err) => {
-                log_msg(&format!("camera_control: could not add the menu: {err}\n"));
+                log!("camera_control: could not add the menu: {err}\n");
                 return;
             }
         };
@@ -193,9 +191,7 @@ impl CameraControlPlugin {
         ) {
             Ok(menu) => menu,
             Err(err) => {
-                log_msg(&format!(
-                    "camera_control: could not create the menu: {err}\n"
-                ));
+                log!("camera_control: could not create the menu: {err}\n");
                 return;
             }
         };
@@ -231,9 +227,7 @@ fn find_dataref(name: &str) -> Option<DataRefDouble> {
     match DataRefDouble::find(name) {
         Ok(dataref) => Some(dataref),
         Err(err) => {
-            log_msg(&format!(
-                "camera_control: failed to find dataref {name}: {err}\n"
-            ));
+            log!("camera_control: failed to find dataref {name}: {err}\n");
             None
         }
     }

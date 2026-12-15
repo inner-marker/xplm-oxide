@@ -43,27 +43,27 @@ From the SDK release notes:
 	- [x] Setting position
 	- [x] Coordinate spaces and `XPLMCreateInstanceEx` 🆕
 	- [x] Dataref and array dataref handling for instances
-- [~] [XPLMPanelGraphics](https://developer.x-plane.com/sdk/XPLMPanelGraphics/) 🆕 (all wrapped except `XPLMAvionicsSetTouchEventHandler`, which waits for the avionics wrapper; see `examples/ex12_panel_graphics.rs`)
+- [x] [XPLMPanelGraphics](https://developer.x-plane.com/sdk/XPLMPanelGraphics/) 🆕 (see `examples/ex12_panel_graphics.rs`)
 	- The native drawing API for avionics and windows. See [Notes on Drawing](#notes-on-drawing).
 	- [x] Primitives
 	- [x] Fonts
 	- [x] Texture atlas
 	- [x] Radar texture
 	- [x] Transform / scissors / masks
-	- [~] Hot (touch) zones (all but `XPLMAvionicsSetTouchEventHandler`, which needs the avionics wrapper)
+	- [x] Hot (touch) zones (the avionics touch handler is `BuiltInCallbacks::on_touch`)
 	- [x] Retained drawing
 	- [x] Synthetic vision
 	- [x] Map display
 	- [x] IMGUI helpers
 - [ ] [XPLMDisplay](https://developer.x-plane.com/sdk/XPLMDisplay/)
-	- [ ] Avionics API (drawn with Panel Graphics)
-	- [ ] Window API (drawn with Panel Graphics)
+	- [x] Avionics API (drawn with Panel Graphics)
+	- [x] Window API (drawn with Panel Graphics)
 	- [ ] Browser (CEF) content 🆕
-	- [ ] Avionics bound to objects, avionics in VR 🆕
-	- [ ] Key sniffers and hot keys
+	- [x] Avionics bound to objects, avionics in VR 🆕 (VR not yet tested with a headset)
+	- [x] Key sniffers and hot keys
 	- 3-D OpenGL drawing callbacks are not planned
-- [ ] [XPLMPlanes](https://developer.x-plane.com/sdk/XPLMPlanes/)
-- [ ] [XPLMWeather](https://developer.x-plane.com/sdk/XPLMWeather/)
+- [x] [XPLMPlanes](https://developer.x-plane.com/sdk/XPLMPlanes/)
+- [x] [XPLMWeather](https://developer.x-plane.com/sdk/XPLMWeather/)
 - [x] [XPLMDefs](https://developer.x-plane.com/sdk/XPLMDefs/)
 	- `VirtualKey`, `KeyFlags`, ASCII control codes; see the Defs section
 - [x] [XPLMGraphics](https://developer.x-plane.com/sdk/XPLMGraphics/)
@@ -73,20 +73,20 @@ From the SDK release notes:
 	- [x] Drawing translucent dark box
 	- no example (coordinates are shown in `ex9` and `ex13`)
 	- OpenGL state and texture functions are not planned
-- [ ] [XPLMSound](https://developer.x-plane.com/sdk/XPLMSound/)
-- [ ] [XPLMMap](https://developer.x-plane.com/sdk/XPLMMap/)
+- [x] [XPLMSound](https://developer.x-plane.com/sdk/XPLMSound/)
+- [x] [XPLMMap](https://developer.x-plane.com/sdk/XPLMMap/)
 	- map layers, icons and labels; the OpenGL layer drawing callback is not planned
 - [x] [XPLMHost](https://developer.x-plane.com/sdk/XPLMHost/)
 	- [x] Empty API
-- [ ] [XPStandardWidgets](https://developer.x-plane.com/sdk/XPStandardWidgets/)
+- [x] [XPStandardWidgets](https://developer.x-plane.com/sdk/XPStandardWidgets/)
 	- every class but general graphics: builders, class operations and typed events ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
 - [ ] [XPUIGraphics](https://developer.x-plane.com/sdk/XPUIGraphics/)
 	- not planned for now: only useful for custom widgets (plan 20)
 - [x] [XPWidgetDefs](https://developer.x-plane.com/sdk/XPWidgetDefs/)
 	- messages, dispatch modes and core properties; the mouse, key and geometry-change structs are not wrapped
-- [ ] [XPWidgets](https://developer.x-plane.com/sdk/XPWidgets/)
+- [x] [XPWidgets](https://developer.x-plane.com/sdk/XPWidgets/)
 	- everything but custom widget classes and `XPGetWidgetForLocation` ([plan 20](docs/sub-plans/archive/20-widgets.md)); checked in-sim 2026-12-04
-- [ ] [XPWidgetUtils](https://developer.x-plane.com/sdk/XPWidgetUtils/)
+- [x] [XPWidgetUtils](https://developer.x-plane.com/sdk/XPWidgetUtils/)
 	- `XPUFixedLayout`, `XPUMoveWidgetBy`, `XPUDefocusKeyboard`; the others are not planned for now (plan 20)
 
 ## Progress
@@ -96,7 +96,7 @@ This is a table of all of the functions, structs, and other symbols from the C h
 ### Legend
 
 - ✅ Implemented Directly
-- ✳️ Implimented Indirectly
+- ✳️ Implemented Indirectly
 - ⚠️ Partially Implemented
 - ❌ Not Implemented (see notes)
 - 🆕 New in SDK 4.4.0
@@ -233,55 +233,55 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| | XPLMDeviceID | |
-| | XPLMAvionicsCallback_f | draw with Panel Graphics |
-| | XPLMAvionicsMouse_f | |
-| | XPLMAvionicsMouseWheel_f | |
-| | XPLMAvionicsCursor_f | |
-| | XPLMAvionicsKeyboard_f | |
-| | XPLMAvionicsID | |
-| | XPLMCustomizeAvionics_t | |
-| | XPLMCustomizeAvionics_t.contentType | 🆕 new struct field |
-| | XPLMRegisterAvionicsCallbacksEx | |
-| | XPLMGetAvionicsHandle | |
-| | XPLMUnregisterAvionicsCallbacks | |
-| | XPLMAvionicsScreenCallback_f | draw with Panel Graphics |
-| | XPLMAvionicsBezelCallback_f | draw with Panel Graphics |
-| | XPLMAvionicsBrightness_f | |
+| ✅ | XPLMDeviceID | `DeviceId` enum (`Mcdu3` behind `xplm430`) |
+| ✳️ | XPLMAvionicsCallback_f | `BuiltInCallbacks::draw_before` (returns `BuiltInDrawing`) and `draw_after`; draw with Panel Graphics |
+| ✳️ | XPLMAvionicsMouse_f | `on_screen_click`, `on_screen_right_click`, `on_bezel_click`, `on_bezel_right_click` on `BuiltInCallbacks` and `DeviceCallbacks` |
+| ✳️ | XPLMAvionicsMouseWheel_f | `on_screen_wheel`, `on_bezel_wheel` (`MouseWheel`) on both callback builders |
+| ✳️ | XPLMAvionicsCursor_f | `on_screen_cursor`, `on_bezel_cursor` on both callback builders |
+| ✳️ | XPLMAvionicsKeyboard_f | `on_key` (`KeyEvent`) on both callback builders |
+| ✅ | XPLMAvionicsID | `AvionicsRef` (copyable handle); `CustomizedAvionics` derefs to it |
+| ✳️ | XPLMCustomizeAvionics_t | filled in by `CustomizedAvionics::register` from `BuiltInCallbacks` |
+| ✳️ | XPLMCustomizeAvionics_t.contentType | 🆕 always Panel Graphics (browser content isn't valid here; OpenGL not planned) |
+| ✅ | XPLMRegisterAvionicsCallbacksEx | `CustomizedAvionics::register`; fails if this plugin already customized the device (SDK 4.4.0-r2) |
+| ✅ | XPLMGetAvionicsHandle | `AvionicsRef::built_in`; the same handle every time, this plugin's only (SDK 4.4.0-r2) |
+| ✳️ | XPLMUnregisterAvionicsCallbacks | `Drop` for `CustomizedAvionics` |
+| ✳️ | XPLMAvionicsScreenCallback_f | `DeviceCallbacks::new`; draw with Panel Graphics |
+| ✳️ | XPLMAvionicsBezelCallback_f | `DeviceCallbacks::draw_bezel` (`BezelLight`); draw with Panel Graphics |
+| ✳️ | XPLMAvionicsBrightness_f | `DeviceCallbacks::brightness` (`BrightnessInputs`; result clamped) |
 | | XPLMAvionicsBrowserLoadFinished_f | 🆕 |
 | | XPLMAvionicsBrowserLoadError_f | 🆕 |
-| | XPLMCreateAvionics_t | |
-| | XPLMCreateAvionics_t.contentType | 🆕 new struct field |
-| | XPLMCreateAvionics_t.windowWithChrome | 🆕 new struct field |
-| | XPLMCreateAvionics_t.browserLoadFinishedFunc | 🆕 new struct field |
-| | XPLMCreateAvionics_t.browserLoadErrorFunc | 🆕 new struct field |
-| | XPLMCreateAvionicsEx | |
-| | XPLMDestroyAvionics | |
+| ✳️ | XPLMCreateAvionics_t | filled in by `AvionicsDevice::create` from `DeviceOptions` and `DeviceCallbacks` |
+| ✳️ | XPLMCreateAvionics_t.contentType | 🆕 `DeviceOptions::content_type` (Panel Graphics only for now) |
+| ✅ | XPLMCreateAvionics_t.windowWithChrome | 🆕 `DeviceOptions::window_with_chrome` |
+| | XPLMCreateAvionics_t.browserLoadFinishedFunc | 🆕 new struct field; waits for browser (CEF) content (always null for now) |
+| | XPLMCreateAvionics_t.browserLoadErrorFunc | 🆕 new struct field; waits for browser (CEF) content (always null for now) |
+| ✅ | XPLMCreateAvionicsEx | `AvionicsDevice::create` |
+| ✳️ | XPLMDestroyAvionics | `Drop` for `AvionicsDevice` |
 | | XPLMAvionicsSetURL | 🆕 |
 | | XPLMAvionicsRefresh | 🆕 |
 | | XPLMAvionicsInjectScript | 🆕 |
-| | XPLMAvionicsBrowserCallback_f | 🆕 |
-| | XPLMAvionicsAddBrowserFunction | 🆕 |
-| | XPLMSetObjectAvionics | 🆕 binds an avionics display to a 3-d object (EFBs, etc.) |
-| | XPLMClearObjectAvionics | 🆕 |
-| | XPLMIsAvionicsBound | |
-| | XPLMSetAvionicsBrightnessRheo | |
-| | XPLMGetAvionicsBrightnessRheo | |
-| | XPLMGetAvionicsBusVoltsRatio | |
-| | XPLMIsCursorOverAvionics | |
-| | XPLMAvionicsNeedsDrawing | |
-| | XPLMSetAvionicsPopupVisible | |
-| | XPLMIsAvionicsPopupVisible | |
-| | XPLMPopOutAvionics | |
-| | XPLMIsAvionicsPoppedOut | |
-| | XPLMSetAvionicsMappedToVR | 🆕 |
-| | XPLMIsAvionicsMappedToVR | 🆕 |
-| | XPLMTakeAvionicsKeyboardFocus | |
-| | XPLMHasAvionicsKeyboardFocus | |
-| | XPLMGetAvionicsGeometry | |
-| | XPLMSetAvionicsGeometry | |
-| | XPLMGetAvionicsGeometryOS | |
-| | XPLMSetAvionicsGeometryOS | |
+| | XPLMAvionicsBrowserCallback_f | 🆕 Not wrapped. SDK 4.4.0-r2 contract: return the JSON through `XPLMReturnString` (NULL, any other pointer, or invalid JSON is a plugin error and the Promise resolves to null; return `"null"` for null) |
+| | XPLMAvionicsAddBrowserFunction | 🆕 Not wrapped. SDK 4.4.0-r2: a name registers once per device; registering it again is reported and ignored (the first stays) |
+| ✅ | XPLMSetObjectAvionics | 🆕 `AvionicsDevice::bind_object` (the device keeps the `ObjectRef` loaded while bound; clicks need `ATTR_manip_device` in the OBJ, see `ex22_avionics`) |
+| ✅ | XPLMClearObjectAvionics | 🆕 `AvionicsDevice::unbind_object` (gives the `ObjectRef` back) |
+| ✅ | XPLMIsAvionicsBound | `AvionicsRef::is_bound` |
+| ✅ | XPLMSetAvionicsBrightnessRheo | `AvionicsRef::set_brightness_rheo` (clamped; NaN refused) |
+| ✅ | XPLMGetAvionicsBrightnessRheo | `AvionicsRef::brightness_rheo` |
+| ✅ | XPLMGetAvionicsBusVoltsRatio | `AvionicsRef::bus_volts_ratio` (`None` when not bound) |
+| ✅ | XPLMIsCursorOverAvionics | `AvionicsRef::cursor_position` |
+| ✅ | XPLMAvionicsNeedsDrawing | `AvionicsRef::needs_drawing` |
+| ✅ | XPLMSetAvionicsPopupVisible | `AvionicsRef::set_popup_visible` |
+| ✅ | XPLMIsAvionicsPopupVisible | `AvionicsRef::is_popup_visible` |
+| ✅ | XPLMPopOutAvionics | `AvionicsRef::pop_out` |
+| ✅ | XPLMIsAvionicsPoppedOut | `AvionicsRef::is_popped_out` |
+| ✅ | XPLMSetAvionicsMappedToVR | 🆕 `AvionicsDevice::set_mapped_to_vr` (not tested in VR) |
+| ✅ | XPLMIsAvionicsMappedToVR | 🆕 `AvionicsDevice::is_mapped_to_vr` |
+| ✅ | XPLMTakeAvionicsKeyboardFocus | `AvionicsRef::take_keyboard_focus`; with NULL, `release_avionics_keyboard_focus()` (`xplm440`: NULL documented from SDK 4.4.0-r2) |
+| ✅ | XPLMHasAvionicsKeyboardFocus | `AvionicsRef::has_keyboard_focus` |
+| ✅ | XPLMGetAvionicsGeometry | `AvionicsRef::geometry` |
+| ✅ | XPLMSetAvionicsGeometry | `AvionicsRef::set_geometry` |
+| ✅ | XPLMGetAvionicsGeometryOS | `AvionicsRef::geometry_os` (`None` unless popped out) |
+| ✅ | XPLMSetAvionicsGeometryOS | `AvionicsRef::set_geometry_os` (refused unless popped out) |
 
 #### WINDOW API
 
@@ -307,8 +307,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMWindowSetURL | 🆕 |
 | | XPLMWindowRefresh | 🆕 |
 | | XPLMWindowInjectScript | 🆕 |
-| | XPLMBrowserCallback_f | 🆕 |
-| | XPLMWindowAddBrowserFunction | 🆕 |
+| | XPLMBrowserCallback_f | 🆕 Not wrapped. SDK 4.4.0-r2 contract: return the JSON through `XPLMReturnString` (NULL, any other pointer, or invalid JSON is a plugin error and the Promise resolves to null; return `"null"` for null) |
+| | XPLMWindowAddBrowserFunction | 🆕 Not wrapped. SDK 4.4.0-r2: a name registers once per window; registering it again is reported and ignored (the first stays) |
 | ✅ | XPLMGetScreenSize | `get_screen_size() -> (i32, i32)`, the main window in pixels |
 | ✅ | XPLMGetScreenBoundsGlobal | `get_screen_bounds_global() -> Rect` |
 | ✅ | XPLMReceiveMonitorBoundsGlobal_f | internal; collected into `monitors_global()` |
@@ -337,7 +337,7 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ❌ | XPLMSetWindowRefCon | as `XPLMGetWindowRefCon`: setting it would break the window's callbacks |
 | ✅ | XPLMTakeKeyboardFocus | `WindowRef::take_keyboard_focus`, `release_keyboard_focus()` |
 | ✅ | XPLMHasKeyboardFocus | `WindowRef::has_keyboard_focus` |
-| ✅ | XPLMBringWindowToFront | `WindowRef::bring_to_front` |
+| ✅ | XPLMBringWindowToFront | `WindowRef::bring_to_front` (own windows only, SDK 4.4.0-r2) |
 | ✅ | XPLMIsWindowInFront | `WindowRef::is_in_front` |
 
 #### KEY SNIFFERS
@@ -476,7 +476,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMFindPluginsMenu | |
 | ✅ | XPLMFindAircraftMenu | |
 | ✳️ | XPLMCreateMenu | |
-| ✳️ | XPLMDestroyMenu | impliments `Drop` trait |
+| ✳️ | XPLMDestroyMenu | implements `Drop` trait |
 | ✳️ | XPLMClearAllMenuItems | method of `Menu` struct |
 | ✳️ | XPLMAppendMenuItem | method of `Menu` struct |
 | ✳️ | XPLMAppendMenuItemWithCommand | method of `Menu` struct |
@@ -593,7 +593,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMFontMetrics_t | `FontMetrics` |
 | ✅ | XPLMFontHandle | owned by `Font` |
 | ✅ | XPLMCreateFont | `Font::new` |
-| ✅ | XPLMDestroyFont | `Drop` for `Font` |
+| ✅ | XPLMDestroyFont | `Drop` for `Font`, or for the last `RetainedDrawing` recorded with it |
 | ✅ | XPLMFontAddFace | `Font::add_face` |
 | ✅ | XPLMFontGetMetrics | `Font::metrics` |
 | ✅ | XPLMFontMeasureString | `Font::measure` |
@@ -612,7 +612,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMTextureAtlasRef | `AtlasBuilder` (filling) and `TextureAtlas` (baked) |
 | ✅ | XPLMTextureVertex_t | `TextureVertex` |
 | ✅ | XPLMCreateTextureAtlas | `AtlasBuilder::new` |
-| ✅ | XPLMDestroyTextureAtlas | `Drop` for both |
+| ✅ | XPLMDestroyTextureAtlas | `Drop` for both (a baked atlas: or for the last `RetainedDrawing` recorded with it) |
 | ✅ | XPLMTextureAtlasAddImageFile | `AtlasBuilder::add_file` |
 | ✅ | XPLMTextureAtlasAddImageFileSet | `AtlasBuilder::add_file_set` |
 | ✅ | XPLMTextureAtlasAddImage | `AtlasBuilder::add_pixels` |
@@ -665,18 +665,18 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMTouchEvent_f | `WindowCallbacks::on_touch` (closure takes a `TouchEvent`) |
 | ✅ | XPLMTouchZoneSpec_t | `TouchZone` |
 | ✅ | XPLMAccumulateTouchZone | `TouchZone::accumulate` |
-| | XPLMAvionicsSetTouchEventHandler | waits for the avionics wrapper |
+| ✅ | XPLMAvionicsSetTouchEventHandler | `on_touch` on `BuiltInCallbacks` and `DeviceCallbacks` |
 | ✅ | XPLMWindowSetTouchEventHandler | `WindowCallbacks::on_touch`, registered by `Window::create` |
 
 #### PANEL GRAPHICS Retained Drawing
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| ✅ | XPLMRetainedDrawing_t | `RetainedDrawing` |
-| ✅ | XPLMBeginRetainedDrawing | `RetainedRecorder::begin` |
+| ✅ | XPLMRetainedDrawing_t | `RetainedDrawing`; keeps alive the fonts, atlases, textures and retained drawings it was recorded with (the SDK says replaying after destroying one is undefined behaviour) |
+| ✅ | XPLMBeginRetainedDrawing | `RetainedRecorder::begin`; inside or outside a draw callback (SDK 4.4.0-r2) |
 | ✅ | XPLMEndRetainedDrawing | `RetainedRecorder::finish`; `Drop` discards |
 | ✅ | XPLMDrawRetained | `RetainedDrawing::draw` |
-| ✅ | XPLMDestroyRetainedDrawing | `Drop` for `RetainedDrawing` |
+| ✅ | XPLMDestroyRetainedDrawing | `Drop` for the last `RetainedDrawing` owner (a drawing replayed into another lives as long as that one) |
 
 #### PANEL GRAPHICS synthetic vision
 
@@ -696,7 +696,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMSVTDisplayRef | `SvtDisplay` |
 | ✅ | XPLMCreateSVTDisplay | `SvtDisplay::new` |
 | ✅ | XPLMDestroySVTDisplay | `Drop` for `SvtDisplay` |
-| ✅ | XPLMSVTCustomData_t | `SvtOverrides` |
+| ✅ | XPLMSVTCustomData_t | `SvtOverrides` (`structSize` added in 4.4.0-r2, filled in by `SvtDisplay::draw_in`) |
 | ✅ | XPLMSVTDisplayDrawIn | `SvtDisplay::draw_in` |
 
 #### PANEL GRAPHICS map display
@@ -705,7 +705,8 @@ See [Notes on Drawing](#notes-on-drawing).
 | --- | --- | --- |
 | ✅ | XPLMMapLayers | `MapDisplayLayers` (bitflags) |
 | ✅ | xplm_Map_Nexrad | `NEXRAD` |
-| ✅ | xplm_Map_IR | `IR` |
+| ✅ | xplm_Map_clouds | `CLOUDS` (new in 4.4.0-r2) |
+| ✅ | xplm_Map_color_IR | `COLOR_IR` (replaces `xplm_Map_IR` / `IR` from 4.4.0-b1; the later layers' values doubled) |
 | ✅ | xplm_Map_Topo | `TOPO` |
 | ✅ | xplm_Map_Terrain | `TERRAIN` |
 | ✅ | xplm_Map_Water | `WATER` |
@@ -735,7 +736,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMDrawCall_t | `DrawCall` (borrows its `Texture`) + `ClipRect` |
 | ✅ | XPLMMesh_t | `Mesh` of `MeshVertex` (20-byte layout) and `u16` indices |
 | ✅ | XPLMCreateTexture | `Texture::from_rgba` |
-| ✅ | XPLMDestroyTexture | `Drop` for `Texture` |
+| ✅ | XPLMDestroyTexture | `Drop` for `Texture`, or for the last `RetainedDrawing` recorded with it |
 | ✅ | XPLMDrawCalls | `draw_calls`, validated first; refused while rotated |
 
 ---
@@ -747,8 +748,8 @@ See [Notes on Drawing](#notes-on-drawing).
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
 | ✅ | XPLMInitResult | `InitResult` (`raw_enum!`); `InitFlightError` |
-| ✅ | XPLMInitFlight | `init_flight(&Flight)`: typed description, checked, serialized to Laminar's JSON |
-| ✅ | XPLMUpdateFlight | `update_flight(&FlightUpdate)` |
+| ✅ | XPLMInitFlight | `init_flight(&Flight)`: typed description of every section of Laminar's format but the formation aircraft (X-Plane 12.4.4 ignores it), checked, serialized to the JSON X-Plane reads; `init_flight_json(&str)` passes JSON as it is |
+| ✅ | XPLMUpdateFlight | `update_flight(&FlightUpdate)`; `update_flight_json(&str)` |
 | ✅ | XPLMSetUsersAircraft | `set_users_aircraft(&Path)` (full path) |
 | ✅ | XPLMPlaceUserAtAirport | `place_user_at_airport` |
 | ✅ | XPLMPlaceUserAtLocation | `place_user_at_location` |
@@ -837,6 +838,8 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅      | XPLM_MSG_FMOD_BANK_LOADED       |       |
 | ✅      | XPLM_MSG_FMOD_BANK_UNLOADING    |       |
 | ✅      | XPLM_MSG_DATAREFS_ADDED         |       |
+| ✅      | XPLM_MSG_WEATHER_DELIVERED      | 🆕 `XPLMMessage::WeatherDelivered { sync }` (XPLM 4.3) |
+| ✅      | XPLM_MSG_PRO_LICENSE_CHANGED    | 🆕 `XPLMMessage::ProLicenseChanged(ProLicenseStatus)` (XPLM 4.4, SDK 4.4.0-r2) |
 | ✅      | XPLMSendMessageToPlugin         | `send_plugin_message`; the parameter is lent (`Option<&mut T>`) for the synchronous call |
 
 #### Features
@@ -937,6 +940,7 @@ Here is the API for working with features.
 | ✅ | XPLMGetDirectoryContents | |
 | ✅ | XPLMLoadDataFile | |
 | ✅ | XPLMSaveDataFile | |
+| | XPLMReturnString | 🆕 Not wrapped: only browser callbacks (not wrapped) return strings. Once per callback; NULL is an error; calling it outside a string-returning callback is a fatal plugin error |
 
 #### X-PLANE MISC
 
@@ -948,6 +952,8 @@ Here is the API for working with features.
 | ❌ | XPLMInitialized | deprecated in the XPLM API |
 | ✅ | XPLMGetVersions | |
 | ✅ | XPLMGetLanguage | |
+| ✅ | XPLMProLicenseStatus | 🆕 `ProLicenseStatus` (`#[non_exhaustive]`; SDK 4.4.0-r2) |
+| ✅ | XPLMGetProLicenseStatus | 🆕 `get_pro_license_status()` (SDK 4.4.0-r2) |
 | ❌ | XPLMFindSymbol | not planned. Breaks the Rust theory of versioning |
 | ✅ | XPLMSetErrorCallback | |
 | ✅ | XPLMDebugString | |

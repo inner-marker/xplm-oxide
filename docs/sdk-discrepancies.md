@@ -12,7 +12,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 | # | API | Kind | Status | Worth reporting |
 |---|---|---|---|---|
-| 1 | `XPLMDrawCalls` | Header wrong | Confirmed | Yes: [full report written](laminar-report-xplmdrawcalls.md) |
+| 1 | `XPLMDrawCalls` | Header wrong | Fixed in SDK 4.4.0-r2 | No ([report](laminar-report-xplmdrawcalls.md) not needed) |
 | 2 | `XPLMGetVersions` on 12.4.0 | Wrong value | Confirmed | Yes (fixed in 12.4.1; an erratum note would help) |
 | 3 | `XPLMUnshareData` | Header wrong | Confirmed | Yes |
 | 4 | `XPLMShareData` / `XPLMDataChanged_f` | Header contradicts itself | Confirmed | Yes |
@@ -24,14 +24,17 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 10 | `XPLMSendMessageToPlugin` | Undocumented | Confirmed | Maybe (docs) |
 | 11 | `XPLMAppendMenuSeparator` | Undocumented | Confirmed | Yes (docs) |
 | 12 | Mouse wheel and modifiers in windows | Missing events | Confirmed | Yes |
-| 13 | Panel Graphics origin in a window | Undocumented | Confirmed | Yes (docs) |
+| 13 | Panel Graphics origin in a window | Undocumented (hinted at in 4.4.0-r2) | Confirmed | Yes (docs) |
 | 14 | `XPLMWeatherInfo_t` fields | Ambiguous | Open | Yes (docs) |
 | 15 | `XPLMAcquirePlanes` model list | Ignored | Confirmed | Yes |
 | 16 | `XPUFixedLayout` | Undocumented | Confirmed | Yes (docs) |
 | 17 | `XPLMFindFirstNavAidOfType` before the navaids load | Undocumented, sticky | Confirmed | Yes |
 | 18 | `XPLMDisableAIForPlane` freeze | Hang | Suspected | After reproducing |
-| 19 | Message 116 (`0x74`) | Undocumented | Seen | Yes (docs) |
+| 19 | Message 116 (`0x74`) | Undocumented | Solved: SDK 4.4.0-r2 documents it | No |
 | 20 | `XPLMRegisterHotKey` flags | Undocumented | Confirmed | Yes (docs) |
+| 21 | `XPLMInitFlight` / `XPLMUpdateFlight` JSON format | Spec page wrong | Confirmed | Yes |
+| 22 | `XPLMDataFileType` replay extension | Header out of date | Confirmed | Yes (docs) |
+| 23 | `XPLMCommandOnce` phases | Undocumented | Confirmed | Yes (docs) |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -41,7 +44,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 03](sub-plans/archive/03-imgui-drawing.md), the `ImguiWindow` renderer.
 
-**Status:** confirmed. Written up, with a C reproduction, in [laminar-report-xplmdrawcalls.md](laminar-report-xplmdrawcalls.md).
+**Status:** fixed in the header by SDK 4.4.0-r2 (11/6/2026), which now describes what we saw: "positions and scissors are in panel coordinates under the current transform … Nothing is translated or flipped for you", with the translate-and-flip setup to use. It also says each draw call's scissor is intersected with the one in force. The [report](laminar-report-xplmdrawcalls.md) was never sent and isn't needed. Behaviour unchanged, so the crate's code stays as it is ([plan 32](sub-plans/archive/32-sdk-440-r2.md)).
 
 ## 2. X-Plane 12.4.0 reports XPLM 4.2.1
 
@@ -154,11 +157,12 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Observed:**
 
 - no horizontal wheel events reach a plugin window: a sideways two-finger trackpad swipe never arrives with `wheel = 1`;
+- sideways scrolling does arrive, but as `wheel = 0` with `clicks = 0`, so its direction and amount are lost. On macOS, Shift + mouse wheel (which the system turns into a sideways scroll) arrived 89 times in one run, every time as `wheel 0, clicks 0` with Shift held; trackpad swipes gave many more `clicks 0` events. No plain wheel event with Option held arrived either (X-Plane 12.4.4, macOS; [plan 30](sub-plans/archive/30-imgui-and-results-window-bugs.md));
 - mouse events don't carry the modifier keys, so a plugin has to poll `XPLMGetModifierKeys` to see Shift-click or Ctrl-click.
 
 **Found by:** [plan 01](sub-plans/archive/01-testbench.md), phase 4 (input in `ImguiWindow`); still open in [TODO](TODO.md#bugs) (horizontal scrolling).
 
-**Status:** confirmed for a trackpad. A mouse with a real horizontal wheel wasn't tried.
+**Status:** confirmed for a trackpad and for Shift + wheel on macOS (2026-12-14). A mouse with a real horizontal wheel, and Windows and Linux, weren't tried.
 
 ## 13. Panel Graphics origin in a window's draw callback
 
@@ -168,7 +172,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 01](sub-plans/archive/01-testbench.md), phase 3.
 
-**Status:** confirmed. Related to entry 1.
+**Status:** confirmed. Related to entry 1. SDK 4.4.0-r2's IMGUI section now shows the window translate (`XPLMTransformTranslate(left, top)` from `XPLMGetWindowGeometry`), which implies the desktop origin, but the general "panel coordinates" text still doesn't say where the origin is in a window. Still worth a docs report.
 
 ## 14. `XPLMWeatherInfo_t` fields
 
@@ -231,7 +235,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 24](sub-plans/archive/24-deferred-messages.md), `ex15` logging every message from X-Plane (2026-12-05).
 
-**Status:** seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
+**Status:** solved by SDK 4.4.0-r2 (2026-12-14): it is `XPLM_MSG_PRO_LICENSE_CHANGED`, and its parameter is the new `XPLMProLicenseStatus`, a number. Decoded as `XPLMMessage::ProLicenseChanged` since [plan 32](sub-plans/archive/32-sdk-440-r2.md). Was: seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
 
 ## 20. A hot key's flags must include `xplm_DownFlag`
 
@@ -242,6 +246,53 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 **Found by:** [plan 27](sub-plans/archive/27-window-api.md), in-sim run 2: `ex21_windows` with a key sniffer logging the same key presses (2026-12-11). `HotKey::register` documents it.
 
 **Status:** confirmed. Worth a sentence in the header.
+
+## 21. The flight JSON page and X-Plane's parser disagree
+
+**Header** (`XPLMPlanes.h`, `XPLMInitFlight` and `XPLMUpdateFlight`): "The flight config is provided as json string. See https://developer.x-plane.com/article/flight-initialization-api/ for the JSON format specification." So the page is the specification. (Page version X-Plane 12.4.0, last updated 2026-07-28.)
+
+**Observed:** the page and X-Plane 12.4.4 disagree. Each row was sent both ways through `init_flight_json` / `update_flight_json`, and the result read from X-Plane's return code, its reason in `Log.txt`, and datarefs (X-Plane **silently ignores** a key it doesn't know, so "accepted" alone proves nothing).
+
+| Page | What X-Plane does |
+|---|---|
+| `lle_air_start.speed_enum` | **Refused:** "It is required to either have a 'speed_in_meters_per_second' or a 'speed_mode' field". `speed_mode` works. |
+| custom weather `altimeter_setting_in_hpa` | **Ignored** (sea-level pressure stayed at the default). `altimeter_setting_in_mbar` works (970 gave 97030 Pa). |
+| wind layer `turbulence_ratio` | **Ignored** (turbulence stayed 0). `clear_air_turbulence_ratio` works (0.9 gave `sim/weather/region/turbulence[0]` 0.9). |
+| cloud type `cumulunimbus` | **Refused:** "Valid options are: 'cirrus', 'stratus', 'cumulus' or 'cumulonimbus'". |
+| a custom `definition` on its own (the page's example) | **Refused:** every scenario field (`vertical_speed_in_thermal_in_feet_per_minute`, `wave_height_in_meters`, `wave_direction_in_degrees`, `terrain_state`, `variation_across_region_percentage`, `evolution_over_time_enum`) is required with any definition. |
+| `failures.fix_everything` optional, default true | **Required:** "fix_everything field is missing". |
+| a failure's `value` (no rule given) | Required for `fail_mean_time_in_hours` ("Required key 'value' not found"); not needed for `inoperative`, `always_work` or `fail_at_command_trigger`. |
+| `weight`: only the arrays are listed as required | Both arrays are required **in an update too**, even to change only another weight field. |
+| `formation_aircraft` | **Ignored**, in an init and in an update. The parser knows a `formation` key, but refuses a plain aircraft spec there ("aircraft spec is missing path member: null"), and accepts `{"aircraft": {…}}` without loading anything: with AI aircraft at 0 the count stayed 1; with 1, the AI slot kept its own model (a Cessna 172 was asked for). **No form found that gives a formation aircraft.** |
+| `incursion` types `runway_incursion_execute` and `clear_incursion` (no rule for when they run) | **Suspected no effect.** `runway_incursion_arm` works: it loads the aircraft into an AI slot on the ground, holding short of the runway. `runway_incursion_execute` was accepted three times (the user on the runway, then twice on a 3 nm final) and the aircraft never entered the runway; `clear_incursion` was accepted and the aircraft stayed. The incursion failure datarefs (`rel_rwy_incursion_1`, `_2`) stayed 0 throughout. Maybe execute needs a condition the page doesn't give. |
+
+Where the page is right: failure names are the short ones (`fuel_water`; the dataref-style `rel_fuel_water` is silently ignored); `clear_incursion` needs no aircraft; real weather works both as `"weather": "use_real_weather"` and as `{"use_real_weather": true}`; `ai_aircraft` and `weapons` work in an update (a Sidewinder appeared on the F-14).
+
+The executable (found with `strings`) also reads keys the page doesn't list: `livery_index`, `start_with_running_engines`, `legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters`, `slung_weight_in_kilograms`, and real weather's `time_source` (`sim_clock` / `real_world`). Not tried; in [TODO](TODO.md).
+
+**Found by:** [plan 28](sub-plans/archive/28-flight-description.md), the `ex15_planes` probe, runs 1–4, and its in-sim checklist (2026-12-13). Plan 14's in-sim run probably hit the first row: its "New flight: in the air near KSEA" left no line in `Log.txt`.
+
+**Status:** confirmed, except the incursion row (suspected: retry in [TODO](TODO.md)). Worth reporting: the speed key, the ignored keys and the formation aircraft make the page unusable as written for those sections.
+
+## 22. Replays are `.rep` files, not `.smo`
+
+**Header** (`XPLMUtilities.h`, `XPLMDataFileType`): "`xplm_DataFile_ReplayMovie`: A situation movie (.smo) file, which replays a past flight."
+
+**Observed:** X-Plane 12 saves replays as `.rep` files in `Output/replays/`; no `.smo` files are written.
+
+**Found by:** [plan 31](sub-plans/archive/31-book-review-fixes.md), from the book review (2026-12-14). `DataFileType::ReplayMovie` documents it.
+
+**Status:** confirmed. Worth a word in the header.
+
+## 23. `XPLMCommandOnce` sends a continue phase too
+
+**Header** (`XPLMUtilities.h`, `XPLMCommandOnce`): "This executes a given command momentarily, that is, the command begins and ends immediately. This is the equivalent of calling XPLMCommandBegin() and XPLMCommandEnd() back to back."
+
+**Observed:** a handler is called three times during one `XPLMCommandOnce`, before it returns: `xplm_CommandBegin`, one `xplm_CommandContinue`, then `xplm_CommandEnd`. Nothing in the header says a continue phase comes between them. (Whether `XPLMCommandBegin` then `XPLMCommandEnd` back to back also send one wasn't checked.)
+
+**Found by:** [plan 31](sub-plans/archive/31-book-review-fixes.md), in-sim run 1 (2026-12-14): `utilities::panicking_command_handler_is_caught` logged three caught panics from one `once`, and `utilities::reentrant_command_handler_is_passed_on` saw three outer calls. `Command::once` documents it.
+
+**Status:** confirmed. Worth a sentence in the header, for handlers that count phases.
 
 ## Reported
 

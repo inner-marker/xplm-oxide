@@ -19,6 +19,7 @@
 //!   - `XPLMInitialized` (deprecated function, not implemented)
 //!   - [x] `XPLMGetVersions`
 //!   - [x] `XPLMGetLanguage`
+//!   - [x] `XPLMProLicenseStatus`, `XPLMGetProLicenseStatus` (XPLM 4.4)
 //!   - [ ] `XPLMFindSymbol`
 //!   - [x] `XPLMSetErrorCallback`
 //!   - [x] `XPLMDebugString`
@@ -27,6 +28,8 @@
 //!   - [x] `XPLMReloadScenery`
 
 use core::ffi::{CStr, c_char, c_void};
+use core::ptr::NonNull;
+use std::cell::RefCell;
 use std::ffi::{CString, NulError};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -46,7 +49,9 @@ use crate::{LogDestination, log_to};
 pub enum DataFileType {
     /// A situation (.sit) file, which starts off a flight in a given configuration.
     Situation,
-    /// A situation movie (.smo) file, which replays a past flight.
+    /// A replay (situation movie) file, which replays a past flight.
+    ///
+    /// X-Plane 12 saves these as `.rep` files; the SDK header still calls them `.smo`.
     ReplayMovie,
 }
 
@@ -78,7 +83,7 @@ impl DataFileType {
 ///
 /// # Variants
 /// - `LoadSituation(&str)`: Load a situation file (.sit) at the specified path.
-/// - `LoadReplayMovie(&str)`: Load a replay movie file (.smo) at the specified path.
+/// - `LoadReplayMovie(&str)`: Load a replay movie file (.rep) at the specified path.
 /// - `ClearReplayMovie`: Clear the currently loaded replay movie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DataFileAction<'a> {
@@ -95,13 +100,13 @@ pub enum DataFileAction<'a> {
 /// There are three possible actions for this function:
 ///
 /// - Load a situation file (.sit) by providing a path to the file.
-/// - Load a replay movie file (.smo) by providing a path to the file.
+/// - Load a replay movie file (.rep) by providing a path to the file.
 /// - Clear the currently loaded replay movie by providing the `ClearReplayMovie` action.
 ///
 /// You must use the `DataFileAction` enum to specify the action you want to take. The function will return a `Result<(), NulError>` indicating success or failure.
 /// If the path contains an interior NUL byte, it will return an error.
 ///
-/// # Arguements
+/// # Arguments
 /// - `action`: a `DataFileAction` enum specifying the action to take.
 ///
 /// # Returns
@@ -111,12 +116,15 @@ pub enum DataFileAction<'a> {
 /// # Example
 ///
 /// ```ignore
-/// let path = "output/replays/Cessna Skyhawk (G1000) Replay.rep";
-/// let _ = load_data_file(DataFileAction::LoadReplayMovie(path));
+/// let path = "Output/replays/Cessna Skyhawk (G1000) Replay.rep";
+/// if let Err(err) = load_data_file(DataFileAction::LoadReplayMovie(path)) {
+///     log!("could not load the replay: {err}\n");
+/// }
 ///
-/// // some code maybe to control the camera here?
-///
-/// let _ = load_data_file(DataFileAction::ClearReplayMovie);
+/// // ... later, when the replay is no longer wanted:
+/// if let Err(err) = load_data_file(DataFileAction::ClearReplayMovie) {
+///     log!("could not clear the replay: {err}\n");
+/// }
 /// ```
 ///
 /// # Errors
@@ -124,11 +132,15 @@ pub enum DataFileAction<'a> {
 /// Returns a [`NulError`] if the path contains a NUL byte.
 ///
 /// X-Plane's own result is not checked yet, so a file that fails to load is not reported as an error.
+///
+/// Loading a situation or a replay changes the flight, so don't do it from a flight loop in the
+/// after-flight-model phase (the SDK says so); a menu or command handler is fine.
 pub fn load_data_file(action: DataFileAction) -> Result<(), NulError> {
     match action {
         DataFileAction::LoadSituation(path) => {
             let file_type = DataFileType::Situation;
             let c_path = CString::new(path)?;
+            // SAFETY: `c_path` is NUL-terminated and outlives the call.
             let _ =
                 unsafe { xplmutilities::XPLMLoadDataFile(file_type.as_c_int(), c_path.as_ptr()) };
             // TODO: figure out what the int returned by XPLMLoadDataFile means, and return an appropriate Result
@@ -137,6 +149,7 @@ pub fn load_data_file(action: DataFileAction) -> Result<(), NulError> {
         DataFileAction::LoadReplayMovie(path) => {
             let file_type = DataFileType::ReplayMovie;
             let c_path = CString::new(path)?;
+            // SAFETY: `c_path` is NUL-terminated and outlives the call.
             let _ =
                 unsafe { xplmutilities::XPLMLoadDataFile(file_type.as_c_int(), c_path.as_ptr()) };
             // TODO: figure out what the int returned by XPLMLoadDataFile means, and return an appropriate Result
@@ -144,6 +157,8 @@ pub fn load_data_file(action: DataFileAction) -> Result<(), NulError> {
         }
         DataFileAction::ClearReplayMovie => {
             let file_type = DataFileType::ReplayMovie;
+            // SAFETY: a null path is how the header says to clear a replay (valid only with the
+            // replay type, which this is).
             let _ =
                 unsafe { xplmutilities::XPLMLoadDataFile(file_type.as_c_int(), std::ptr::null()) };
             // TODO: figure out what the int returned by XPLMLoadDataFile means, and return an appropriate Result
@@ -154,7 +169,7 @@ pub fn load_data_file(action: DataFileAction) -> Result<(), NulError> {
 
 /// Save a Data File
 ///
-/// Saves wither a situation (.sit) or replay movie (.rep) file to the specified path. The path is relative to the X-Plane root directory. Normally,
+/// Saves either a situation (.sit) or replay movie (.rep) file to the specified path. The path is relative to the X-Plane root directory. Normally,
 /// replays are stored in `output/replays/[file name].rep`, and situation files are stored in `output/situations/[file name].sit`.
 ///
 /// # Arguments
@@ -167,8 +182,10 @@ pub fn load_data_file(action: DataFileAction) -> Result<(), NulError> {
 ///
 /// # Example
 /// ```ignore
-/// let path = "output/replays/Cessna Skyhawk (G1000) Replay.rep";
-/// let _ = save_data_file(DataFileType::ReplayMovie, path);
+/// let path = "Output/replays/Cessna Skyhawk (G1000) Replay.rep";
+/// if let Err(err) = save_data_file(DataFileType::ReplayMovie, path) {
+///     log!("could not save the replay: {err}\n");
+/// }
 /// ```
 ///
 /// # Errors
@@ -176,6 +193,7 @@ pub fn load_data_file(action: DataFileAction) -> Result<(), NulError> {
 /// Returns a [`NulError`] if `path` contains a NUL byte.
 pub fn save_data_file(file_type: DataFileType, path: &str) -> Result<(), NulError> {
     let c_path = CString::new(path)?;
+    // SAFETY: `c_path` is NUL-terminated and outlives the call.
     let _ = unsafe { xplmutilities::XPLMSaveDataFile(file_type.as_c_int(), c_path.as_ptr()) };
     Ok(())
 }
@@ -250,6 +268,7 @@ impl FilePathUtilities {
         let mut raw: [c_char; 1024] = [0; 1024];
 
         // XPLM fills the raw buffer that we passed to it as a pointer
+        // SAFETY: `raw` holds 1024 bytes, more than the 512 the header says X-Plane writes.
         unsafe {
             xplmutilities::XPLMGetSystemPath(raw.as_mut_ptr());
         }
@@ -267,6 +286,7 @@ impl FilePathUtilities {
         let mut raw: [c_char; 1024] = [0; 1024];
 
         // XPLM fills the raw buffer that we passed to it as a pointer
+        // SAFETY: `raw` holds 1024 bytes, more than the 512 the header says X-Plane writes.
         unsafe {
             xplmutilities::XPLMGetPrefsPath(raw.as_mut_ptr());
         }
@@ -307,12 +327,15 @@ impl FilePathUtilities {
     #[must_use]
     pub fn get_directory_separator(&self) -> String {
         // XPLM returns a raw pointer to a static, NUL-terminated C string
+        // SAFETY: takes no arguments; returns a static string (checked for null below).
         let raw: *const c_char = unsafe { xplmutilities::XPLMGetDirectorySeparator() };
 
         if raw.is_null() {
             return String::new();
         }
 
+        // SAFETY: not null, so the static one-character, NUL-terminated string the header
+        // describes.
         unsafe { CStr::from_ptr(raw) }
             .to_string_lossy()
             .into_owned()
@@ -343,6 +366,8 @@ impl FilePathUtilities {
         buffer.resize(1024, 0); // Ensure buffer is large enough for XPLM to write into
 
         // Call the XPLM function with the raw pointer to our buffer
+        // SAFETY: `buffer` is a NUL-terminated copy of the path, padded to 1024 bytes, which
+        // X-Plane changes in place (only shortening it) and which outlives the call.
         let file_ptr =
             unsafe { xplmutilities::XPLMExtractFileAndPath(buffer.as_mut_ptr().cast::<i8>()) };
 
@@ -356,6 +381,8 @@ impl FilePathUtilities {
             .unwrap_or_default();
 
         // Convert the file pointer to a Rust String for the file name
+        // SAFETY: not null, so a pointer into `buffer` (still alive) at the file part, which ends
+        // at the path's original NUL.
         let c_file = unsafe { CStr::from_ptr(file_ptr) };
         let file_string = match c_file.to_str() {
             Ok(s) => s.to_owned(),
@@ -394,6 +421,9 @@ impl FilePathUtilities {
         let mut returned_files: i32 = 0;
 
         // We do not request index pointers in this API, so outIndices is null and inIndexCount is zero.
+        // SAFETY: `c_path` is NUL-terminated; `file_names` is writable for the length passed; no
+        // indices are asked for (null, count 0); both counts point to live locals. All outlive the
+        // call.
         let result_int = unsafe {
             xplmutilities::XPLMGetDirectoryContents(
                 c_path.as_ptr(),
@@ -444,6 +474,8 @@ impl FilePathUtilities {
 
         // XPLM returns a buffer of null-terminated C strings, one after another.
         // We need to parse this buffer to extract the individual file names.
+        // SAFETY: the whole of `file_names`, alive and initialised; `c_char` and `u8` have the same
+        // size and alignment.
         let names_bytes = unsafe {
             std::slice::from_raw_parts(file_names.as_ptr().cast::<u8>(), file_names.len())
         };
@@ -493,6 +525,9 @@ impl Default for FilePathUtilities {
 
 type CommandCallback = dyn FnMut(CommandPhase) -> CommandHandlerResult + 'static;
 type CommandCallbackBox = Box<CommandCallback>;
+/// The callback state X-Plane gets as the refcon. The `RefCell` refuses a second, re-entrant call
+/// (the handler running its own command), and tells `Drop` whether the handler is running.
+type CommandCallbackState = RefCell<CommandCallbackBox>;
 
 /// The execution phase for a command callback.
 ///
@@ -610,6 +645,7 @@ impl Command {
     /// - `CommandFindError::NotFound`: The command was not found in X-Plane.
     pub fn find(name: &str) -> Result<Self, CommandFindError> {
         let c_name = to_cstring(name).map_err(|_| CommandFindError::NameContainsNul)?;
+        // SAFETY: `c_name` is NUL-terminated and outlives the call.
         let command_ref = unsafe { xplmutilities::XPLMFindCommand(c_name.as_ptr()) };
         if command_ref.is_null() {
             return Err(CommandFindError::NotFound {
@@ -634,6 +670,7 @@ impl Command {
         let c_description =
             to_cstring(description).map_err(|_| CommandCreateError::DescriptionContainsNul)?;
 
+        // SAFETY: both strings are NUL-terminated and outlive the call.
         let command_ref =
             unsafe { xplmutilities::XPLMCreateCommand(c_name.as_ptr(), c_description.as_ptr()) };
         if command_ref.is_null() {
@@ -660,42 +697,59 @@ impl Command {
 
     /// Start executing this command (button down).
     pub fn begin(&self) {
+        // SAFETY: `command_ref` came from X-Plane (find or create), and commands are never
+        // destroyed.
         unsafe { xplmutilities::XPLMCommandBegin(self.command_ref) }
     }
 
-    /// Continue this command for one event cycle.
+    /// Run this command momentarily: it begins and ends straight away.
+    ///
+    /// The SDK calls it the same as [`begin`](Self::begin) then [`end`](Self::end) back to back.
+    /// Handlers are called three times, before this returns: [`CommandPhase::Begin`], one
+    /// [`CommandPhase::Continue`], then [`CommandPhase::End`] (seen in X-Plane 12.4.4).
     pub fn once(&self) {
+        // SAFETY: `command_ref` came from X-Plane (find or create), and commands are never
+        // destroyed.
         unsafe { xplmutilities::XPLMCommandOnce(self.command_ref) }
     }
 
     /// End execution of this command (button up).
     pub fn end(&self) {
+        // SAFETY: `command_ref` came from X-Plane (find or create), and commands are never
+        // destroyed.
         unsafe { xplmutilities::XPLMCommandEnd(self.command_ref) }
     }
 
     /// Register a command callback handler.
     ///
     /// Keep the returned handle alive for as long as you want the callback active.
+    ///
+    /// If the handler runs its own command (e.g. with [`Command::once`]), X-Plane calls it again
+    /// while it's running. Those inner calls don't reach the closure: they're logged and the
+    /// command is passed on (`Continue`).
     pub fn register_handler<F>(&self, before_xplane: bool, callback: F) -> CommandHandler
     where
         F: FnMut(CommandPhase) -> CommandHandlerResult + 'static,
     {
         let callback_box: CommandCallbackBox = Box::new(callback);
-        let callback_refcon = Box::into_raw(Box::new(callback_box)).cast::<c_void>();
+        let callback = NonNull::from(Box::leak(Box::new(RefCell::new(callback_box))));
 
+        // SAFETY: `command_ref` came from X-Plane (`XPLMFindCommand` or `XPLMCreateCommand`), and
+        // commands are never destroyed. The refcon stays valid until `CommandHandler::drop` has
+        // unregistered the handler.
         unsafe {
             xplmutilities::XPLMRegisterCommandHandler(
                 self.command_ref,
                 Some(command_handler_trampoline),
                 before_xplane.into(),
-                callback_refcon,
+                callback.as_ptr().cast::<c_void>(),
             );
         }
 
         CommandHandler {
             command_ref: self.command_ref,
             before_xplane,
-            callback_refcon,
+            callback,
         }
     }
 
@@ -738,37 +792,36 @@ impl Command {
 
 /// Registered command callback handle.
 ///
-/// Dropping this handle unregisters the callback and frees callback state.
+/// Dropping this handle unregisters the callback and frees callback state. Dropping it from
+/// inside its own callback is safe: the handler is unregistered, but the closure (and whatever it
+/// captured) is leaked, with a line in the log.
 #[derive(Debug)]
 pub struct CommandHandler {
     /// The raw X-Plane command ref this handler is registered to.
     command_ref: xplmutilities::XPLMCommandRef,
     /// Whether this callback should be called before or after X-Plane's internal handlers for the same command.
     before_xplane: bool,
-    /// Opaque pointer to the boxed callback. Freed when this handle is dropped.
-    callback_refcon: *mut c_void,
+    /// The boxed callback, passed to X-Plane as the refcon. Freed (or leaked) in `Drop`.
+    callback: NonNull<CommandCallbackState>,
 }
 
 impl Drop for CommandHandler {
     /// Unregister the command handler and free callback state when this handle is dropped.
     fn drop(&mut self) {
-        if !self.command_ref.is_null() && !self.callback_refcon.is_null() {
-            unsafe {
-                xplmutilities::XPLMUnregisterCommandHandler(
-                    self.command_ref,
-                    Some(command_handler_trampoline),
-                    self.before_xplane.into(),
-                    self.callback_refcon,
-                );
-
-                drop(Box::from_raw(
-                    self.callback_refcon.cast::<CommandCallbackBox>(),
-                ));
-            }
+        // SAFETY: the same command, callback, order and refcon as the registration, which the
+        // header requires; commands are never destroyed.
+        unsafe {
+            xplmutilities::XPLMUnregisterCommandHandler(
+                self.command_ref,
+                Some(command_handler_trampoline),
+                self.before_xplane.into(),
+                self.callback.as_ptr().cast::<c_void>(),
+            );
         }
-
-        self.command_ref = core::ptr::null_mut();
-        self.callback_refcon = core::ptr::null_mut();
+        // SAFETY: `callback` is the box leaked in `register_handler`, freed only here, and
+        // X-Plane no longer calls the unregistered handler. If the handler is running (dropped
+        // from inside it), it's leaked instead.
+        let _ = unsafe { crate::utils::free_callback_state(self.callback, "CommandHandler") };
     }
 }
 
@@ -777,18 +830,26 @@ unsafe extern "C" fn command_handler_trampoline(
     in_phase: xplmutilities::XPLMCommandPhase,
     in_refcon: *mut c_void,
 ) -> i32 {
-    if in_refcon.is_null() {
-        return CommandHandlerResult::Continue.as_c_int();
-    }
-
-    let callback: &mut CommandCallbackBox = unsafe { &mut *in_refcon.cast::<CommandCallbackBox>() };
+    let pass_on = CommandHandlerResult::Continue.as_c_int();
+    // SAFETY: the refcon is the `RefCell` from `Command::register_handler`, which lives until the
+    // handle's `Drop` has unregistered the handler (or forever, if leaked).
+    let Some(cell) = (unsafe { in_refcon.cast::<CommandCallbackState>().as_ref() }) else {
+        return pass_on;
+    };
+    // Borrowed already: the handler ran its own command, and X-Plane called it again from inside.
+    // A second `&mut` to the closure would be undefined behaviour, so pass this call on.
+    let Ok(mut callback) = cell.try_borrow_mut() else {
+        crate::utils::log(
+            "[xplm-oxide] command handler called while it's already running (it ran its own \
+             command); passed on\n",
+        );
+        return pass_on;
+    };
     // A panic must never unwind into X-Plane. It is caught and logged, and the command is passed on
     // to the other handlers, as if the handler returned `Continue`.
-    crate::utils::catch_panic(
-        "command handler",
-        CommandHandlerResult::Continue.as_c_int(),
-        || callback(CommandPhase::from_raw(in_phase)).as_c_int(),
-    )
+    crate::utils::catch_panic("command handler", pass_on, || {
+        callback(CommandPhase::from_raw(in_phase)).as_c_int()
+    })
 }
 
 /// Convert a Rust `&str` to a `CString`
@@ -829,6 +890,7 @@ where
         *state = Some(callback_handle);
     }
 
+    // SAFETY: the trampoline is a valid `extern "C"` function for the whole plugin lifetime.
     unsafe {
         xplmutilities::XPLMSetErrorCallback(Some(error_callback_trampoline));
     }
@@ -836,6 +898,7 @@ where
 
 /// Remove the active error callback, if one has been installed.
 pub fn clear_error_callback() {
+    // SAFETY: `None` (null) unregisters the callback, as the header allows.
     unsafe {
         xplmutilities::XPLMSetErrorCallback(None);
     }
@@ -846,6 +909,8 @@ unsafe extern "C" fn error_callback_trampoline(message: *const i8) {
         return;
     }
 
+    // SAFETY: not null (checked above); X-Plane passes a NUL-terminated message valid during this
+    // call, and it's copied before returning.
     let message = unsafe { CStr::from_ptr(message) }
         .to_string_lossy()
         .into_owned();
@@ -1053,6 +1118,7 @@ pub fn get_versions() -> (i32, i32, Option<HostApplicationID>) {
     let mut xplm_version: i32 = 0;
     let mut host_app_id_raw: i32 = 0;
 
+    // SAFETY: three live `i32` locals for X-Plane to write to.
     unsafe {
         xplmutilities::XPLMGetVersions(
             &raw mut xplane_version,
@@ -1229,21 +1295,73 @@ pub fn require_sdk_version(minimum: SdkVersion) -> Result<(), SdkVersionError> {
 /// # Example
 ///
 /// ```ignore
-/// let language = get_language();
-/// match language {
-///     Some(lang) => {
-///         println!("X-Plane's language is set to: {}", lang);
-///     },
-///     None => {
-///         println!("X-Plane's language is set to an unknown value.");
-///     }
+/// match get_language() {
+///     Some(lang) => log!("X-Plane's language is set to: {lang}\n"),
+///     None => log!("X-Plane's language is set to an unknown value.\n"),
 /// }
 /// ```
 #[must_use]
 pub fn get_language() -> Option<LanguageCode> {
+    // SAFETY: takes no arguments.
     let language_code_raw = unsafe { xplmutilities::XPLMGetLanguage() };
 
     LanguageCode::from_c_int(language_code_raw)
+}
+
+// The Pro licence status is new in XPLM 4.4.
+#[cfg(feature = "xplm440")]
+raw_enum! {
+    /// Whether X-Plane is running under a Professional-use licence (`XPLMProLicenseStatus`): a
+    /// HASP Pro USB key or a valid Pro digital-download product key. Demo and Home installs both
+    /// report [`NotLicensed`](Self::NotLicensed).
+    ///
+    /// `#[non_exhaustive]`, in case later SDKs add states.
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[non_exhaustive]
+    pub enum ProLicenseStatus: xplmutilities::XPLMProLicenseStatus {
+        /// X-Plane hasn't finished its licence check yet. Wait for
+        /// `XPLMMessage::ProLicenseChanged` (`xplm_ProLicense_Unknown`).
+        Unknown = xplmutilities::xplm_ProLicense_Unknown.cast_signed(),
+        /// No Pro licence is active (`xplm_ProLicense_NotLicensed`).
+        NotLicensed = xplmutilities::xplm_ProLicense_NotLicensed.cast_signed(),
+        /// A Pro licence is active (`xplm_ProLicense_Licensed`).
+        Licensed = xplmutilities::xplm_ProLicense_Licensed.cast_signed(),
+    }
+}
+
+/// Whether X-Plane is running under a Professional-use licence (`XPLMGetProLicenseStatus`), or
+/// `None` for a value this SDK doesn't define.
+///
+/// X-Plane finishes its licence check **after** global plugins get `plugin_start` and
+/// `plugin_enable`, so a global plugin sees [`ProLicenseStatus::Unknown`] there. Handle
+/// `XPLMMessage::ProLicenseChanged` in `plugin_receive_message`: X-Plane sends it when the check
+/// finishes, and again whenever the status changes (a product key entered, or a key expiring).
+/// Aircraft plugins load after the check and see a settled value at once; if `plugin_start`
+/// already sees one, the first message was sent before the plugin loaded, so don't wait for it.
+///
+/// Main thread only.
+///
+/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+///
+/// # Examples
+///
+/// ```no_run
+/// use xplm_oxide::prelude::*;
+///
+/// match get_pro_license_status() {
+///     Some(ProLicenseStatus::Licensed) => log!("Pro licence active\n"),
+///     Some(ProLicenseStatus::Unknown) => log!("licence check not finished; wait for the message\n"),
+///     Some(status) => log!("no Pro licence ({status:?})\n"),
+///     None => log!("unknown licence status\n"),
+/// }
+/// ```
+#[cfg(feature = "xplm440")]
+#[must_use]
+pub fn get_pro_license_status() -> Option<ProLicenseStatus> {
+    // SAFETY: takes no arguments; main thread (documented).
+    let raw = unsafe { xplmutilities::XPLMGetProLicenseStatus() };
+    ProLicenseStatus::from_raw(raw)
 }
 
 /// Speak the given String using X-Plane's text-to-speech engine.
@@ -1253,6 +1371,7 @@ pub fn speak_string(text: String) {
     let text_c_string = CString::new(text);
 
     if let Ok(t) = text_c_string {
+        // SAFETY: `t` is NUL-terminated and outlives the call.
         unsafe {
             xplmutilities::XPLMSpeakString(t.as_ptr());
         }
@@ -1295,6 +1414,7 @@ impl crate::wrappers::xplmwrap_defs::VirtualKey {
 ///
 /// > This routine is equivalent to picking “reload scenery” from the developer menu.
 pub fn reload_scenery() {
+    // SAFETY: takes no arguments.
     unsafe {
         xplm_oxide_sys::xplm_utilities::XPLMReloadScenery();
     }
@@ -1307,6 +1427,7 @@ pub fn debug_string(text: &str) {
     let text_c_string = CString::new(text);
 
     if let Ok(t) = text_c_string {
+        // SAFETY: `t` is NUL-terminated and outlives the call.
         unsafe {
             xplmutilities::XPLMDebugString(t.as_ptr());
         }

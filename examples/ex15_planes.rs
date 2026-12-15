@@ -17,6 +17,20 @@
 //! - **Release AI aircraft**, **AI aircraft 1: load this aircraft**, **AI aircraft 1: disable AI**,
 //!   **Active aircraft: 2**.
 //!
+//! **Planes Example → Flight description** changes the current flight with the rest of the flight
+//! description, and logs the datarefs that show it worked:
+//!
+//! - **Failures: one of each timed mode** / **Failures: fix everything**: four systems failing at a
+//!   mean time, an exact time, a speed and an altitude (their failure datarefs become 1 to 4).
+//! - **Weapons: Sidewinder on hardpoint 0**: for the F-14 (or any aircraft with that hardpoint).
+//! - **AI aircraft: add a red-team one**: this aircraft again, as a combat AI aircraft.
+//! - **Incursion: arm** / **execute** / **clear**: an aircraft (this one) holding short of the
+//!   runway, then crossing it. In X-Plane 12.4.4 only arming had a visible effect (see
+//!   `Incursion`).
+//! - **Weather: storm here**: custom weather at the aircraft (a cumulonimbus layer, low pressure,
+//!   gusty turbulent wind). **Update flight: real weather** puts the weather back.
+//! - **Slung load: a wheel chock**: X-Plane's `chock_large.obj`, hung under the aircraft.
+//!
 //! X-Plane's messages are logged as they arrive (`planes: X-Plane says PlaneLoaded(1)`, …). Loading
 //! an aircraft makes X-Plane send them during the call, while the menu handler is still running;
 //! the crate delivers them just after it returns.
@@ -47,6 +61,26 @@ enum Action {
     ReleaseAiAircraft,
     /// Needs the access `TakeAiAircraft` gets.
     WithAccess(AccessAction),
+}
+
+/// What an item in the Flight description submenu does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DescriptionAction {
+    FailEachTimedMode,
+    FixEverything,
+    LoadSidewinder,
+    AddRedTeamAi,
+    Incursion(IncursionStep),
+    StormHere,
+    SlungLoad,
+}
+
+/// The three steps of a runway incursion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IncursionStep {
+    Arm,
+    Execute,
+    Clear,
 }
 
 /// The actions that need access to the AI aircraft.
@@ -90,6 +124,38 @@ const MENU: &[(&str, Action)] = &[
     ),
 ];
 
+/// The Flight description submenu, in order. It's a submenu so the main menu fits on a small
+/// screen.
+const DESCRIPTION_MENU: &[(&str, DescriptionAction)] = &[
+    (
+        "Failures: one of each timed mode",
+        DescriptionAction::FailEachTimedMode,
+    ),
+    ("Failures: fix everything", DescriptionAction::FixEverything),
+    (
+        "Weapons: Sidewinder on hardpoint 0",
+        DescriptionAction::LoadSidewinder,
+    ),
+    (
+        "AI aircraft: add a red-team one",
+        DescriptionAction::AddRedTeamAi,
+    ),
+    (
+        "Incursion: arm",
+        DescriptionAction::Incursion(IncursionStep::Arm),
+    ),
+    (
+        "Incursion: execute",
+        DescriptionAction::Incursion(IncursionStep::Execute),
+    ),
+    (
+        "Incursion: clear",
+        DescriptionAction::Incursion(IncursionStep::Clear),
+    ),
+    ("Weather: storm here", DescriptionAction::StormHere),
+    ("Slung load: a wheel chock", DescriptionAction::SlungLoad),
+];
+
 /// The plugin's state: its menu, and its access to the AI aircraft while it has it.
 #[xplm_plugin(
     name = "Planes Example",
@@ -103,6 +169,11 @@ pub struct PlanesExample {
     items: Vec<(MenuItemIndex, Action)>,
     /// Exclusive access to the AI aircraft. Dropping it gives access back.
     access: Option<PlanesAccess>,
+    /// The Flight description submenu, and each of its items' index and action. The submenu
+    /// has its own handler: a handler only gets the item's index, and each menu numbers its items
+    /// from 0.
+    description_menu: Option<Menu>,
+    description_items: Vec<(MenuItemIndex, DescriptionAction)>,
 }
 
 impl PlanesExample {
@@ -111,6 +182,21 @@ impl PlanesExample {
             menu: None,
             items: Vec::new(),
             access: None,
+            description_menu: None,
+            description_items: Vec::new(),
+        }
+    }
+
+    /// The Flight description submenu's handler.
+    fn on_description_item(&mut self, item: Option<MenuItemIndex>) {
+        let action = self
+            .description_items
+            .iter()
+            .find(|(index, _)| Some(*index) == item)
+            .map(|&(_, action)| action);
+        if let Some(action) = action {
+            log!("planes: {action:?}\n");
+            description::run(action);
         }
     }
 
@@ -234,7 +320,40 @@ impl PlanesExample {
                 Err(err) => log!("planes: could not add {name:?}: {err}\n"),
             }
         }
+        menu.append_separator();
+        self.add_description_menu(&mut menu);
         self.menu = Some(menu);
+    }
+
+    /// Add the Flight description submenu to `menu`.
+    fn add_description_menu(&mut self, menu: &mut Menu) {
+        const TITLE: &str = "Flight description";
+        let parent = match menu.append_item(TITLE) {
+            Ok(parent) => parent,
+            Err(err) => {
+                log!("planes: could not add {TITLE:?}: {err}\n");
+                return;
+            }
+        };
+        let mut submenu = match Menu::create_with_plugin_handler(
+            TITLE,
+            Some(menu.id()),
+            parent.as_raw(),
+            Self::on_description_item,
+        ) {
+            Ok(submenu) => submenu,
+            Err(err) => {
+                log!("planes: could not create {TITLE:?}: {err}\n");
+                return;
+            }
+        };
+        for &(name, action) in DESCRIPTION_MENU {
+            match submenu.append_item(name) {
+                Ok(index) => self.description_items.push((index, action)),
+                Err(err) => log!("planes: could not add {name:?}: {err}\n"),
+            }
+        }
+        self.description_menu = Some(submenu);
     }
 }
 
@@ -266,13 +385,17 @@ fn log_err<E: std::fmt::Display>(result: Result<(), E>) {
     }
 }
 
+/// A `double` dataref's value, if it exists.
+fn read_double(name: &str) -> Option<f64> {
+    DataRefDouble::find(name).ok().map(|dataref| dataref.get())
+}
+
 /// Place the user 600 m above where they are, flying at 60 m/s on their heading.
 fn place_in_air_here() {
-    let read = |name: &str| DataRefDouble::find(name).map(|dataref| dataref.get());
-    let (Ok(latitude), Ok(longitude), Ok(elevation)) = (
-        read("sim/flightmodel/position/latitude"),
-        read("sim/flightmodel/position/longitude"),
-        read("sim/flightmodel/position/elevation"),
+    let (Some(latitude), Some(longitude), Some(elevation)) = (
+        read_double("sim/flightmodel/position/latitude"),
+        read_double("sim/flightmodel/position/longitude"),
+        read_double("sim/flightmodel/position/elevation"),
     ) else {
         log!("planes: couldn't read the aircraft's position\n");
         return;
@@ -368,6 +491,8 @@ impl Plugin for PlanesExample {
 
     fn plugin_stop(&mut self) {
         self.access = None;
+        // The submenu before the menu it hangs from.
+        self.description_menu = None;
         self.menu = None;
     }
 
@@ -395,6 +520,189 @@ impl Plugin for PlanesExample {
                 msg.from
             );
             self.access = None;
+        }
+    }
+}
+
+/// The Flight description submenu's actions: each builds a `FlightUpdate` with one part of the
+/// flight description, sends it, and logs the datarefs that show whether X-Plane used it.
+mod description {
+    use xplm_oxide::prelude::*;
+
+    use super::{DescriptionAction, IncursionStep, log_err, read_double, this_aircraft};
+
+    pub fn run(action: DescriptionAction) {
+        match action {
+            DescriptionAction::FailEachTimedMode => fail_each_timed_mode(),
+            DescriptionAction::FixEverything => {
+                send_with(|update| {
+                    update.failures = Some(Failures::new(true));
+                });
+                log_failures();
+            }
+            DescriptionAction::LoadSidewinder => send_with(|update| {
+                update.weapons = vec![Weapon::new(0, "AIM_9M_Sidewinder.wpn")];
+            }),
+            DescriptionAction::AddRedTeamAi => add_red_team_ai(),
+            DescriptionAction::Incursion(step) => incursion(step),
+            DescriptionAction::StormHere => storm_here(),
+            DescriptionAction::SlungLoad => slung_load(),
+        }
+    }
+
+    /// Send an update with the fields `set` sets. `FlightUpdate` is `#[non_exhaustive]` (it gains
+    /// fields as the format grows), so it's built from `default()`, then changed.
+    fn send_with(set: impl FnOnce(&mut FlightUpdate)) {
+        let mut update = FlightUpdate::default();
+        set(&mut update);
+        send(&update);
+    }
+
+    /// Check an update, log its JSON, and send it.
+    fn send(update: &FlightUpdate) {
+        match update.to_json() {
+            Ok(json) => log!("planes: updating {json}\n"),
+            Err(err) => log!("planes: invalid update: {err}\n"),
+        }
+        log_err(update_flight(update));
+    }
+
+    /// The failures this example sets, each with its dataref.
+    const FAILURES: [(&str, &str); 4] = [
+        ("vasi", "sim/operation/failures/rel_vasi"),
+        ("rwy_lites", "sim/operation/failures/rel_rwy_lites"),
+        ("fuel_water", "sim/operation/failures/rel_fuel_water"),
+        ("door_open", "sim/operation/failures/rel_door_open"),
+    ];
+
+    /// Fix everything, then give four systems one timed mode each. The thresholds are far off,
+    /// so nothing fails yet; the datarefs show the modes (1 to 4).
+    fn fail_each_timed_mode() {
+        let modes = [
+            FailureMode::MeanTimeHours(1000.0),
+            FailureMode::ExactTimeHours(1000.0),
+            FailureMode::AtSpeedKnots(600.0),
+            FailureMode::AtAltitudeFeet(45_000.0),
+        ];
+        let mut failures = Failures::new(true);
+        failures.failures = FAILURES
+            .iter()
+            .zip(modes)
+            .map(|(&(name, _), mode)| Failure::new(name, mode))
+            .collect();
+        send_with(|update| {
+            update.failures = Some(failures);
+        });
+        log_failures();
+    }
+
+    fn log_failures() {
+        for (name, dataref) in FAILURES {
+            let mode = DataRefInt::find(dataref).ok().map(|dataref| dataref.get());
+            log!("planes:   failure {name}: {mode:?}\n");
+        }
+    }
+
+    fn add_red_team_ai() {
+        let Some(aircraft) = this_aircraft() else {
+            log!("planes: couldn't describe this aircraft\n");
+            return;
+        };
+        send_with(|update| {
+            update.ai_aircraft = vec![AiAircraft::new(aircraft, AiMission::CombatRed)];
+        });
+        super::log_aircraft();
+    }
+
+    fn incursion(step: IncursionStep) {
+        let incursion = match (step, this_aircraft()) {
+            (IncursionStep::Clear, _) => Incursion::Clear,
+            (IncursionStep::Arm, Some(aircraft)) => Incursion::RunwayArm(aircraft),
+            (IncursionStep::Execute, Some(aircraft)) => Incursion::RunwayExecute(aircraft),
+            (_, None) => {
+                log!("planes: couldn't describe this aircraft\n");
+                return;
+            }
+        };
+        send_with(|update| {
+            update.incursion = Some(incursion);
+        });
+        // Arming loads the incursion aircraft into an AI slot, holding short of the runway.
+        super::log_aircraft();
+    }
+
+    /// A storm defined at the aircraft: 5 km visibility, 995 mbar, a cumulonimbus layer and a
+    /// gusty, turbulent wind.
+    fn storm_here() {
+        let (Some(latitude), Some(longitude)) = (
+            read_double("sim/flightmodel/position/latitude"),
+            read_double("sim/flightmodel/position/longitude"),
+        ) else {
+            log!("planes: couldn't read the aircraft's position\n");
+            return;
+        };
+        let mut storm = CustomWeather::new(latitude, longitude, 0.0, 5.0);
+        storm.altimeter_mbar = Some(995.0);
+        storm.precipitation_ratio = Some(0.6);
+        storm.clouds.push(FlightCloudLayer::new(
+            CloudType::Cumulonimbus,
+            0.6,
+            3000.0,
+            30_000.0,
+        ));
+        let mut wind = FlightWindLayer::new(2000.0, 20.0, 250.0);
+        wind.gust_increase_kt = Some(10.0);
+        wind.turbulence_ratio = Some(0.5);
+        storm.wind.push(wind);
+        let mut scenario = WeatherScenario::new(WeatherDefinition::Custom(storm));
+        scenario.terrain = TerrainState::MediumWet;
+        send_with(|update| {
+            update.weather = Some(FlightWeather::Scenario(scenario));
+        });
+        // Expected: about 99500 Pa, cloud type 3 (cumulonimbus) in layer 0, and turbulence 0.5.
+        log_dataref("sim/weather/region/sealevel_pressure_pas", 0);
+        log_dataref("sim/weather/region/cloud_type", 3);
+        log_dataref("sim/weather/region/turbulence", 3);
+    }
+
+    /// Hang X-Plane's large wheel chock under the aircraft, keeping the current payload and fuel
+    /// (X-Plane needs both lists with any weight change).
+    fn slung_load() {
+        let nine = |name: &str| {
+            DataRefFloatArray::find(name).map_or_else(
+                |_| Vec::new(),
+                |dataref| dataref.get(0, 9).into_iter().map(f64::from).collect(),
+            )
+        };
+        let mut weight = FlightWeight::new(
+            nine("sim/flightmodel/weight/m_stations"),
+            nine("sim/flightmodel/weight/m_fuel"),
+        );
+        // Relative to the X-Plane folder, like the aircraft paths.
+        weight.slung_load = Some(SlungLoad::new(
+            "Resources/default scenery/sim objects/chocks/chock_large.obj",
+            200.0,
+        ));
+        send_with(|update| {
+            update.weight = Some(weight);
+        });
+        // The load's bounding box: all zeros if X-Plane didn't load the object.
+        log_dataref("sim/flightmodel/misc/slung_load_max_xyz", 3);
+    }
+
+    /// Log a dataref: a float array's first `count` values, or (with `count` 0) a single int or
+    /// float.
+    fn log_dataref(name: &str, count: usize) {
+        if count > 0 {
+            let values = DataRefFloatArray::find(name)
+                .ok()
+                .map(|dataref| dataref.get(0, count));
+            log!("planes:   {name}: {values:?}\n");
+        } else if let Ok(dataref) = DataRefInt::find(name) {
+            log!("planes:   {name}: {}\n", dataref.get());
+        } else {
+            let value = DataRefFloat::find(name).ok().map(|dataref| dataref.get());
+            log!("planes:   {name}: {value:?}\n");
         }
     }
 }

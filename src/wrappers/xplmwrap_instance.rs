@@ -24,6 +24,11 @@
 //!
 //! - Call [`Instance::set_position`] from a flight loop or another non-drawing callback, **never
 //!   from a drawing callback** (the SDK says the result is undefined).
+//! - Create and drop instances **outside an after-flight-model flight loop**: from a
+//!   `FlightLoopPhase::BeforeFlightModel` flight loop, a command or menu handler, or plugin start
+//!   or enable. X-Plane 12.4.4 logs "created an instance … during a post-flightloop callback.
+//!   This is discouraged - please update the plugin to create and destroy instances
+//!   pre-flightloop" when one is created after the flight model.
 //! - Instanced objects can't have manipulators or `ATTR_hard`, nor anything else that needs the
 //!   object to be part of a DSF or an aircraft (solid walls, cockpit textures, draped geometry).
 //! - An instance keeps its own reference to its object, so the [`ObjectRef`] may be dropped once

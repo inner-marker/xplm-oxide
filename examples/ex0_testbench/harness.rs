@@ -86,8 +86,9 @@ pub trait AsyncTest {
 /// Runs a closure once, in a before-flight-model flight loop on the next frame, and keeps its
 /// result for an async test to poll.
 ///
-/// Some SDK calls (starting a flight, reading or setting the weather) are only allowed there, and
-/// the runner's own flight loop is after the flight model.
+/// Some SDK calls (starting a flight, reading or setting the weather) are only allowed there. The
+/// runner's own flight loop is before the flight model too, but these tests keep their own loop
+/// so they don't depend on the runner's phase.
 pub struct OnceBeforeFlightModel<T> {
     _flight_loop: xplm_oxide::prelude::FlightLoop,
     result: std::rc::Rc<RefCell<Option<T>>>,

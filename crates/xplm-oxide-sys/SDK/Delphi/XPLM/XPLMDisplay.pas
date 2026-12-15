@@ -7,7 +7,10 @@ UNIT XPLMDisplay;
 INTERFACE
 {
    This API provides the basic hooks to draw in X-Plane and create user
-   interface. All X-Plane drawing is done in OpenGL. The X-Plane plug-in
+   interface. A window or avionics device has a content type
+   (XPLMWindowContentType) that tells how it is drawn: with OpenGL, with the
+   panel graphics APIs (XPLMPanelGraphics), or as a web page. Direct drawing
+   callbacks always use OpenGL. For OpenGL drawing, the X-Plane plug-in
    manager takes care of properly setting up the OpenGL context and matrices. 
    You do not decide when in your code's execution to draw; X-Plane tells you
    (via callbacks) when it is ready to have your plugin draw.
@@ -84,7 +87,8 @@ INTERFACE
 
 USES
     XPLMDefs, XPLMUtilities, XPLMScenery;
-   {$A4}
+   {$A8}
+   {$Z4}
 
 TYPE
    XPLMChar   = AnsiChar;
@@ -186,12 +190,18 @@ TYPE
 {$ENDIF XPLM_DEPRECATED}
  
 {$IFDEF XPLM302}
+{$IF defined(XPLM_DEPRECATED)}
+     ,
+{$ENDIF}
      { A chance to do modern 3D drawing.                                          }
-     ,xplm_Phase_Modern3D                      = 31
+      xplm_Phase_Modern3D                      = 31
 {$ENDIF XPLM302}
  
+{$IF defined(XPLM302) or defined(XPLM_DEPRECATED)}
+     ,
+{$ENDIF}
      { This is the first phase where you can draw in 2-d.                         }
-     ,xplm_Phase_FirstCockpit                  = 35
+      xplm_Phase_FirstCockpit                  = 35
  
      { The non-moving parts of the aircraft panel.                                }
      ,xplm_Phase_Panel                         = 40
@@ -609,10 +619,15 @@ TYPE
     
     This routine registers your callbacks for a built-in device. This returns a
     handle. If the returned handle is NULL, there was a problem interpreting
-    your input, most likely the struct size was wrong for your SDK version. If
-    the returned handle is not NULL, your callbacks will be called according to
-    schedule as long as your plugin is not deactivated, or unloaded, or you
-    call XPLMUnregisterAvionicsCallbacks().
+    your input, most likely the struct size was wrong for your SDK version, or
+    you have already customized this device. If the returned handle is not
+    NULL, your callbacks will be called according to schedule as long as your
+    plugin is not deactivated, or unloaded, or you call
+    XPLMUnregisterAvionicsCallbacks().
+    
+    Other plugins may customize the same device; each plugin's callbacks are
+    called. If you already have a handle for the device from
+    XPLMGetAvionicsHandle(), you get that same handle back.
     
     Note that you cannot register new callbacks for a device that is not a
     built-in one (for example a device that you have created, or a device
@@ -632,6 +647,12 @@ TYPE
     touchscreen calls to a device, but want to interact with its popup
     programmatically. This is equivalent to calling
     XPLMRegisterAvionicsCallbackEx() with NULL for all callbacks.
+    
+    The handle is yours: every plugin gets its own handle for a device, and you
+    get the same one each time you call this. It stays valid until your plugin
+    is unloaded, whatever other plugins do with the device. Only your plugin
+    may use it: another plugin passing it to the Avionics Device API gets an
+    error.
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    FUNCTION XPLMGetAvionicsHandle(
@@ -643,7 +664,8 @@ TYPE
     
     This routine unregisters your callbacks for a built-in device. You should
     only call this for handles you acquired from
-    XPLMRegisterAvionicsCallbacksEx(). They will no longer be called.
+    XPLMRegisterAvionicsCallbacksEx(). They will no longer be called. The
+    handle stays valid, as if you had got it from XPLMGetAvionicsHandle().
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    PROCEDURE XPLMUnregisterAvionicsCallbacks(
@@ -887,7 +909,8 @@ TYPE
     
                 When you are done with the device, and at least before your
                 plugin is unloaded, you should destroy the device using
-                XPLMDestroyAvionics().
+                XPLMDestroyAvionics(). Only your plugin may use the returned
+                handle.
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    FUNCTION XPLMCreateAvionicsEx(
@@ -964,8 +987,17 @@ TYPE
     
     Handler invoked when the page in a browser-content-type avionics device
     calls xplane.<name>(arg). You receive the device, the argument serialised
-    as a JSON string, and your refcon; return a JSON string (or NULL) that the
-    JS Promise resolves to.
+    as a JSON string, and your refcon. Return the JSON the JS Promise resolves
+    to, and return it through XPLMReturnString: `return
+    XPLMReturnString(json);`.
+    
+    Returning NULL, or any pointer that did not come from XPLMReturnString (a
+    string literal, a static buffer, a std::string's c_str()), is a plugin
+    error: X-Plane reports it to your error callback (see XPLMSetErrorCallback)
+    and Log.txt, drops the result, and the Promise resolves to null. A string
+    that is not valid JSON is reported the same way. To resolve the Promise to
+    null on purpose, return XPLMReturnString("null"). From Lua, return the JSON
+    string itself; the Lua bindings pass it through XPLMReturnString for you.
    }
 TYPE
      XPLMAvionicsBrowserCallback_f = FUNCTION(
@@ -981,9 +1013,10 @@ TYPE
     Registers a callback that the page running in a browser-content-type
     avionics device can invoke as xplane.<inName>(arg). The JS call returns a
     Promise that resolves to the value your XPLMAvionicsBrowserCallback_f
-    returns (parsed as JSON). Registering the same name again replaces the
-    previous callback. Each device has its own independent xplane.* namespace.
-    Has no effect on non-browser devices.
+    returns (parsed as JSON). A name can only be registered once per device:
+    registering it again is reported to your error callback and ignored, and
+    the first registration stays. Each device has its own independent xplane.*
+    namespace. Has no effect on non-browser devices.
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    PROCEDURE XPLMAvionicsAddBrowserFunction(
@@ -1272,7 +1305,13 @@ TYPE
     XPLMTakeAvionicsKeyboardFocus
     
     This routine gives keyboard focus to the popup window of a custom cockpit
-    device, if it is visible.
+    device, if it is visible. If the popup is not visible, the device does not
+    get focus.
+    
+    Pass NULL to take keyboard focus away from the cockpit device that has it,
+    so that keystrokes go to X-Plane again. Use this, not
+    XPLMTakeKeyboardFocus(0): XPLMTakeKeyboardFocus controls the focus of
+    plugin windows only, and does not release a cockpit device.
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    PROCEDURE XPLMTakeAvionicsKeyboardFocus(
@@ -1285,7 +1324,7 @@ TYPE
     XPLMHasAvionicsKeyboardFocus
     
     Returns true (1) if the popup window for a cockpit device has keyboard
-    focus.
+    focus. To release the focus, call XPLMTakeAvionicsKeyboardFocus(NULL).
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    FUNCTION XPLMHasAvionicsKeyboardFocus(
@@ -1918,8 +1957,16 @@ TYPE
     
     Handler invoked when the page in a browser-content-type window calls
     xplane.<name>(arg). You receive the window, the argument serialised as a
-    JSON string, and your refcon; return a JSON string (or NULL) that the JS
-    Promise resolves to.
+    JSON string, and your refcon. Return the JSON the JS Promise resolves to,
+    and return it through XPLMReturnString: `return XPLMReturnString(json);`.
+    
+    Returning NULL, or any pointer that did not come from XPLMReturnString (a
+    string literal, a static buffer, a std::string's c_str()), is a plugin
+    error: X-Plane reports it to your error callback (see XPLMSetErrorCallback)
+    and Log.txt, drops the result, and the Promise resolves to null. A string
+    that is not valid JSON is reported the same way. To resolve the Promise to
+    null on purpose, return XPLMReturnString("null"). From Lua, return the JSON
+    string itself; the Lua bindings pass it through XPLMReturnString for you.
    }
 TYPE
      XPLMBrowserCallback_f = FUNCTION(
@@ -1937,9 +1984,10 @@ TYPE
     resolves to the value your `XPLMBrowserCallback_f` returns (parsed as JSON
     -- see that callback's desc for the contract).
     
-    Multiple registrations against the same name on the same window overwrite
-    each other. Each window has its own independent `xplane.*` namespace;
-    functions registered on window A are not callable from window B.
+    A name can only be registered once per window: registering it again is
+    reported to your error callback and ignored, and the first registration
+    stays. Each window has its own independent `xplane.*` namespace; functions
+    registered on window A are not callable from window B.
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    PROCEDURE XPLMWindowAddBrowserFunction(
@@ -2523,6 +2571,9 @@ TYPE
     sent to that window.  Pass a window ID of 0 to remove keyboard focus from
     any plugin-created windows and instead pass keyboard strokes directly to
     X-Plane.
+    
+    This routine does not change the keyboard focus of a cockpit device's
+    popup. To release that focus, call XPLMTakeAvionicsKeyboardFocus(NULL).
    }
     { NOT thread-safe. Use ONLY from the main thread, in callbacks.                 }
    PROCEDURE XPLMTakeKeyboardFocus(
@@ -2548,6 +2599,9 @@ TYPE
     Windows are brought to the front automatically when they are created.
     Beyond that, you should make sure you are front before handling mouse
     clicks.
+    
+    You may only bring your own windows to the front; passing another plugin's
+    window reports an error and does nothing.
     
     Note that this only brings your window to the front of its layer
     (XPLMWindowLayer). Thus, if you have a window in the floating window layer

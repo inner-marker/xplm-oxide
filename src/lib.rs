@@ -11,7 +11,7 @@
 //! | --- | --- | --- |
 //! | `xplm410` | on | Wrappers new in XPLM 4.1 (X-Plane 12.1.0): the FMS flight plan functions. |
 //! | `xplm420` | on | XPLM 4.2 (X-Plane 12.3.0): double-precision instance positions, instance auto-shift, the extra cursors, setting the weather (`update_weather`) and the layered fields of `WeatherInfo`. Turns on `xplm410`. |
-//! | `xplm430` | on | XPLM 4.3 (X-Plane 12.4.0): `init_flight` / `update_flight` from a typed `Flight` description (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. |
+//! | `xplm430` | on | XPLM 4.3 (X-Plane 12.4.0): `init_flight` / `update_flight` from a typed `Flight` description, or from raw JSON (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. |
 //! | `xplm440` | on | XPLM 4.4 (X-Plane 12.4.4): Panel Graphics, `Window`, multi-object instances and coordinate spaces, `get_modifier_keys`, `reload_this_plugin`. Turns on `xplm430`. |
 //! | `imgui` | off | Dear `ImGui` windows in X-Plane: `ImguiWindow` in the `xplm_oxide::imgui` module with fonts, style and input; see `examples/ex11_imgui.rs`. Turns on `xplm440`. Builds Dear `ImGui`'s C++ source, so it needs a C++ compiler. |
 //!

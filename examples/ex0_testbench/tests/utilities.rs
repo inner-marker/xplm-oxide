@@ -1,6 +1,6 @@
 //! Tests for `xplmwrap_utilities`.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::task::Poll;
@@ -24,8 +24,11 @@ pub fn cases() -> Vec<TestCase> {
         unknown_command_is_an_error,
         custom_command_handler_fires,
         panicking_command_handler_is_caught,
+        command_handler_dropped_in_its_own_callback_stops,
+        reentrant_command_handler_is_passed_on,
         battery_toggle_changes_dataref async(3),
         virtual_key_description_is_readable,
+        pro_license_status_is_settled,
     )
 }
 
@@ -265,6 +268,81 @@ fn panicking_command_handler_is_caught() -> TestResult {
     Ok(())
 }
 
+/// A command handler that drops its own handle, then keeps using its captured values.
+///
+/// Freeing the closure while it runs would be a use-after-free: the library leaks its state
+/// instead (one "`CommandHandler` dropped inside its own callback" line in `Log.txt` is expected),
+/// and the handler isn't called for the command's end phase.
+fn command_handler_dropped_in_its_own_callback_stops() -> TestResult {
+    let command = check_ok!(Command::create(
+        "xplm_oxide/testbench/self_dropping_command",
+        "xplm-oxide test bench command whose handler drops itself"
+    ));
+    let slot: Rc<RefCell<Option<CommandHandler>>> = Rc::new(RefCell::new(None));
+    let calls = Rc::new(Cell::new(0_u32));
+    let handler_slot = Rc::clone(&slot);
+    let handler_calls = Rc::clone(&calls);
+    let handler = command.register_handler(true, move |_phase| {
+        let own_handle = handler_slot.borrow_mut().take();
+        drop(own_handle);
+        // Uses the closure's captures after the drop: freed memory, before the fix.
+        handler_calls.set(handler_calls.get().saturating_add(1));
+        CommandHandlerResult::Consume
+    });
+    *slot.borrow_mut() = Some(handler);
+
+    command.once(); // begin (the handler drops itself), then end (no handler left)
+
+    check!(
+        slot.borrow().is_none(),
+        "the handler didn't drop its handle"
+    );
+    check_eq!(calls.get(), 1);
+    Ok(())
+}
+
+/// A command handler that runs its own command: X-Plane calls the handler again while it's
+/// running. The inner calls can't borrow the closure a second time, so they're passed on to
+/// X-Plane, and only the outer phases reach the closure, in order.
+///
+/// `Command::once` sends three phases, begin, one continue and end (seen in-sim: plan 31's first
+/// run), so three "command handler called while it's already running" lines in `Log.txt` are
+/// expected, one per inner phase.
+fn reentrant_command_handler_is_passed_on() -> TestResult {
+    const NAME: &str = "xplm_oxide/testbench/reentrant_command";
+    let command = check_ok!(Command::create(
+        NAME,
+        "xplm-oxide test bench command whose handler runs it again"
+    ));
+    // Every phase that reaches the closure. An inner call getting through would show up as a
+    // second `Begin` (or an extra phase) between the outer ones.
+    let phases: Rc<RefCell<Vec<CommandPhase>>> = Rc::new(RefCell::new(Vec::new()));
+    let handler_phases = Rc::clone(&phases);
+    let handler = command.register_handler(true, move |phase| {
+        handler_phases.borrow_mut().push(phase);
+        if phase == CommandPhase::Begin
+            && let Ok(again) = Command::find(NAME)
+        {
+            again.once(); // re-enters this handler, for each of its phases
+        }
+        CommandHandlerResult::Consume
+    });
+
+    command.once();
+    drop(handler);
+
+    let seen = phases.borrow().clone();
+    check_eq!(
+        seen,
+        vec![
+            CommandPhase::Begin,
+            CommandPhase::Continue,
+            CommandPhase::End
+        ]
+    );
+    Ok(())
+}
+
 /// `VirtualKey::description` returns X-Plane's name for a key. The exact names depend on the
 /// platform and keyboard layout, so the test only checks they're there, and logs a few.
 fn virtual_key_description_is_readable() -> TestResult {
@@ -280,5 +358,20 @@ fn virtual_key_description_is_readable() -> TestResult {
         log!("[testbench] virtual key {key:?} describes as {description:?}\n");
         check!(description.is_some(), "{key:?} has no description");
     }
+    Ok(())
+}
+
+/// The test bench runs from its menu, long after start-up, so X-Plane's licence check has
+/// finished: the status is a known value other than `Unknown`.
+fn pro_license_status_is_settled() -> TestResult {
+    let status = get_pro_license_status();
+    log!("testbench: Pro licence status is {status:?}\n");
+    check!(
+        matches!(
+            status,
+            Some(ProLicenseStatus::NotLicensed | ProLicenseStatus::Licensed)
+        ),
+        "expected a settled Pro licence status, got {status:?}"
+    );
     Ok(())
 }
