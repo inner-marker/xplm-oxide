@@ -625,9 +625,11 @@ impl TransformScope {
     /// drawing inside its draw callback uses top-left coordinates: x to the right, y **downward**,
     /// from (0, 0) to (width, height). This is the layout Dear `ImGui` produces.
     ///
-    /// Use it around [`draw_calls`]: despite the SDK header, X-Plane draws mesh positions and clip
-    /// rectangles in the current panel coordinates (Y up), without flipping them (found in the sim).
-    /// Inside this scope, `ImGui`'s positions and clip rectangles can be passed through unchanged.
+    /// Use it around [`draw_calls`]: X-Plane draws mesh positions and clip rectangles in the
+    /// current panel coordinates (Y up), without flipping them, so Dear `ImGui`'s top-left data
+    /// needs this transform. (This is the setup the SDK 4.4.0-r2 header describes; the earlier
+    /// beta header said X-Plane flipped Y itself.) Inside this scope, `ImGui`'s positions and clip
+    /// rectangles can be passed through unchanged.
     /// Text drawn here would be upside down; draw text in a [`window_local`](Self::window_local)
     /// scope instead.
     #[must_use = "the transform is popped as soon as the scope is dropped"]
@@ -1408,6 +1410,15 @@ fn raw_map_overrides(values: &MapOverrides) -> xplmpg::XPLMMapCustomData_t {
 /// It starts loading terrain at once, and drawing does nothing until the tiles are ready. Draw your
 /// own symbols on top, placed with [`project`](Self::project). The SDK says to draw it from an
 /// avionics drawing callback. Create and drop it outside draw callbacks. Main thread only.
+///
+/// **Colours:** the topography, EGPWS and NEXRAD layers take their colours from PNG "colour
+/// stripes" that the user's aircraft can replace with files of the same name in its
+/// `cockpit/EFIS/` folder: `g1000_land.png` ([`TOPO`](MapDisplayLayers::TOPO)), `EGPWS.png`
+/// ([`EGPWS`](MapDisplayLayers::EGPWS)) and `NEXRAD.png` ([`NEXRAD`](MapDisplayLayers::NEXRAD),
+/// which must have alpha). Otherwise X-Plane uses its own, in `Resources/bitmaps/world/maps/`;
+/// copy those as templates, keeping their size. No other layer's colours can be changed. X-Plane
+/// reads the stripes once, from the user's aircraft at the time [`new`](Self::new) runs: to pick up
+/// another aircraft's, drop the display and create a new one.
 #[derive(Debug)]
 pub struct MapDisplay {
     handle: xplmpg::XPLMMapDisplayRef,
@@ -2692,8 +2703,10 @@ pub struct Mesh<'a> {
 }
 
 /// A draw call's clip rectangle, in the same coordinates as the mesh's positions: inside
-/// [`TransformScope::window_top_left`], top-left window coordinates. X-Plane accepts `top` and
-/// `bottom` in either order (found in the sim). An empty rectangle draws nothing.
+/// [`TransformScope::window_top_left`], top-left window coordinates. It is two opposite corners,
+/// so `top` and `bottom` may come in either order (Dear `ImGui`'s `ClipRect` as it is). X-Plane
+/// intersects it with the scissor already in force (e.g. a [`ScissorScope`]), so a draw call can
+/// narrow the clip but never escape it. An empty rectangle draws nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ClipRect {
     /// Left edge.
@@ -2862,11 +2875,14 @@ fn check_draw_calls(
 /// layout matches Dear `ImGui`'s `ImDrawData` exactly. Only inside a Panel Graphics window's draw
 /// callback.
 ///
-/// **Coordinates:** the SDK header says positions and clip rectangles are window-local with a
-/// top-left origin, and that X-Plane flips Y. In the sim (X-Plane 12.4.4), they are drawn in the
-/// current panel coordinates instead: Y up, relative to the current transform (the desktop's
-/// bottom-left with none). Call it inside [`TransformScope::window_top_left`] to pass Dear
-/// `ImGui`'s top-left data through unchanged. See `docs/laminar-report-xplmdrawcalls.md`.
+/// **Coordinates:** positions and clip rectangles are in the current panel coordinates: Y up,
+/// relative to the current transform (the desktop's bottom-left with none). Nothing is translated
+/// or flipped. Call it inside [`TransformScope::window_top_left`] to pass Dear `ImGui`'s top-left
+/// data through unchanged. (The SDK 4.4.0-r2 header says the same; the beta header said X-Plane
+/// flipped Y, see SDK discrepancy 1 in `docs/sdk-discrepancies.md`.) Each clip rectangle is
+/// intersected with the scissor in force.
+///
+/// Works in a Panel Graphics draw callback, or while recording a [`RetainedRecorder`] anywhere.
 ///
 /// The scissor state is saved and restored around the call. Everything is validated first, so a bad mesh is refused
 /// instead of being drawn; checking every index is a linear scan, which is cheap at `ImGui`'s

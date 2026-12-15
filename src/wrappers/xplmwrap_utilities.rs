@@ -132,6 +132,9 @@ pub enum DataFileAction<'a> {
 /// Returns a [`NulError`] if the path contains a NUL byte.
 ///
 /// X-Plane's own result is not checked yet, so a file that fails to load is not reported as an error.
+///
+/// Loading a situation or a replay changes the flight, so don't do it from a flight loop in the
+/// after-flight-model phase (the SDK says so); a menu or command handler is fine.
 pub fn load_data_file(action: DataFileAction) -> Result<(), NulError> {
     match action {
         DataFileAction::LoadSituation(path) => {

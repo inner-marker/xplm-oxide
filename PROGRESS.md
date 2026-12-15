@@ -260,8 +260,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMAvionicsSetURL | 🆕 |
 | | XPLMAvionicsRefresh | 🆕 |
 | | XPLMAvionicsInjectScript | 🆕 |
-| | XPLMAvionicsBrowserCallback_f | 🆕 |
-| | XPLMAvionicsAddBrowserFunction | 🆕 |
+| | XPLMAvionicsBrowserCallback_f | 🆕 Not wrapped. SDK 4.4.0-r2 contract: return the JSON through `XPLMReturnString` (NULL, any other pointer, or invalid JSON is a plugin error and the Promise resolves to null; return `"null"` for null) |
+| | XPLMAvionicsAddBrowserFunction | 🆕 Not wrapped. SDK 4.4.0-r2: a name registers once per device; registering it again is reported and ignored (the first stays) |
 | ✅ | XPLMSetObjectAvionics | 🆕 `AvionicsDevice::bind_object` (the device keeps the `ObjectRef` loaded while bound; clicks need `ATTR_manip_device` in the OBJ, see `ex22_avionics`) |
 | ✅ | XPLMClearObjectAvionics | 🆕 `AvionicsDevice::unbind_object` (gives the `ObjectRef` back) |
 | ✅ | XPLMIsAvionicsBound | `AvionicsRef::is_bound` |
@@ -307,8 +307,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | | XPLMWindowSetURL | 🆕 |
 | | XPLMWindowRefresh | 🆕 |
 | | XPLMWindowInjectScript | 🆕 |
-| | XPLMBrowserCallback_f | 🆕 |
-| | XPLMWindowAddBrowserFunction | 🆕 |
+| | XPLMBrowserCallback_f | 🆕 Not wrapped. SDK 4.4.0-r2 contract: return the JSON through `XPLMReturnString` (NULL, any other pointer, or invalid JSON is a plugin error and the Promise resolves to null; return `"null"` for null) |
+| | XPLMWindowAddBrowserFunction | 🆕 Not wrapped. SDK 4.4.0-r2: a name registers once per window; registering it again is reported and ignored (the first stays) |
 | ✅ | XPLMGetScreenSize | `get_screen_size() -> (i32, i32)`, the main window in pixels |
 | ✅ | XPLMGetScreenBoundsGlobal | `get_screen_bounds_global() -> Rect` |
 | ✅ | XPLMReceiveMonitorBoundsGlobal_f | internal; collected into `monitors_global()` |
@@ -940,6 +940,7 @@ Here is the API for working with features.
 | ✅ | XPLMGetDirectoryContents | |
 | ✅ | XPLMLoadDataFile | |
 | ✅ | XPLMSaveDataFile | |
+| | XPLMReturnString | 🆕 Not wrapped: only browser callbacks (not wrapped) return strings. Once per callback; NULL is an error; calling it outside a string-returning callback is a fatal plugin error |
 
 #### X-PLANE MISC
 

@@ -12,7 +12,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 | # | API | Kind | Status | Worth reporting |
 |---|---|---|---|---|
-| 1 | `XPLMDrawCalls` | Header wrong | Confirmed | Yes: [full report written](laminar-report-xplmdrawcalls.md) |
+| 1 | `XPLMDrawCalls` | Header wrong | Fixed in SDK 4.4.0-r2 | No ([report](laminar-report-xplmdrawcalls.md) not needed) |
 | 2 | `XPLMGetVersions` on 12.4.0 | Wrong value | Confirmed | Yes (fixed in 12.4.1; an erratum note would help) |
 | 3 | `XPLMUnshareData` | Header wrong | Confirmed | Yes |
 | 4 | `XPLMShareData` / `XPLMDataChanged_f` | Header contradicts itself | Confirmed | Yes |
@@ -24,7 +24,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 10 | `XPLMSendMessageToPlugin` | Undocumented | Confirmed | Maybe (docs) |
 | 11 | `XPLMAppendMenuSeparator` | Undocumented | Confirmed | Yes (docs) |
 | 12 | Mouse wheel and modifiers in windows | Missing events | Confirmed | Yes |
-| 13 | Panel Graphics origin in a window | Undocumented | Confirmed | Yes (docs) |
+| 13 | Panel Graphics origin in a window | Undocumented (hinted at in 4.4.0-r2) | Confirmed | Yes (docs) |
 | 14 | `XPLMWeatherInfo_t` fields | Ambiguous | Open | Yes (docs) |
 | 15 | `XPLMAcquirePlanes` model list | Ignored | Confirmed | Yes |
 | 16 | `XPUFixedLayout` | Undocumented | Confirmed | Yes (docs) |
@@ -44,7 +44,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 03](sub-plans/archive/03-imgui-drawing.md), the `ImguiWindow` renderer.
 
-**Status:** confirmed. Written up, with a C reproduction, in [laminar-report-xplmdrawcalls.md](laminar-report-xplmdrawcalls.md).
+**Status:** fixed in the header by SDK 4.4.0-r2 (11/6/2026), which now describes what we saw: "positions and scissors are in panel coordinates under the current transform … Nothing is translated or flipped for you", with the translate-and-flip setup to use. It also says each draw call's scissor is intersected with the one in force. The [report](laminar-report-xplmdrawcalls.md) was never sent and isn't needed. Behaviour unchanged, so the crate's code stays as it is ([plan 32](sub-plans/32-sdk-440-r2.md)).
 
 ## 2. X-Plane 12.4.0 reports XPLM 4.2.1
 
@@ -172,7 +172,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 01](sub-plans/archive/01-testbench.md), phase 3.
 
-**Status:** confirmed. Related to entry 1.
+**Status:** confirmed. Related to entry 1. SDK 4.4.0-r2's IMGUI section now shows the window translate (`XPLMTransformTranslate(left, top)` from `XPLMGetWindowGeometry`), which implies the desktop origin, but the general "panel coordinates" text still doesn't say where the origin is in a window. Still worth a docs report.
 
 ## 14. `XPLMWeatherInfo_t` fields
 

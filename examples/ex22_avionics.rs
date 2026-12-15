@@ -23,7 +23,9 @@
 //! - The bezel has **−** and **+** buttons under the screen that change the counter; the cursor
 //!   becomes a hand over them. The mouse wheel over the screen changes it too.
 //! - A right click on the screen logs its position, in screen texels.
-//! - **Device: take keyboard focus**, then type: the keys appear on the screen.
+//! - **Device: take keyboard focus**, then type: the keys appear on the screen. **Device: give
+//!   the keyboard back to X-Plane** releases it (`release_avionics_keyboard_focus`;
+//!   `release_keyboard_focus` only covers plugin windows).
 //! - **Device: pop out**, and **Device: back into X-Plane**. The SDK has no call to bring a
 //!   popped-out device back; hiding its pop-up and showing it again does. (Setting its geometry
 //!   doesn't: it only moves the pop-up within X-Plane.)
@@ -93,6 +95,7 @@ enum Action {
     PopOut,
     BackIn,
     TakeKeyboardFocus,
+    ReleaseKeyboardFocus,
     ToggleVr,
     LogDevice,
     ToggleScreen,
@@ -113,6 +116,10 @@ const MENU: &[(&str, Action)] = &[
         Action::BackIn,
     ),
     ("Device: take keyboard focus", Action::TakeKeyboardFocus),
+    (
+        "Device: give the keyboard back to X-Plane",
+        Action::ReleaseKeyboardFocus,
+    ),
     ("Device: VR (on or off)", Action::ToggleVr),
     ("Device: log its state", Action::LogDevice),
     (
@@ -206,6 +213,7 @@ impl AvionicsExample {
             | Action::PopOut
             | Action::BackIn
             | Action::TakeKeyboardFocus
+            | Action::ReleaseKeyboardFocus
             | Action::ToggleVr
             | Action::LogDevice => match self.device.as_ref() {
                 Some(device) => run_on_device(device, action),
@@ -285,6 +293,14 @@ fn run_on_device(device: &AvionicsDevice, action: Action) {
         Action::TakeKeyboardFocus => {
             device.take_keyboard_focus();
             log!("ex22: keyboard focus: {}\n", device.has_keyboard_focus());
+        }
+        Action::ReleaseKeyboardFocus => {
+            // Releases whichever cockpit device has the keyboard; this one should lose it.
+            release_avionics_keyboard_focus();
+            log!(
+                "ex22: keyboard released; device focus: {}\n",
+                device.has_keyboard_focus()
+            );
         }
         Action::ToggleVr => {
             device.set_mapped_to_vr(!device.is_mapped_to_vr());

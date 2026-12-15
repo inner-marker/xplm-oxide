@@ -2,7 +2,7 @@
 
 A note to report to Laminar Research (X-Plane SDK) about the 4.4.0 IMGUI helpers. Sections 1–7 and 9 are written to be pasted into a bug report more or less as they are. Section 8 is a related, secondary point, and section 10 is for this project only. Nothing has been sent yet.
 
-Status: **not yet reported.** All findings are in, including the scissor behaviour (section 7).
+Status: **no longer needed.** SDK 4.4.0-r2 (11/6/2026) rewrote the header's IMGUI section to match what this report found: positions and scissors are in panel coordinates under the current transform, nothing is flipped, and the draw call's scissor is intersected with the one in force. Kept for history; never sent. (Was: not yet reported; all findings in, including the scissor behaviour, section 7.)
 
 ---
 

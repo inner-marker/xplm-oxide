@@ -40,6 +40,11 @@ pub enum FlightLoopPhase {
     /// Run callback before X-Plane integrates the flight model.
     BeforeFlightModel,
     /// Run callback after X-Plane integrates the flight model.
+    ///
+    /// Don't start or change the flight from here (`init_flight`, `update_flight`,
+    /// `set_users_aircraft`, `place_user_at_airport`, `place_user_at_location`, or
+    /// `load_data_file` with a situation or replay): the SDK says to use
+    /// [`BeforeFlightModel`](Self::BeforeFlightModel) for those.
     AfterFlightModel,
 }
 

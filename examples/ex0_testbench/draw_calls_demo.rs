@@ -2,9 +2,9 @@
 //!
 //! **Plugins → XPLM Oxide Test Bench → Show/hide draw calls demo** toggles it.
 //!
-//! The SDK header says draw-call positions are window-local with a top-left origin. The first
-//! in-sim run showed otherwise: like all panel graphics, they're relative to the current transform
-//! with **Y growing upward**. Dear `ImGui` gives top-left positions, so they must be flipped. This
+//! The SDK 4.4.0-b1 header said draw-call positions were window-local with a top-left origin. The
+//! first in-sim run showed otherwise (and the 4.4.0-r2 header now agrees): like all panel
+//! graphics, they're relative to the current transform with **Y growing upward**. Dear `ImGui` gives top-left positions, so they must be flipped. This
 //! window compares two ways of flipping, and checks which way round a draw call's clip rectangle
 //! goes:
 //!

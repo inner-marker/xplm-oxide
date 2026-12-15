@@ -8,6 +8,13 @@
 //! - `XPLMWorldToLocal`, `XPLMLocalToWorld`: [`world_to_local_coordinates`],
 //!   [`local_to_world_coordinates`].
 //! - `XPLMDrawTranslucentDarkBox`: [`draw_translucent_box`].
+//!
+//! The legacy drawing calls ([`draw_translucent_box`], [`draw_string`], [`draw_number`]) are
+//! OpenGL: they only work in OpenGL drawing. In this crate that should be a widget's `Draw`
+//! message handler (widgets are drawn the legacy way; not yet checked in the sim).
+//! In a Panel Graphics callback (any `Window` or avionics device made by this crate) X-Plane logs
+//! an error and draws nothing; use `Font::draw_string` from the Panel Graphics module there.
+//!
 //! - `XPLMFontID`, `XPLMDrawString`, `XPLMDrawNumber`, `XPLMGetFontDimensions`,
 //!   `XPLMMeasureString`: [`FontID`], [`draw_string`], [`draw_number`], [`get_font_dimensions`],
 //!   [`measure_string`].
@@ -98,6 +105,9 @@ pub fn world_to_local_coordinates(lat_dd: f64, lon_dd: f64, alt_m: f64) -> (f64,
 /// > "This routine draws a translucent dark box, partially obscuring parts of the screen but making text easy to read. This is the same graphics primitive used by X-Plane to show text files."
 ///
 /// The boundaries are in pixels. The SDK header doesn't say where they're measured from.
+///
+/// OpenGL drawing only: in a Panel Graphics callback X-Plane logs an error and draws nothing (see
+/// the [module docs](self)).
 ///
 /// # Arguments
 /// - `left: i32` - Left boundary of the box
@@ -200,6 +210,9 @@ fn text_to_c(text: &str) -> (CString, c_int) {
 ///
 /// Text after a NUL byte isn't drawn: C strings end at the first one.
 ///
+/// OpenGL drawing only: in a Panel Graphics callback X-Plane logs an error and draws nothing; use
+/// `Font::draw_string` there (see the [module docs](self)).
+///
 /// # Arguments
 /// - `color: ColorRGB` - RGB vlaues for the color of the text
 /// - `x: i32` - lower left corner to start
@@ -226,7 +239,10 @@ pub fn draw_string(color: ColorRGB, x: i32, y: i32, text: &str, wrap_width: i32,
     }
 }
 
-/// Draw a number on screen
+/// Draw a number on screen.
+///
+/// OpenGL drawing only: in a Panel Graphics callback X-Plane logs an error and draws nothing (see
+/// the [module docs](self)).
 ///
 /// # Arguments
 /// - `color: ColorRGB`

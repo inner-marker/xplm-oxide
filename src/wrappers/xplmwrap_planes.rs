@@ -5,7 +5,10 @@
 //! X-Plane only allows the user's aircraft to be changed or moved from a command handler, a menu
 //! handler, a UI handler (keyboard, mouse), or a flight loop in the *before flight model* phase.
 //! **Not** from a flight loop after the flight model, a dataref accessor, or a drawing callback.
-//! This crate can't check that; calling these from the wrong place is up to X-Plane to handle.
+//! (SDK 4.4.0-r2's `XPLMProcessing.h` repeats this for `XPLMInitFlight`, `XPLMUpdateFlight`,
+//! `XPLMSetUsersAircraft`, `XPLMPlaceUserAtAirport`, `XPLMPlaceUserAtLocation`, and loading a
+//! situation or replay.) This crate can't check that; calling these from the wrong place is up to
+//! X-Plane to handle.
 //!
 //! # Messages sent during these calls
 //!
