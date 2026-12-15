@@ -5,10 +5,34 @@ members = [".", "crates/cargo-xplm-install", "crates/xplm-oxide-macro", "crates/
 name = "xplm-oxide"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
+description = "Safe Rust wrappers for the X-Plane 12 plugin SDK (XPLM 4.4), with a plugin macro and optional Dear ImGui windows"
+repository = "https://github.com/inner-marker/xplm-oxide"
+documentation = "https://docs.rs/xplm-oxide"
+readme = "README.md"
+keywords = ["x-plane", "xplm", "plugin", "flight-simulator", "simulator"]
+categories = ["api-bindings", "game-development", "simulation"]
+# Only what a dependent's build needs. The examples, the test bench, the plans and the repository
+# tooling stay in the repository (cargo drops the `[[example]]` targets with a warning).
+include = [
+    "/src/**",
+    "/build.rs",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
+
+# docs.rs: document every feature (including `imgui`), and build for Linux only. The API is the same
+# on every platform, and Linux links nothing from the SDK.
+[package.metadata.docs.rs]
+all-features = true
+default-target = "x86_64-unknown-linux-gnu"
+targets = []
 
 [dependencies]
-xplm-oxide-sys = { path = "./crates/xplm-oxide-sys", version = "0.6.0"}
+xplm-oxide-sys = { path = "./crates/xplm-oxide-sys", version = "0.1.0" }
 xplm-oxide-macro = { path = "./crates/xplm-oxide-macro", version = "0.1.0" }
 bitflags = "2.13.2"
 jiff = "1.0.3"
@@ -33,8 +57,9 @@ xplm440 = ["xplm430"]           # XPLM 4.4, X-Plane 12.4.4
 # Dear ImGui windows (`xplm_oxide::imgui`), drawn with the SDK's IMGUI helpers (XPLM 4.4).
 imgui = ["dep:dear-imgui-rs", "xplm440"]
 
+# A plain library: each plugin (a user's crate, or an example here) is the `cdylib`.
 [lib]
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [profile.dev]
 opt-level = 1

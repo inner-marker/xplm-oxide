@@ -2,19 +2,20 @@
 
 Get `xplm-oxide-sys`, `xplm-oxide-macro` and `xplm-oxide` ready for crates.io, and write down how to publish them. The user publishes; agents only prepare. A published version can't be deleted, only yanked, so nothing is published until every check below passes.
 
-**Status: draft, waiting for approval.**
+**Status: approved 2026-12-15 (with `RELEASING.md` for the release instructions).**
 
 | Chunk | Status |
 |---|---|
-| 1. Manifests and packaging | Not started |
+| 1. Manifests and packaging | Done 2026-12-15: `description`, `repository`, `documentation`, `readme`, `keywords`, `categories` and `rust-version = "1.95"` on all three; `xplm-oxide-sys` is 0.1.0 (and the root crate's requirement on it); an `include` list for `xplm-oxide` (`src/`, `build.rs`, README, CHANGELOG, licences: 48 files, 1.2 MiB); `README.md` and licence files for `xplm-oxide-macro`; docs.rs builds with all features (root) and for Linux only (root and sys); the root `[lib]` is `rlib` only (nothing used the `cdylib`: the install tool and `cargo xtask` only build examples, which set their own). `cargo package --workspace --exclude cargo-xplm-install --exclude xtask` packages and builds all three; it warns once per example that the example isn't packaged, which is expected. All AGENTS.md checks and `cargo deny check` pass. `doc_cfg` feature labels left out (nightly only). |
 | 2. READMEs and changelogs | Not started |
-| 3. Release checklist | Not started |
+| 3. `RELEASING.md` | Not started |
 
 ## Decisions (2026-12-15)
 
 1. **Crates:** the three library crates only. `cargo-xplm-install` stays `publish = false` until its name is settled and it has been tried with X-Plane on Windows and Linux (TODO "Name and publish the install tool").
 2. **`xplm-oxide-sys` restarts at 0.1.0.** It was 0.6.0, carried over from `xplm-sys`. It has a new name, so it gets a fresh start. Its CHANGELOG keeps the old history under a heading for `xplm-sys` before the fork.
-3. **When:** after plan 32's in-sim checklist passes. The preparation can happen before that.
+3. **When:** after plan 32's in-sim checklist passes (it did, 2026-12-15). The preparation can happen before that.
+4. **Release instructions** go in a new `RELEASING.md` at the root, written for every future release, not just 0.1.0 (decided at approval, 2026-12-15).
 
 ## What was found (2026-12-15)
 
@@ -47,16 +48,17 @@ Get `xplm-oxide-sys`, `xplm-oxide-macro` and `xplm-oxide` ready for crates.io, a
 - **New `CHANGELOG.md` for `xplm-oxide`:** one 0.1.0 entry summarising what's wrapped (pointing to `PROGRESS.md`), the features, `#[xplm_plugin]` and the `imgui` module. The macro crate's changes go in the same file, under the same version.
 - **The crate-level docs (`src/lib.rs`):** check that the links to the book and the repository still work from docs.rs.
 
-## Chunk 3: release checklist
+## Chunk 3: `RELEASING.md`
 
-Add a "Publishing a release" section to `CONTRIBUTING.md`. It is a list of commands for the user, each with what it does, whether it can be undone, and what to check afterwards:
+A new `RELEASING.md` at the repository root, for every release, not just 0.1.0. `CONTRIBUTING.md` and `AGENTS.md` link to it. It is a list of commands for the user, each with what it does, whether it can be undone, and what to check afterwards:
 
-1. **Before:** the in-sim checklist of the latest plan has passed; `git status` is clean on `master`; the CHANGELOG dates are filled in; all the AGENTS.md checks pass; `cargo package --workspace …` (as in chunk 1) passes.
-2. **Publish in dependency order,** waiting for each to show up on crates.io: `cargo publish -p xplm-oxide-sys`, then `-p xplm-oxide-macro`, then `-p xplm-oxide`. Do `--dry-run` first each time. A published version can't be removed: `cargo yank` only stops new projects from picking it up.
-3. **Tag:** `git tag v0.1.0` and `git push origin v0.1.0`.
-4. **After:** check the docs.rs build for all three crates, including the `imgui` module. Make a new empty `## Unreleased` heading in each CHANGELOG.
-
-Also first-time setup: a crates.io account, `cargo login`, and an API token scoped to `publish-new` and `publish-update`.
+1. **First time only:** a crates.io account, an API token scoped to `publish-new` and `publish-update`, and `cargo login`.
+2. **Choose the versions:** which crates changed since the last release, and what semver bump each needs (0.x: a breaking change bumps the minor version). A crate that didn't change isn't republished, but a dependent's version requirement is raised if it needs the new one. Bumping `xplm-oxide-sys` means updating the root crate's dependency on it, and the same for the macro crate.
+3. **Before:** the latest plan's in-sim checklist has passed; `git status` is clean on `master`; the CHANGELOGs have their versions and dates in place of `Unreleased`; all the AGENTS.md checks pass; `cargo package` for the crates being released (as in chunk 1) passes.
+4. **Publish in dependency order,** waiting for each to show up on crates.io: `xplm-oxide-sys`, then `xplm-oxide-macro`, then `xplm-oxide`. Do `--dry-run` first each time. A published version can't be removed: `cargo yank` only stops new projects from picking it up.
+5. **Tag:** `git tag vX.Y.Z` (the `xplm-oxide` version) and `git push origin vX.Y.Z`.
+6. **After:** check the docs.rs build for each crate released, including the `imgui` module. Make a new empty `## Unreleased` heading in each CHANGELOG. Tell the book's agent about anything it needs to change.
+7. **If it goes wrong:** a broken release is yanked (`cargo yank --version X.Y.Z <crate>`) and fixed with a new patch version; what to do if publishing stops halfway through the order.
 
 ## Not in this plan
 
