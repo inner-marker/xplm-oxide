@@ -4,7 +4,7 @@ Changes to `xplm-oxide` and `xplm-oxide-macro`, which are released together with
 
 The crates are pre-1.0: a breaking change raises the minor version (0.1 → 0.2), and anything else raises the patch version. How a release is made: [RELEASING.md](RELEASING.md).
 
-## 0.1.0 - Unreleased
+## 0.1.0 - 2026-12-15
 
 The first release on crates.io. It wraps the X-Plane 12 plugin SDK, XPLM 4.4.0 (SDK 4.4.0-r2). [PROGRESS.md](PROGRESS.md) lists every SDK symbol and whether it's wrapped.
 

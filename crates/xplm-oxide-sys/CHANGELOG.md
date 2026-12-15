@@ -1,6 +1,6 @@
 # xplm-oxide-sys changelog
 
-## 0.1.0 - Unreleased
+## 0.1.0 - 2026-12-15
 
 The first release under the name `xplm-oxide-sys`. It continues xplm-sys 0.5.1 (below); the version starts again with the new name.
 
