@@ -593,7 +593,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMFontMetrics_t | `FontMetrics` |
 | ✅ | XPLMFontHandle | owned by `Font` |
 | ✅ | XPLMCreateFont | `Font::new` |
-| ✅ | XPLMDestroyFont | `Drop` for `Font` |
+| ✅ | XPLMDestroyFont | `Drop` for `Font`, or for the last `RetainedDrawing` recorded with it |
 | ✅ | XPLMFontAddFace | `Font::add_face` |
 | ✅ | XPLMFontGetMetrics | `Font::metrics` |
 | ✅ | XPLMFontMeasureString | `Font::measure` |
@@ -612,7 +612,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMTextureAtlasRef | `AtlasBuilder` (filling) and `TextureAtlas` (baked) |
 | ✅ | XPLMTextureVertex_t | `TextureVertex` |
 | ✅ | XPLMCreateTextureAtlas | `AtlasBuilder::new` |
-| ✅ | XPLMDestroyTextureAtlas | `Drop` for both |
+| ✅ | XPLMDestroyTextureAtlas | `Drop` for both (a baked atlas: or for the last `RetainedDrawing` recorded with it) |
 | ✅ | XPLMTextureAtlasAddImageFile | `AtlasBuilder::add_file` |
 | ✅ | XPLMTextureAtlasAddImageFileSet | `AtlasBuilder::add_file_set` |
 | ✅ | XPLMTextureAtlasAddImage | `AtlasBuilder::add_pixels` |
@@ -672,11 +672,11 @@ See [Notes on Drawing](#notes-on-drawing).
 
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
-| ✅ | XPLMRetainedDrawing_t | `RetainedDrawing` |
-| ✅ | XPLMBeginRetainedDrawing | `RetainedRecorder::begin` |
+| ✅ | XPLMRetainedDrawing_t | `RetainedDrawing`; keeps alive the fonts, atlases, textures and retained drawings it was recorded with (the SDK says replaying after destroying one is undefined behaviour) |
+| ✅ | XPLMBeginRetainedDrawing | `RetainedRecorder::begin`; inside or outside a draw callback (SDK 4.4.0-r2) |
 | ✅ | XPLMEndRetainedDrawing | `RetainedRecorder::finish`; `Drop` discards |
 | ✅ | XPLMDrawRetained | `RetainedDrawing::draw` |
-| ✅ | XPLMDestroyRetainedDrawing | `Drop` for `RetainedDrawing` |
+| ✅ | XPLMDestroyRetainedDrawing | `Drop` for the last `RetainedDrawing` owner (a drawing replayed into another lives as long as that one) |
 
 #### PANEL GRAPHICS synthetic vision
 
@@ -736,7 +736,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMDrawCall_t | `DrawCall` (borrows its `Texture`) + `ClipRect` |
 | ✅ | XPLMMesh_t | `Mesh` of `MeshVertex` (20-byte layout) and `u16` indices |
 | ✅ | XPLMCreateTexture | `Texture::from_rgba` |
-| ✅ | XPLMDestroyTexture | `Drop` for `Texture` |
+| ✅ | XPLMDestroyTexture | `Drop` for `Texture`, or for the last `RetainedDrawing` recorded with it |
 | ✅ | XPLMDrawCalls | `draw_calls`, validated first; refused while rotated |
 
 ---
