@@ -46,11 +46,8 @@ fn built_in_handles_are_available() -> TestResult {
         let Some(handle) = AvionicsRef::built_in(device) else {
             return Err(format!("no handle for {device:?}"));
         };
-        // Logged for the in-sim run: is a built-in device's handle stable?
-        let again = AvionicsRef::built_in(device);
-        if again != Some(handle) {
-            log!("avionics: {device:?} gave a different handle the second time\n");
-        }
+        // SDK 4.4.0-r2: each plugin gets one handle per device, the same every time.
+        check_eq!(AvionicsRef::built_in(device), Some(handle));
     }
     Ok(())
 }
@@ -72,16 +69,16 @@ fn built_in_device_callbacks_register_and_unregister() -> TestResult {
         callbacks()
     ));
 
-    // Not checked, only logged for the in-sim run: can one plugin customize a device twice?
-    let second = CustomizedAvionics::register(DeviceId::Gns430Pilot, callbacks());
-    log!(
-        "avionics: customizing the GNS430 a second time: {}\n",
-        match &second {
-            Ok(_) => "accepted".to_owned(),
-            Err(err) => format!("refused ({err})"),
-        }
+    // SDK 4.4.0-r2: one plugin can customize a device only once at a time. The handle is the
+    // plugin's own handle for the device, the same one `built_in` gives.
+    check!(
+        matches!(
+            CustomizedAvionics::register(DeviceId::Gns430Pilot, callbacks()),
+            Err(AvionicsError::RegisterFailed)
+        ),
+        "the GNS430 was customized twice by one plugin"
     );
-    drop(second);
+    check_eq!(AvionicsRef::built_in(DeviceId::Gns430Pilot), Some(*first));
     drop(first);
 
     // Once unregistered, the device can be customized again.
@@ -358,6 +355,18 @@ impl DevicePopupShowsMovesAndHides {
         );
         self.device.set_geometry(moved);
         check_eq!(self.device.geometry(), moved);
+
+        // The visible pop-up can take the keyboard, and give it back to X-Plane.
+        self.device.take_keyboard_focus();
+        check!(
+            self.device.has_keyboard_focus(),
+            "the visible pop-up didn't take keyboard focus"
+        );
+        release_avionics_keyboard_focus();
+        check!(
+            !self.device.has_keyboard_focus(),
+            "release_avionics_keyboard_focus left the pop-up with keyboard focus"
+        );
         self.device.set_popup_visible(false);
         self.stage = PopupStage::Hiding;
         Ok(())

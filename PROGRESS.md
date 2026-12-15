@@ -242,8 +242,8 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ✅ | XPLMAvionicsID | `AvionicsRef` (copyable handle); `CustomizedAvionics` derefs to it |
 | ✳️ | XPLMCustomizeAvionics_t | filled in by `CustomizedAvionics::register` from `BuiltInCallbacks` |
 | ✳️ | XPLMCustomizeAvionics_t.contentType | 🆕 always Panel Graphics (browser content isn't valid here; OpenGL not planned) |
-| ✅ | XPLMRegisterAvionicsCallbacksEx | `CustomizedAvionics::register` |
-| ✅ | XPLMGetAvionicsHandle | `AvionicsRef::built_in` |
+| ✅ | XPLMRegisterAvionicsCallbacksEx | `CustomizedAvionics::register`; fails if this plugin already customized the device (SDK 4.4.0-r2) |
+| ✅ | XPLMGetAvionicsHandle | `AvionicsRef::built_in`; the same handle every time, this plugin's only (SDK 4.4.0-r2) |
 | ✳️ | XPLMUnregisterAvionicsCallbacks | `Drop` for `CustomizedAvionics` |
 | ✳️ | XPLMAvionicsScreenCallback_f | `DeviceCallbacks::new`; draw with Panel Graphics |
 | ✳️ | XPLMAvionicsBezelCallback_f | `DeviceCallbacks::draw_bezel` (`BezelLight`); draw with Panel Graphics |
@@ -276,7 +276,7 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ✅ | XPLMIsAvionicsPoppedOut | `AvionicsRef::is_popped_out` |
 | ✅ | XPLMSetAvionicsMappedToVR | 🆕 `AvionicsDevice::set_mapped_to_vr` (not tested in VR) |
 | ✅ | XPLMIsAvionicsMappedToVR | 🆕 `AvionicsDevice::is_mapped_to_vr` |
-| ✅ | XPLMTakeAvionicsKeyboardFocus | `AvionicsRef::take_keyboard_focus` |
+| ✅ | XPLMTakeAvionicsKeyboardFocus | `AvionicsRef::take_keyboard_focus`; with NULL, `release_avionics_keyboard_focus()` (`xplm440`: NULL documented from SDK 4.4.0-r2) |
 | ✅ | XPLMHasAvionicsKeyboardFocus | `AvionicsRef::has_keyboard_focus` |
 | ✅ | XPLMGetAvionicsGeometry | `AvionicsRef::geometry` |
 | ✅ | XPLMSetAvionicsGeometry | `AvionicsRef::set_geometry` |
@@ -337,7 +337,7 @@ These draw 3-D or full-screen OpenGL into the X-Plane world. Panel Graphics cann
 | ❌ | XPLMSetWindowRefCon | as `XPLMGetWindowRefCon`: setting it would break the window's callbacks |
 | ✅ | XPLMTakeKeyboardFocus | `WindowRef::take_keyboard_focus`, `release_keyboard_focus()` |
 | ✅ | XPLMHasKeyboardFocus | `WindowRef::has_keyboard_focus` |
-| ✅ | XPLMBringWindowToFront | `WindowRef::bring_to_front` |
+| ✅ | XPLMBringWindowToFront | `WindowRef::bring_to_front` (own windows only, SDK 4.4.0-r2) |
 | ✅ | XPLMIsWindowInFront | `WindowRef::is_in_front` |
 
 #### KEY SNIFFERS

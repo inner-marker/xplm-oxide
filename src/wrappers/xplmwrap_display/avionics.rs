@@ -286,7 +286,9 @@ impl AvionicsRef {
     /// (`XPLMGetAvionicsHandle`), or `None` if X-Plane returns no handle.
     ///
     /// The device needn't be in the current aircraft. Nothing is registered, so there's nothing to
-    /// release.
+    /// release. The handle belongs to this plugin: X-Plane gives the same one every time (and to a
+    /// `CustomizedAvionics` of the same device), and it stays valid until the plugin is unloaded,
+    /// whatever other plugins do with the device. Other plugins can't use it.
     #[must_use]
     pub fn built_in(device: DeviceId) -> Option<Self> {
         // SAFETY: the argument is a device ID the SDK defines; main thread (documented).
@@ -422,7 +424,10 @@ impl AvionicsRef {
     }
 
     /// Send keyboard input to the device's key callback, if its pop-up window is visible
-    /// (`XPLMTakeAvionicsKeyboardFocus`).
+    /// (`XPLMTakeAvionicsKeyboardFocus`). If the pop-up is hidden, nothing happens.
+    ///
+    /// To give the keyboard back to X-Plane, call `release_avionics_keyboard_focus`;
+    /// [`release_keyboard_focus`](super::release_keyboard_focus) only affects plugin windows.
     ///
     /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
     pub fn take_keyboard_focus(&self) {
@@ -677,6 +682,21 @@ impl Registration {
     }
 }
 
+/// Take keyboard focus away from whichever cockpit device's pop-up has it, so keystrokes go to
+/// X-Plane again (`XPLMTakeAvionicsKeyboardFocus` with no device).
+///
+/// [`release_keyboard_focus`](super::release_keyboard_focus) doesn't do this: it only affects
+/// plugin windows.
+///
+/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`). The call exists since XPLM 4.1, but
+/// passing no device is only documented from SDK 4.4.0, so older X-Plane versions aren't trusted
+/// with it.
+#[cfg(feature = "xplm440")]
+pub fn release_avionics_keyboard_focus() {
+    // SAFETY: a null device is documented (SDK 4.4.0-r2) to release the focus.
+    unsafe { xplm_display::XPLMTakeAvionicsKeyboardFocus(core::ptr::null_mut()) }
+}
+
 /// A built-in device customized with Panel Graphics drawing and input callbacks
 /// (`XPLMRegisterAvionicsCallbacksEx`). Dropping it unregisters the callbacks, giving the device
 /// back to X-Plane.
@@ -702,11 +722,13 @@ impl CustomizedAvionics {
     /// Register `callbacks` for a built-in device.
     ///
     /// The device needn't be in the current aircraft: the callbacks run whenever X-Plane draws it,
-    /// or the user interacts with it.
+    /// or the user interacts with it. Other plugins can customize the same device; every plugin's
+    /// callbacks run. One plugin can customize a device only once at a time.
     ///
     /// # Errors
     ///
-    /// [`AvionicsError::RegisterFailed`] if X-Plane refuses the callbacks.
+    /// [`AvionicsError::RegisterFailed`] if X-Plane refuses the callbacks, for example because
+    /// this plugin already has a `CustomizedAvionics` for the device.
     pub fn register(device: DeviceId, callbacks: BuiltInCallbacks) -> Result<Self, AvionicsError> {
         let (trampolines, state) = callbacks.into_state();
         let input = &trampolines.input;

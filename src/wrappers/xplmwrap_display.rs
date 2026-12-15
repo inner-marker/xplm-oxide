@@ -939,7 +939,8 @@ impl WindowRef {
         unsafe { xplm_display::XPLMHasKeyboardFocus(self.id) != 0 }
     }
 
-    /// Bring the window to the front of its layer.
+    /// Bring the window to the front of its layer. Only for this plugin's own windows: X-Plane
+    /// reports an error for another plugin's window and does nothing.
     pub fn bring_to_front(&self) {
         // SAFETY: `id` is a live window.
         unsafe { xplm_display::XPLMBringWindowToFront(self.id) }
@@ -953,7 +954,10 @@ impl WindowRef {
     }
 }
 
-/// Give keyboard focus back to X-Plane, from whichever window has it.
+/// Give keyboard focus back to X-Plane, from whichever plugin window has it.
+///
+/// This doesn't release a cockpit device's pop-up: use `release_avionics_keyboard_focus` (XPLM
+/// 4.4, feature `xplm440`) for that.
 pub fn release_keyboard_focus() {
     // SAFETY: a null window ID is documented to return focus to X-Plane.
     unsafe { xplm_display::XPLMTakeKeyboardFocus(core::ptr::null_mut()) }
