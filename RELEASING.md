@@ -120,6 +120,7 @@ If only `xplm-oxide-sys` was released, tag it as `xplm-oxide-sys-v0.1.1` instead
 ## If something goes wrong
 
 - **Publishing stopped partway** (e.g. `xplm-oxide-sys` is published but `xplm-oxide` failed): fix the problem and publish the rest. The published crates stay as they are. If the fix changes a crate that's already published, give it a new patch version and publish that.
+- **"files in the working directory contain changes that were not yet committed":** cargo would upload a file that isn't committed. Commit it on `dev` if it belongs in the crate. If it's junk (Finder's `.DS_Store`, an editor backup), delete it, and make sure the crate's `include` list doesn't match it: `include` overrides `.gitignore`. Never pass `--allow-dirty`, which would publish the file.
 - **A dry run fails:** nothing was uploaded. Fix it, run the checks again, and restart this step.
 - **A published version is broken:** publish a fixed patch version, then yank the broken one:
 

@@ -2,14 +2,14 @@
 
 Get `xplm-oxide-sys`, `xplm-oxide-macro` and `xplm-oxide` ready for crates.io, and write down how to publish them. The user publishes; agents only prepare. A published version can't be deleted, only yanked, so nothing is published until every check below passes.
 
-**Status: approved 2026-12-15 (with `RELEASING.md` for the release instructions). All three chunks done 2026-12-15; the first publish (by the user, following `RELEASING.md`) is what's left.**
+**Status: done 2026-12-15. `xplm-oxide-sys`, `xplm-oxide-macro` and `xplm-oxide` 0.1.0 are on crates.io (published by the user from `master`, tag `v0.1.0`).**
 
 | Chunk | Status |
 |---|---|
 | 1. Manifests and packaging | Done 2026-12-15: `description`, `repository`, `documentation`, `readme`, `keywords`, `categories` and `rust-version = "1.95"` on all three; `xplm-oxide-sys` is 0.1.0 (and the root crate's requirement on it); an `include` list for `xplm-oxide` (`src/`, `build.rs`, README, CHANGELOG, licences: 48 files, 1.2 MiB); `README.md` and licence files for `xplm-oxide-macro`; docs.rs builds with all features (root) and for Linux only (root and sys); the root `[lib]` is `rlib` only (nothing used the `cdylib`: the install tool and `cargo xtask` only build examples, which set their own). `cargo package --workspace --exclude cargo-xplm-install --exclude xtask` packages and builds all three; it warns once per example that the example isn't packaged, which is expected. All AGENTS.md checks and `cargo deny check` pass. `doc_cfg` feature labels left out (nightly only). |
 | 2. READMEs and changelogs | Done 2026-12-15: the root README and the install tool's README depend on `xplm-oxide = "0.1"` (the `imgui` and `default-features = false` snippets too), with a line on using the git version for unreleased changes; crates.io and docs.rs badges and an API reference link; the Status section links the CHANGELOG and `RELEASING.md` (written in chunk 3). The sys README is titled `xplm-oxide-sys`, says it's a fork whose versions start again, and that its docs come from the headers. The sys CHANGELOG is headed `xplm-oxide-sys`, its 0.6.0 entry is now `0.1.0 - Unreleased` (SDK 4.4.0-r2), and the old history sits under "xplm-sys (before the fork)". New root `CHANGELOG.md` with a 0.1.0 entry, covering `xplm-oxide` and `xplm-oxide-macro`. The crate docs (`src/lib.rs`) already used `version = "0.1"`. All checks pass; packaging includes the new CHANGELOG. |
 | 3. `RELEASING.md` | Done 2026-12-15: `RELEASING.md` at the root, for every release: what's published and how the versions relate (`xplm-oxide` and the macro share a version and the root CHANGELOG; the sys crate has its own); first-time crates.io setup; choosing versions; preparing (changelog dates, the in-sim checklist, the checks, `cargo package --workspace …`, merging into `master`); publishing in order with a dry run first; tagging (`vX.Y.Z`, or `xplm-oxide-sys-vX.Y.Z` for a sys-only release); after the release (docs.rs, the crates.io page and its links, a fresh project, new `Unreleased` headings, the book); and what to do if it goes wrong. Linked from `CONTRIBUTING.md` (new "Releasing" section) and `AGENTS.md` (Scope: the user runs `cargo publish`, `yank` and `login`). |
-| 4. jiff 1.1.1 | Done 2026-12-15 (added at the user's request): `jiff = "1.1.1"` (was 1.0.3), and `cargo update -p jiff` locked 1.1.1 (`jiff-core` and `jiff-static` too). The update also re-resolved bindgen's `syn` from 2.0.119 to 3.0.10 while `prettyplease` stayed at 0.2.37 (`syn` 2), the mix [plan 26](archive/26-ci-green.md) found doesn't compile (`syn::File: ParseQuote`). `cargo update -p prettyplease --precise 0.3.0` put everything on `syn` 3; a clean build works. A fresh project with no lock file resolves the same way (`syn` 3 throughout) and builds, so dependents aren't affected. All checks and `cargo deny check` pass. The fix is in `RELEASING.md`'s "If something goes wrong". |
+| 4. jiff 1.1.1 | Done 2026-12-15 (added at the user's request): `jiff = "1.1.1"` (was 1.0.3), and `cargo update -p jiff` locked 1.1.1 (`jiff-core` and `jiff-static` too). The update also re-resolved bindgen's `syn` from 2.0.119 to 3.0.10 while `prettyplease` stayed at 0.2.37 (`syn` 2), the mix [plan 26](26-ci-green.md) found doesn't compile (`syn::File: ParseQuote`). `cargo update -p prettyplease --precise 0.3.0` put everything on `syn` 3; a clean build works. A fresh project with no lock file resolves the same way (`syn` 3 throughout) and builds, so dependents aren't affected. All checks and `cargo deny check` pass. The fix is in `RELEASING.md`'s "If something goes wrong". |
 
 ## Decisions (2026-12-15)
 
@@ -61,6 +61,15 @@ A new `RELEASING.md` at the repository root, for every release, not just 0.1.0. 
 6. **After:** check the docs.rs build for each crate released, including the `imgui` module. Make a new empty `## Unreleased` heading in each CHANGELOG. Tell the book's agent about anything it needs to change.
 7. **If it goes wrong:** a broken release is yanked (`cargo yank --version X.Y.Z <crate>`) and fixed with a new patch version; what to do if publishing stops halfway through the order.
 
+## Release results (2026-12-15)
+
+- **Published:** `dev` merged into `master` (pull request #12, merge commit); all three crates published from `master` at 0.1.0; tag `v0.1.0`.
+- **Problem on the way:** `cargo publish -p xplm-oxide` refused to run, because `include = ["/src/**"]` matched Finder's `src/.DS_Store` files. `include` overrides `.gitignore`, so cargo packaged them and saw them as uncommitted. For 0.1.0, the user deleted them and published straight away; the published package has only the files checked in chunk 1. Fixed afterwards on `dev`: `include` now lists `/src/**/*.rs`.
+- **docs.rs:** all three built, and `xplm-oxide` documents the `imgui` module (`ImguiWindow`).
+- **crates.io:** the README renders, and crates.io rewrote every relative link to `https://github.com/inner-marker/xplm-oxide/blob/HEAD/…`. Each one points at a file that exists on `master`.
+- **A fresh project** with `xplm-oxide = "0.1"` from crates.io builds the README's quick start into a `cdylib` (macOS).
+- **After the release:** new empty `## Unreleased` headings in both changelogs; `dev` fast-forwarded to `master`.
+
 ## Not in this plan
 
 - Publishing the install tool (decision 1).
@@ -69,6 +78,7 @@ A new `RELEASING.md` at the repository root, for every release, not just 0.1.0. 
 
 ## Notes for the book
 
-- After the release, change the setup chapter to depend on `xplm-oxide = "0.1"`, not `git = …`. The `imgui` and `default-features = false` snippets change the same way.
+- **Released 2026-12-15:** `xplm-oxide` 0.1.0, `xplm-oxide-macro` 0.1.0 and `xplm-oxide-sys` 0.1.0 are on crates.io.
+- Change the setup chapter to depend on `xplm-oxide = "0.1"`, not `git = …`. The `imgui` and `default-features = false` snippets change the same way.
 - Link to the docs.rs API reference: <https://docs.rs/xplm-oxide>.
 - The install tool is still installed from git: `cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-install`, as now.

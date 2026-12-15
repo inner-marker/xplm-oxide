@@ -15,8 +15,10 @@ keywords = ["x-plane", "xplm", "plugin", "flight-simulator", "simulator"]
 categories = ["api-bindings", "game-development", "simulation"]
 # Only what a dependent's build needs. The examples, the test bench, the plans and the repository
 # tooling stay in the repository (cargo drops the `[[example]]` targets with a warning).
+# `*.rs` only: `include` overrides `.gitignore`, so `/src/**` also picked up Finder's `.DS_Store`
+# files, and `cargo publish` refused them as uncommitted (found publishing 0.1.0).
 include = [
-    "/src/**",
+    "/src/**/*.rs",
     "/build.rs",
     "/README.md",
     "/CHANGELOG.md",
