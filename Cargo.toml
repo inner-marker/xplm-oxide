@@ -130,6 +130,7 @@ required-features = ["xplm440"]
 [[example]]
 name = "ex8_utilities"
 crate-type = ["cdylib"]
+required-features = ["xplm440"]
 
 [[example]]
 name = "ex9_camera_control"

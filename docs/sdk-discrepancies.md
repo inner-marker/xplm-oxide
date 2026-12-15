@@ -30,7 +30,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 16 | `XPUFixedLayout` | Undocumented | Confirmed | Yes (docs) |
 | 17 | `XPLMFindFirstNavAidOfType` before the navaids load | Undocumented, sticky | Confirmed | Yes |
 | 18 | `XPLMDisableAIForPlane` freeze | Hang | Suspected | After reproducing |
-| 19 | Message 116 (`0x74`) | Undocumented | Seen | Yes (docs) |
+| 19 | Message 116 (`0x74`) | Undocumented | Solved: SDK 4.4.0-r2 documents it | No |
 | 20 | `XPLMRegisterHotKey` flags | Undocumented | Confirmed | Yes (docs) |
 | 21 | `XPLMInitFlight` / `XPLMUpdateFlight` JSON format | Spec page wrong | Confirmed | Yes |
 | 22 | `XPLMDataFileType` replay extension | Header out of date | Confirmed | Yes (docs) |
@@ -235,7 +235,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 24](sub-plans/archive/24-deferred-messages.md), `ex15` logging every message from X-Plane (2026-12-05).
 
-**Status:** seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
+**Status:** solved by SDK 4.4.0-r2 (2026-12-14): it is `XPLM_MSG_PRO_LICENSE_CHANGED`, and its parameter is the new `XPLMProLicenseStatus`, a number. Decoded as `XPLMMessage::ProLicenseChanged` since [plan 32](sub-plans/32-sdk-440-r2.md). Was: seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
 
 ## 20. A hot key's flags must include `xplm_DownFlag`
 

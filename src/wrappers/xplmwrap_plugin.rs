@@ -5,6 +5,11 @@ use std::ffi::CString;
 
 use crate::utils::c_buf_to_string;
 use crate::wrappers::xplmwrap_defs::XPLMPluginID;
+// Only the Pro licence message (XPLM 4.4) decodes a status.
+#[cfg(feature = "xplm440")]
+use crate::wrappers::xplmwrap_utilities::ProLicenseStatus;
+#[cfg(feature = "xplm440")]
+use core::ffi::c_int;
 
 /// Get the `XPLMPluginID` of the current plugin.
 #[must_use]
@@ -518,6 +523,19 @@ pub enum XPLMMessage {
         /// asynchronous one (0).
         sync: bool,
     } = xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED,
+
+    /// The Pro licence status changed: the new [`get_pro_license_status`] value. X-Plane sends it
+    /// when its licence check finishes after start-up (the first change away from
+    /// [`ProLicenseStatus::Unknown`]), and whenever the status changes later.
+    ///
+    /// A status this SDK doesn't define makes [`from_raw`](Self::from_raw) return `None`.
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    ///
+    /// [`get_pro_license_status`]: crate::wrappers::xplmwrap_utilities::get_pro_license_status
+    /// [`ProLicenseStatus::Unknown`]: crate::wrappers::xplmwrap_utilities::ProLicenseStatus::Unknown
+    #[cfg(feature = "xplm440")]
+    ProLicenseChanged(ProLicenseStatus) = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PRO_LICENSE_CHANGED,
 }
 
 impl XPLMMessage {
@@ -554,6 +572,12 @@ impl XPLMMessage {
             xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED => {
                 Some(Self::WeatherDelivered { sync: number == 1 })
             }
+            // The new status, bit-cast into the parameter.
+            #[cfg(feature = "xplm440")]
+            xplm_oxide_sys::xplm_plugin::XPLM_MSG_PRO_LICENSE_CHANGED => c_int::try_from(number)
+                .ok()
+                .and_then(ProLicenseStatus::from_raw)
+                .map(Self::ProLicenseChanged),
             _ => None,
         }
     }
@@ -582,6 +606,8 @@ impl XPLMMessage {
             Self::WeatherDelivered { .. } => {
                 xplm_oxide_sys::xplm_plugin::XPLM_MSG_WEATHER_DELIVERED
             }
+            #[cfg(feature = "xplm440")]
+            Self::ProLicenseChanged(_) => xplm_oxide_sys::xplm_plugin::XPLM_MSG_PRO_LICENSE_CHANGED,
         }
     }
 }
@@ -816,5 +842,34 @@ mod tests {
             XPLMMessage::WeatherDelivered { sync: true }.as_raw(),
             message
         );
+    }
+
+    #[cfg(feature = "xplm440")]
+    #[test]
+    fn pro_license_changed_carries_the_new_status() {
+        let message = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PRO_LICENSE_CHANGED;
+        // X-Plane bit-casts the status into the parameter: 0 Unknown, 1 NotLicensed, 2 Licensed.
+        let decoded = [0, 1, 2].map(|raw| XPLMMessage::from_raw(message, parameter(raw)));
+        assert_eq!(
+            decoded,
+            [
+                Some(XPLMMessage::ProLicenseChanged(ProLicenseStatus::Unknown)),
+                Some(XPLMMessage::ProLicenseChanged(
+                    ProLicenseStatus::NotLicensed
+                )),
+                Some(XPLMMessage::ProLicenseChanged(ProLicenseStatus::Licensed)),
+            ]
+        );
+        assert_eq!(
+            XPLMMessage::ProLicenseChanged(ProLicenseStatus::Licensed).as_raw(),
+            message
+        );
+    }
+
+    #[cfg(feature = "xplm440")]
+    #[test]
+    fn pro_license_changed_with_an_unknown_status_is_not_decoded() {
+        let message = xplm_oxide_sys::xplm_plugin::XPLM_MSG_PRO_LICENSE_CHANGED;
+        assert_eq!(XPLMMessage::from_raw(message, parameter(3)), None);
     }
 }

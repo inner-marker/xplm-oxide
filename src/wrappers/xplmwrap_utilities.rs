@@ -19,6 +19,7 @@
 //!   - `XPLMInitialized` (deprecated function, not implemented)
 //!   - [x] `XPLMGetVersions`
 //!   - [x] `XPLMGetLanguage`
+//!   - [x] `XPLMProLicenseStatus`, `XPLMGetProLicenseStatus` (XPLM 4.4)
 //!   - [ ] `XPLMFindSymbol`
 //!   - [x] `XPLMSetErrorCallback`
 //!   - [x] `XPLMDebugString`
@@ -1302,6 +1303,62 @@ pub fn get_language() -> Option<LanguageCode> {
     let language_code_raw = unsafe { xplmutilities::XPLMGetLanguage() };
 
     LanguageCode::from_c_int(language_code_raw)
+}
+
+// The Pro licence status is new in XPLM 4.4.
+#[cfg(feature = "xplm440")]
+raw_enum! {
+    /// Whether X-Plane is running under a Professional-use licence (`XPLMProLicenseStatus`): a
+    /// HASP Pro USB key or a valid Pro digital-download product key. Demo and Home installs both
+    /// report [`NotLicensed`](Self::NotLicensed).
+    ///
+    /// `#[non_exhaustive]`, in case later SDKs add states.
+    ///
+    /// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+    #[non_exhaustive]
+    pub enum ProLicenseStatus: xplmutilities::XPLMProLicenseStatus {
+        /// X-Plane hasn't finished its licence check yet. Wait for
+        /// `XPLMMessage::ProLicenseChanged` (`xplm_ProLicense_Unknown`).
+        Unknown = xplmutilities::xplm_ProLicense_Unknown.cast_signed(),
+        /// No Pro licence is active (`xplm_ProLicense_NotLicensed`).
+        NotLicensed = xplmutilities::xplm_ProLicense_NotLicensed.cast_signed(),
+        /// A Pro licence is active (`xplm_ProLicense_Licensed`).
+        Licensed = xplmutilities::xplm_ProLicense_Licensed.cast_signed(),
+    }
+}
+
+/// Whether X-Plane is running under a Professional-use licence (`XPLMGetProLicenseStatus`), or
+/// `None` for a value this SDK doesn't define.
+///
+/// X-Plane finishes its licence check **after** global plugins get `plugin_start` and
+/// `plugin_enable`, so a global plugin sees [`ProLicenseStatus::Unknown`] there. Handle
+/// `XPLMMessage::ProLicenseChanged` in `plugin_receive_message`: X-Plane sends it when the check
+/// finishes, and again whenever the status changes (a product key entered, or a key expiring).
+/// Aircraft plugins load after the check and see a settled value at once; if `plugin_start`
+/// already sees one, the first message was sent before the plugin loaded, so don't wait for it.
+///
+/// Main thread only.
+///
+/// Requires X-Plane 12.4.4 (XPLM 4.4, feature `xplm440`).
+///
+/// # Examples
+///
+/// ```no_run
+/// use xplm_oxide::prelude::*;
+///
+/// match get_pro_license_status() {
+///     Some(ProLicenseStatus::Licensed) => log!("Pro licence active\n"),
+///     Some(ProLicenseStatus::Unknown) => log!("licence check not finished; wait for the message\n"),
+///     Some(status) => log!("no Pro licence ({status:?})\n"),
+///     None => log!("unknown licence status\n"),
+/// }
+/// ```
+#[cfg(feature = "xplm440")]
+#[must_use]
+pub fn get_pro_license_status() -> Option<ProLicenseStatus> {
+    // SAFETY: takes no arguments; main thread (documented).
+    let raw = unsafe { xplmutilities::XPLMGetProLicenseStatus() };
+    ProLicenseStatus::from_raw(raw)
 }
 
 /// Speak the given String using X-Plane's text-to-speech engine.

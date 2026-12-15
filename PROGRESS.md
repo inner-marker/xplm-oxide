@@ -838,6 +838,8 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅      | XPLM_MSG_FMOD_BANK_LOADED       |       |
 | ✅      | XPLM_MSG_FMOD_BANK_UNLOADING    |       |
 | ✅      | XPLM_MSG_DATAREFS_ADDED         |       |
+| ✅      | XPLM_MSG_WEATHER_DELIVERED      | 🆕 `XPLMMessage::WeatherDelivered { sync }` (XPLM 4.3) |
+| ✅      | XPLM_MSG_PRO_LICENSE_CHANGED    | 🆕 `XPLMMessage::ProLicenseChanged(ProLicenseStatus)` (XPLM 4.4, SDK 4.4.0-r2) |
 | ✅      | XPLMSendMessageToPlugin         | `send_plugin_message`; the parameter is lent (`Option<&mut T>`) for the synchronous call |
 
 #### Features
@@ -949,6 +951,8 @@ Here is the API for working with features.
 | ❌ | XPLMInitialized | deprecated in the XPLM API |
 | ✅ | XPLMGetVersions | |
 | ✅ | XPLMGetLanguage | |
+| ✅ | XPLMProLicenseStatus | 🆕 `ProLicenseStatus` (`#[non_exhaustive]`; SDK 4.4.0-r2) |
+| ✅ | XPLMGetProLicenseStatus | 🆕 `get_pro_license_status()` (SDK 4.4.0-r2) |
 | ❌ | XPLMFindSymbol | not planned. Breaks the Rust theory of versioning |
 | ✅ | XPLMSetErrorCallback | |
 | ✅ | XPLMDebugString | |

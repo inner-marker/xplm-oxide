@@ -28,6 +28,7 @@ pub fn cases() -> Vec<TestCase> {
         reentrant_command_handler_is_passed_on,
         battery_toggle_changes_dataref async(3),
         virtual_key_description_is_readable,
+        pro_license_status_is_settled,
     )
 }
 
@@ -357,5 +358,20 @@ fn virtual_key_description_is_readable() -> TestResult {
         log!("[testbench] virtual key {key:?} describes as {description:?}\n");
         check!(description.is_some(), "{key:?} has no description");
     }
+    Ok(())
+}
+
+/// The test bench runs from its menu, long after start-up, so X-Plane's licence check has
+/// finished: the status is a known value other than `Unknown`.
+fn pro_license_status_is_settled() -> TestResult {
+    let status = get_pro_license_status();
+    log!("testbench: Pro licence status is {status:?}\n");
+    check!(
+        matches!(
+            status,
+            Some(ProLicenseStatus::NotLicensed | ProLicenseStatus::Licensed)
+        ),
+        "expected a settled Pro licence status, got {status:?}"
+    );
     Ok(())
 }

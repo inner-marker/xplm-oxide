@@ -5,6 +5,7 @@
 //! - Get the language.
 //! - Demonstrate the Error Callback API.
 //! - Speak a string via a command.
+//! - Read the Pro licence status, and hear when it changes.
 
 use xplm_oxide::prelude::*;
 
@@ -176,7 +177,25 @@ impl Plugin for UtilitiesDemoPlugin {
         #[cfg(debug_assertions)]
         clear_error_callback();
     }
-    fn plugin_enable(&mut self) {}
+    fn plugin_enable(&mut self) {
+        // A global plugin usually sees `Unknown` here: X-Plane finishes its licence check after
+        // enabling global plugins, then sends `ProLicenseChanged` (below).
+        log!(
+            "utilities_demo: Pro licence status at enable: {:?}\n",
+            get_pro_license_status()
+        );
+    }
     fn plugin_disable(&mut self) {}
-    fn plugin_receive_message(&mut self, _msg: PluginMessage) {}
+
+    /// Logs the Pro licence status whenever X-Plane says it changed.
+    fn plugin_receive_message(&mut self, msg: PluginMessage) {
+        if msg.from != XPLM_PLUGIN_XPLANE {
+            return;
+        }
+        if let Some(XPLMMessage::ProLicenseChanged(status)) =
+            XPLMMessage::from_raw(msg.message, msg.as_ptr())
+        {
+            log!("utilities_demo: Pro licence status changed to {status:?}\n");
+        }
+    }
 }
