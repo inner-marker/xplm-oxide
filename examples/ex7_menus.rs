@@ -6,6 +6,10 @@
 //!      Clicking the item toggles the battery and immediately updates the mark.
 //!   2. "Say Hello" — clicking calls a plain function that logs a message.
 //!   3. "Reload This Plugin" — reloads only this plugin (requires X-Plane 12.4.4+).
+//!   4. "Remove This Menu" — drops the menu from inside its own handler, which is safe: the
+//!      menu is destroyed, and its handler's state is kept (leaked, with a log line) rather than
+//!      freed while it runs. The "Menus Example Plugin" entry stays in the Plugins menu, empty,
+//!      until the plugin is reloaded.
 //!
 //! # Background
 //! A `menu` contains multiple `items`. You add a menu to either the plugins menu (for a stand-along plugin)
@@ -36,6 +40,7 @@ pub struct MenusExample {
     battery_item: Option<MenuItemIndex>,
     hello_item: Option<MenuItemIndex>,
     reload_item: Option<MenuItemIndex>,
+    remove_item: Option<MenuItemIndex>,
 
     /// Dataref handle for the battery dataref
     battery_on_dr: Option<DataRefInt>,
@@ -52,6 +57,7 @@ impl MenusExample {
             battery_item: None,
             hello_item: None,
             reload_item: None,
+            remove_item: None,
             battery_on_dr: None,
             flight_loop: None,
         }
@@ -108,6 +114,12 @@ impl MenusExample {
             // X-Plane reloads the plugin after this callback returns.
             dbg_xp_msg!("Reloading this plugin");
             reload_this_plugin(false);
+        // else if the "Remove This Menu" item was clicked...
+        } else if self.remove_item == Some(index) {
+            // Dropping the menu here, inside its own handler, destroys it in X-Plane. The
+            // handler is still running, so the library keeps its state instead of freeing it.
+            self.menu = None;
+            log!("menus: removed the menu from its own handler\n");
         }
     }
 }
@@ -162,10 +174,12 @@ impl Plugin for MenusExample {
             }
         };
 
-        // Append items. Battery is index 0, Say Hello is index 1, Reload is index 2.
+        // Append items. Battery is index 0, Say Hello is index 1, Reload is index 2, Remove is
+        // index 3.
         self.battery_item = menu.append_item("Battery On?").ok();
         self.hello_item = menu.append_item("Say Hello").ok();
         self.reload_item = menu.append_item("Reload This Plugin").ok();
+        self.remove_item = menu.append_item("Remove This Menu").ok();
         self.menu = Some(menu);
 
         // Set the initial check mark state before the flight loop starts.

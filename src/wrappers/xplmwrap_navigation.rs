@@ -251,6 +251,8 @@ impl NavRef {
         // a single byte, 1 for true or 0 for false (not a C string)
         let mut reg: c_char = 0;
 
+        // SAFETY: every pointer is to a live local; `id` and `name` are the 32 and 256 bytes the
+        // header asks for, and `reg` is the single byte it writes.
         unsafe {
             xplmnav::XPLMGetNavAidInfo(
                 self.raw,
@@ -352,6 +354,7 @@ fn decode_nav_frequency(raw: i32, nav_type: NavType) -> Frequency {
 ///
 /// Returns `Err(NavRefError::NotFound)` if X-Plane's nav database is empty.
 pub fn get_first_navaid() -> Result<NavRef, NavRefError> {
+    // SAFETY: takes no arguments.
     navref_from_raw(unsafe { xplmnav::XPLMGetFirstNavAid() })
 }
 
@@ -366,6 +369,7 @@ pub fn get_next_navaid(ref_in: NavRef) -> Result<NavRef, NavRefError> {
         return Err(NavRefError::Invalid);
     }
 
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     navref_from_raw(unsafe { xplmnav::XPLMGetNextNavAid(ref_in.as_raw()) })
 }
 
@@ -392,6 +396,7 @@ pub fn find_first_navaid_of_type(nav_type: NavType) -> Result<NavRef, NavRefErro
         return Err(NavRefError::Invalid);
     }
 
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     navref_from_raw(unsafe { xplmnav::XPLMFindFirstNavAidOfType(nav_type.as_raw()) })
 }
 
@@ -418,6 +423,7 @@ pub fn find_last_navaid_of_type(nav_type: NavType) -> Result<NavRef, NavRefError
         return Err(NavRefError::Invalid);
     }
 
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     navref_from_raw(unsafe { xplmnav::XPLMFindLastNavAidOfType(nav_type.as_raw()) })
 }
 
@@ -536,6 +542,8 @@ impl NavRefCriteria {
         let mut lon = self.longitude;
         let mut freq = self.frequency;
 
+        // SAFETY: each pointer is null (allowed by the header for every one) or points to a live
+        // NUL-terminated string or local, all outliving the call.
         let raw = unsafe {
             xplmnav::XPLMFindNavAid(
                 name_frag.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
@@ -618,12 +626,14 @@ fn read_fms_entry(
 /// Count the number of entries in the FMS.
 #[must_use]
 pub fn count_fms_waypoints() -> i32 {
+    // SAFETY: takes no arguments.
     unsafe { xplmnav::XPLMCountFMSEntries() }
 }
 
 /// returns the index of the entry the pilot is viewing
 #[must_use]
 pub fn get_fms_current_entry() -> i32 {
+    // SAFETY: takes no arguments.
     unsafe { xplmnav::XPLMGetDisplayedFMSEntry() }
 }
 
@@ -633,11 +643,13 @@ pub fn get_fms_current_entry() -> i32 {
 /// So, this is the index of the currently active waypoint, **not** the final waypoint.
 #[must_use]
 pub fn get_destination_fms_entry() -> i32 {
+    // SAFETY: takes no arguments.
     unsafe { xplmnav::XPLMGetDestinationFMSEntry() }
 }
 
 /// changes the displayed FMS entry to the specified index.
 pub fn set_displayed_fms_entry(index: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMSetDisplayedFMSEntry(index) }
 }
 
@@ -645,6 +657,7 @@ pub fn set_displayed_fms_entry(index: i32) {
 ///
 /// The track is from the n-1’th point to the n’th point.
 pub fn set_destination_fms_entry(index: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMSetDestinationFMSEntry(index) }
 }
 
@@ -654,6 +667,8 @@ pub fn set_destination_fms_entry(index: i32) {
 /// [`NavRef::get_info()`] method.
 #[must_use]
 pub fn get_fms_entry_info(index: i32) -> FmsEntry {
+    // SAFETY: every pointer is to one of `read_fms_entry`'s live locals, and the ID buffer holds
+    // the 256 bytes the header asks for.
     read_fms_entry(|nav_type, id, nav_ref, altitude, lat, lon| unsafe {
         xplmnav::XPLMGetFMSEntryInfo(index, nav_type, id, nav_ref, altitude, lat, lon);
     })
@@ -675,6 +690,7 @@ pub fn get_fms_entry_info(index: i32) -> FmsEntry {
 /// * `nav_ref` - The `NavRef` of the navaid to set for the FMS entry.
 /// * `altitude` - The altitude to set for the FMS entry (in feet).
 pub fn set_fms_entry_info(index: i32, nav_ref: NavRef, altitude: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMSetFMSEntryInfo(index, nav_ref.as_raw(), altitude) }
 }
 
@@ -686,6 +702,7 @@ pub fn set_fms_entry_info(index: i32, nav_ref: NavRef, altitude: i32) {
 /// * `longitude` - The longitude of the point (in decimal degrees).
 /// * `altitude` - The altitude of the point (in feet).
 pub fn set_fms_entry_latlon(index: i32, latitude: f32, longitude: f32, altitude: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMSetFMSEntryLatLon(index, latitude, longitude, altitude) }
 }
 
@@ -694,6 +711,7 @@ pub fn set_fms_entry_latlon(index: i32, latitude: f32, longitude: f32, altitude:
 /// # Arguments
 /// * `index` - The index of the FMS entry to clear.
 pub fn clear_fms_entry(index: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMClearFMSEntry(index) }
 }
 
@@ -745,6 +763,7 @@ impl FlightPlan {
 #[must_use]
 #[cfg(feature = "xplm410")]
 pub fn count_fms_flight_plan_entries(flight_plan: FlightPlan) -> i32 {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMCountFMSFlightPlanEntries(flight_plan.as_raw()) }
 }
 
@@ -754,6 +773,7 @@ pub fn count_fms_flight_plan_entries(flight_plan: FlightPlan) -> i32 {
 #[must_use]
 #[cfg(feature = "xplm410")]
 pub fn get_displayed_fms_flight_plan_entry(flight_plan: FlightPlan) -> i32 {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMGetDisplayedFMSFlightPlanEntry(flight_plan.as_raw()) }
 }
 
@@ -763,6 +783,7 @@ pub fn get_displayed_fms_flight_plan_entry(flight_plan: FlightPlan) -> i32 {
 #[must_use]
 #[cfg(feature = "xplm410")]
 pub fn get_destination_fms_flight_plan_entry(flight_plan: FlightPlan) -> i32 {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMGetDestinationFMSFlightPlanEntry(flight_plan.as_raw()) }
 }
 
@@ -771,6 +792,7 @@ pub fn get_destination_fms_flight_plan_entry(flight_plan: FlightPlan) -> i32 {
 /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
 #[cfg(feature = "xplm410")]
 pub fn set_displayed_fms_flight_plan_entry(flight_plan: FlightPlan, index: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMSetDisplayedFMSFlightPlanEntry(flight_plan.as_raw(), index) }
 }
 
@@ -779,6 +801,7 @@ pub fn set_displayed_fms_flight_plan_entry(flight_plan: FlightPlan, index: i32) 
 /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
 #[cfg(feature = "xplm410")]
 pub fn set_destination_fms_flight_plan_entry(flight_plan: FlightPlan, index: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMSetDestinationFMSFlightPlanEntry(flight_plan.as_raw(), index) }
 }
 
@@ -787,6 +810,7 @@ pub fn set_destination_fms_flight_plan_entry(flight_plan: FlightPlan, index: i32
 /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
 #[cfg(feature = "xplm410")]
 pub fn set_direct_to_fms_flight_plan_entry(flight_plan: FlightPlan, index: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMSetDirectToFMSFlightPlanEntry(flight_plan.as_raw(), index) }
 }
 
@@ -796,6 +820,8 @@ pub fn set_direct_to_fms_flight_plan_entry(flight_plan: FlightPlan, index: i32) 
 #[must_use]
 #[cfg(feature = "xplm410")]
 pub fn get_fms_flight_plan_entry_info(flight_plan: FlightPlan, index: i32) -> FmsEntry {
+    // SAFETY: every pointer is to one of `read_fms_entry`'s live locals, and the ID buffer holds
+    // the 256 bytes the header asks for.
     read_fms_entry(|nav_type, id, nav_ref, altitude, lat, lon| unsafe {
         xplmnav::XPLMGetFMSFlightPlanEntryInfo(
             flight_plan.as_raw(),
@@ -826,6 +852,7 @@ pub fn set_fms_flight_plan_entry_info(
     nav_ref: NavRef,
     altitude: i32,
 ) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe {
         xplmnav::XPLMSetFMSFlightPlanEntryInfo(
             flight_plan.as_raw(),
@@ -854,6 +881,7 @@ pub fn set_fms_flight_plan_entry_latlon(
     longitude: f32,
     altitude: i32,
 ) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe {
         xplmnav::XPLMSetFMSFlightPlanEntryLatLon(
             flight_plan.as_raw(),
@@ -892,6 +920,8 @@ pub fn set_fms_flight_plan_entry_latlon_with_id(
 ) -> Result<(), NavRefError> {
     let c_id = CString::new(id).map_err(|_| NavRefError::ContainsNul)?;
     let id_length = u32::try_from(c_id.as_bytes().len()).map_err(|_| NavRefError::Invalid)?;
+    // SAFETY: `c_id` is NUL-terminated and outlives the call, and `id_length` is its length without
+    // the NUL.
     unsafe {
         xplmnav::XPLMSetFMSFlightPlanEntryLatLonWithId(
             flight_plan.as_raw(),
@@ -911,6 +941,7 @@ pub fn set_fms_flight_plan_entry_latlon_with_id(
 /// Requires X-Plane 12.1.0 (XPLM 4.1, feature `xplm410`).
 #[cfg(feature = "xplm410")]
 pub fn clear_fms_flight_plan_entry(flight_plan: FlightPlan, index: i32) {
+    // SAFETY: only integer or float arguments, so there's no pointer to keep valid.
     unsafe { xplmnav::XPLMClearFMSFlightPlanEntry(flight_plan.as_raw(), index) }
 }
 
@@ -956,6 +987,8 @@ impl Side {
 pub fn load_fms_flight_plan(side: Side, flight_plan_text: &str) -> Result<(), NavRefError> {
     let c_text = CString::new(flight_plan_text).map_err(|_| NavRefError::ContainsNul)?;
     let text_length = u32::try_from(c_text.as_bytes().len()).map_err(|_| NavRefError::Invalid)?;
+    // SAFETY: `c_text` is NUL-terminated and outlives the call, and `text_length` is its length
+    // without the NUL.
     unsafe { xplmnav::XPLMLoadFMSFlightPlan(side.as_raw(), c_text.as_ptr(), text_length) }
     Ok(())
 }
@@ -967,6 +1000,7 @@ fn save_fms_flight_plan(side: Side, buffer_len: u32) -> (String, u32) {
         return (String::new(), buffer_len);
     };
     let mut buffer: Vec<c_char> = vec![0; len];
+    // SAFETY: `buffer` is writable for the `buffer_len` chars passed, and outlives the call.
     let needed =
         unsafe { xplmnav::XPLMSaveFMSFlightPlan(side.as_raw(), buffer.as_mut_ptr(), buffer_len) };
     (c_buf_to_string(&buffer), needed)
@@ -990,6 +1024,8 @@ fn save_fms_flight_plan(side: Side, buffer_len: u32) -> (String, u32) {
 #[cfg(feature = "xplm410")]
 pub fn get_fms_flight_plan(side: Side) -> String {
     // Ask X-Plane how big the buffer needs to be (including the NUL terminator).
+    // SAFETY: the header says X-Plane writes at most the length passed, 0 here, so the null
+    // buffer is never written; only the size needed comes back.
     let buffer_len =
         unsafe { xplmnav::XPLMSaveFMSFlightPlan(side.as_raw(), std::ptr::null_mut(), 0) };
     if buffer_len == 0 {
@@ -1011,6 +1047,7 @@ pub fn get_fms_flight_plan(side: Side) -> String {
 /// An `Option<NavType>` representing the type of the current GPS destination. If there is no current GPS destination, `None` is returned.
 #[must_use]
 pub fn get_gps_destination_type() -> Option<NavType> {
+    // SAFETY: takes no arguments.
     let nav_type = NavType::from_raw(unsafe { xplmnav::XPLMGetGPSDestinationType() });
     if nav_type.is_empty() {
         None
@@ -1025,6 +1062,7 @@ pub fn get_gps_destination_type() -> Option<NavType> {
 /// An `Option<NavRef>` representing the current GPS destination. If there is no current GPS destination, `None` is returned.
 #[must_use]
 pub fn get_gps_destination() -> Option<NavRef> {
+    // SAFETY: takes no arguments.
     navref_from_raw(unsafe { xplmnav::XPLMGetGPSDestination() }).ok()
 }
 

@@ -2,6 +2,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::cell::RefCell;
 use std::ffi::{CString, NulError};
 
 use xplm_oxide_sys::xplm_menus as xplmmenus;
@@ -118,10 +119,15 @@ impl core::fmt::Display for MenuItemError {
 impl std::error::Error for MenuItemError {}
 
 type MenuCallbackBox = Box<dyn FnMut(Option<MenuItemIndex>) + 'static>;
+/// The handler state X-Plane gets as the menu refcon. The `RefCell` tells `Drop` whether the
+/// handler is running (the menu is being dropped from inside it), so the state isn't freed under it.
+type MenuCallbackState = RefCell<MenuCallbackBox>;
 
 /// Owning handle for a created menu.
 ///
-/// Dropping this handle destroys the X-Plane menu and frees callback/item state.
+/// Dropping this handle destroys the X-Plane menu and frees callback/item state. Dropping it from
+/// inside its own handler is safe: the menu is destroyed, but the handler (and whatever it
+/// captured) is leaked, with a line in the log.
 ///
 ///
 /// # Dropping
@@ -145,7 +151,9 @@ type MenuCallbackBox = Box<dyn FnMut(Option<MenuItemIndex>) + 'static>;
 #[derive(Debug)]
 pub struct Menu {
     id: MenuID,
-    callback_refcon: *mut c_void,
+    /// The boxed handler, passed to X-Plane as the menu refcon (`None` for a menu without one).
+    /// Freed (or leaked) in `Drop`.
+    callback: Option<NonNull<MenuCallbackState>>,
     /// What X-Plane holds at each index of this menu, and each item's refcon.
     rows: MenuRows,
 }
@@ -170,6 +178,8 @@ impl Menu {
     ) -> Result<Self, MenuCreateError> {
         let c_name = to_cstring(name).map_err(|_| MenuCreateError::NameContainsNul)?;
 
+        // SAFETY: `c_name` is NUL-terminated and outlives the call; the parent is a menu ID from
+        // X-Plane, or null for a top-level menu; no handler, so a null refcon.
         let raw_id = unsafe {
             xplmmenus::XPLMCreateMenu(
                 c_name.as_ptr(),
@@ -186,7 +196,7 @@ impl Menu {
 
         Ok(Self {
             id,
-            callback_refcon: core::ptr::null_mut(),
+            callback: None,
             rows: MenuRows::default(),
         })
     }
@@ -297,37 +307,42 @@ impl Menu {
     {
         let c_name = to_cstring(name).map_err(|_| MenuCreateError::NameContainsNul)?;
 
-        let (handler, callback_refcon): (xplmmenus::XPLMMenuHandler_f, *mut c_void) =
-            if let Some(callback) = callback {
-                let callback_box: MenuCallbackBox = Box::new(callback);
-                let refcon = Box::into_raw(Box::new(callback_box)).cast::<c_void>();
-                (Some(menu_handler_trampoline), refcon)
-            } else {
-                (None, core::ptr::null_mut())
-            };
+        let callback = callback.map(|callback| {
+            let callback_box: MenuCallbackBox = Box::new(callback);
+            NonNull::from(Box::leak(Box::new(RefCell::new(callback_box))))
+        });
+        let (handler, refcon): (xplmmenus::XPLMMenuHandler_f, *mut c_void) = match callback {
+            Some(state) => (
+                Some(menu_handler_trampoline),
+                state.as_ptr().cast::<c_void>(),
+            ),
+            None => (None, core::ptr::null_mut()),
+        };
 
+        // SAFETY: `c_name` is NUL-terminated and outlives the call; the parent is a menu ID from
+        // X-Plane, or null for a top-level menu. The refcon (null without a handler) stays valid
+        // until `Drop` has destroyed the menu.
         let raw_id = unsafe {
             xplmmenus::XPLMCreateMenu(
                 c_name.as_ptr(),
                 parent_menu.map_or(core::ptr::null_mut(), MenuID::as_raw),
                 parent_item_index,
                 handler,
-                callback_refcon,
+                refcon,
             )
         };
 
         let Some(id) = MenuID::from_raw(raw_id) else {
-            if !callback_refcon.is_null() {
-                unsafe {
-                    drop(Box::from_raw(callback_refcon.cast::<MenuCallbackBox>()));
-                }
+            if let Some(state) = callback {
+                // SAFETY: leaked just above, and X-Plane has no menu that could call it.
+                drop(unsafe { Box::from_raw(state.as_ptr()) });
             }
             return Err(MenuCreateError::CreateFailed);
         };
 
         Ok(Self {
             id,
-            callback_refcon,
+            callback,
             rows: MenuRows::default(),
         })
     }
@@ -448,6 +463,8 @@ impl Menu {
     /// Returns [`MenuItemError::NameContainsNul`] if `name` contains a NUL byte.
     pub fn set_item_name(&self, index: MenuItemIndex, name: &str) -> Result<(), MenuItemError> {
         let c_name = to_cstring(name).map_err(|_| MenuItemError::NameContainsNul)?;
+        // SAFETY: `id` is this live menu's ID from X-Plane; `c_name` is NUL-terminated and outlives
+        // the call.
         unsafe {
             xplmmenus::XPLMSetMenuItemName(self.id.as_raw(), index.as_raw(), c_name.as_ptr(), 0);
         }
@@ -456,6 +473,7 @@ impl Menu {
 
     /// Set checked state for a menu item.
     pub fn check_item(&self, index: MenuItemIndex, checked: MenuItemChecked) {
+        // SAFETY: `id` is this live menu's ID from X-Plane; the rest are integers.
         unsafe {
             xplmmenus::XPLMCheckMenuItem(self.id.as_raw(), index.as_raw(), checked.as_raw());
         }
@@ -468,6 +486,8 @@ impl Menu {
     #[must_use]
     pub fn check_item_state(&self, index: MenuItemIndex) -> MenuItemChecked {
         let mut raw: xplmmenus::XPLMMenuCheck = xplmmenus::xplm_Menu_NoCheck.cast_signed();
+        // SAFETY: `id` is this live menu's ID from X-Plane; `raw` is a live local for X-Plane to
+        // write to.
         unsafe {
             xplmmenus::XPLMCheckMenuItemState(self.id.as_raw(), index.as_raw(), &raw mut raw);
         }
@@ -480,6 +500,7 @@ impl Menu {
     /// - `index: MenuItemIndex` - The index of the menu item to enable or disable.
     /// - `enabled: bool` - `true` to enable the item, `false` to disable it.
     pub fn enable_item(&self, index: MenuItemIndex, enabled: bool) {
+        // SAFETY: `id` is this live menu's ID from X-Plane; the rest are integers.
         unsafe {
             xplmmenus::XPLMEnableMenuItem(self.id.as_raw(), index.as_raw(), i32::from(enabled));
         }
@@ -517,19 +538,14 @@ impl Menu {
 
 impl Drop for Menu {
     fn drop(&mut self) {
-        if let Some(valid_id) = MenuID::from_raw(self.id.as_raw()) {
-            unsafe {
-                xplmmenus::XPLMDestroyMenu(valid_id.as_raw());
-            }
-        }
+        // SAFETY: `id` is this menu's ID from `XPLMCreateMenu`, destroyed only here.
+        unsafe { xplmmenus::XPLMDestroyMenu(self.id.as_raw()) };
 
-        if !self.callback_refcon.is_null() {
-            unsafe {
-                drop(Box::from_raw(
-                    self.callback_refcon.cast::<MenuCallbackBox>(),
-                ));
-            }
-            self.callback_refcon = core::ptr::null_mut();
+        if let Some(state) = self.callback.take() {
+            // SAFETY: the box leaked when the menu was created, freed only here, and X-Plane no
+            // longer calls the destroyed menu's handler. If the handler is running (the menu is
+            // dropped from inside it), it's leaked instead.
+            let _ = unsafe { crate::utils::free_callback_state(state, "Menu") };
         }
 
         // The item refcons are freed when `rows` drops, after this: the menu is destroyed above,
@@ -656,14 +672,22 @@ impl Drop for MenuRows {
 }
 
 unsafe extern "C" fn menu_handler_trampoline(in_menu_ref: *mut c_void, in_item_ref: *mut c_void) {
-    if in_menu_ref.is_null() {
+    // SAFETY: the menu refcon is the `RefCell` from `Menu::create_with_optional_handler`, which
+    // lives until the menu's `Drop` has destroyed it (or forever, if leaked). Null is refused.
+    let Some(cell) = (unsafe { in_menu_ref.cast::<MenuCallbackState>().as_ref() }) else {
         return;
-    }
-
-    let callback: &mut MenuCallbackBox = unsafe { &mut *in_menu_ref.cast::<MenuCallbackBox>() };
+    };
+    // X-Plane doesn't call a menu handler from inside itself; if it ever did, skip the call
+    // rather than make a second `&mut` to the closure.
+    let Ok(mut callback) = cell.try_borrow_mut() else {
+        return;
+    };
+    // Read before the handler runs: it may remove the item, which frees its refcon.
     let item_index = if in_item_ref.is_null() {
         None
     } else {
+        // SAFETY: not null, so an item refcon from `MenuRows::new_refcon` (an `i32`), alive while
+        // X-Plane holds the item.
         let raw_index = unsafe { *in_item_ref.cast::<i32>() };
         Some(MenuItemIndex::from_raw(raw_index))
     };
@@ -674,6 +698,7 @@ unsafe extern "C" fn menu_handler_trampoline(in_menu_ref: *mut c_void, in_item_r
 /// Return the plugin menu ID if available.
 #[must_use]
 pub fn get_plugin_menu_id() -> Option<MenuID> {
+    // SAFETY: takes no arguments.
     let raw = unsafe { xplmmenus::XPLMFindPluginsMenu() };
     MenuID::from_raw(raw)
 }
@@ -681,6 +706,7 @@ pub fn get_plugin_menu_id() -> Option<MenuID> {
 /// Return the aircraft menu ID if available to this plugin.
 #[must_use]
 pub fn get_aircraft_menu_id() -> Option<MenuID> {
+    // SAFETY: takes no arguments.
     let raw = unsafe { xplmmenus::XPLMFindAircraftMenu() };
     MenuID::from_raw(raw)
 }
@@ -710,6 +736,8 @@ pub fn create_menu(
 /// - [`MenuItemError::AppendFailed`] if X-Plane rejects the new item.
 pub fn append_item_to(menu_id: MenuID, name: &str) -> Result<MenuItemIndex, MenuItemError> {
     let c_name = to_cstring(name).map_err(|_| MenuItemError::NameContainsNul)?;
+    // SAFETY: `menu_id` came from X-Plane; `c_name` is NUL-terminated and outlives the call; the
+    // item refcon is null, which the menu handler reads as "no item".
     let index = unsafe {
         xplmmenus::XPLMAppendMenuItem(menu_id.as_raw(), c_name.as_ptr(), core::ptr::null_mut(), 0)
     };

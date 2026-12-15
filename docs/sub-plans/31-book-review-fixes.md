@@ -2,7 +2,7 @@
 
 The book's agent, updating the XPLM Oxide Book against the library (its Phase A), found problems in the library itself. Each was checked here before this plan (2026-12-14); all are real.
 
-**Status: in progress. Chunks 1 to 3 built (2026-12-14); chunk 4 to do.**
+**Status: all four chunks built (2026-12-14); the in-sim checklist is to run.**
 
 ## What's wrong
 
@@ -77,10 +77,16 @@ Also: `get_plugin_info` reads its buffers with `utils::c_buf_to_string` (no `uns
 
 Not changed: `Menu` has the same use-after-free; it's in chunk 4's files.
 
+**Chunk 4 (2026-12-14):** every `unsafe` block in `xplmwrap_navigation.rs` and `xplmwrap_menus.rs` has a `// SAFETY:` comment; the crate has none left without one.
+
+- **`Menu` dropped from its own handler freed the handler while it ran,** fixed the same way as `FlightLoop` (a `RefCell`, freed through `utils::free_callback_state`). The trampoline reads the item's index before the handler runs, since the handler may remove the item (freeing its refcon).
+- **Decision (2026-12-14):** the test bench can't click a menu item (the SDK has no call for it), so the reproduction is a new **Remove This Menu** item in `ex7_menus`, whose handler drops the menu. It also shows that this is safe. Checked in-sim (below).
+- The `XPLMSaveFMSFlightPlan` size query passes a null buffer with length 0: the header doesn't say null is allowed, but it says X-Plane writes at most the length given, so nothing is written. Left as is.
+
 ## In-sim checklist
 
 1. **Intended behaviour:** `ex3` writes its dataref every 5 seconds, not every frame; `ex4` doesn't pause X-Plane when it loads, and its menu item (decision 1) toggles pause; `ex10` logs its results in a release build; nothing else changes.
-2. **Setup:** `cargo xtask install ex3_flight_loop_with_datarefs --global`, `cargo xtask install ex4_commands --global`, `cargo xtask install ex10_navigation --release --global` (a release build, where `dbg_xp!` is silent) and `cargo xtask install ex0_testbench --global`. Any aircraft.
+2. **Setup:** `cargo xtask install ex3_flight_loop_with_datarefs --global`, `cargo xtask install ex4_commands --global`, `cargo xtask install ex10_navigation --release --global` (a release build, where `dbg_xp!` is silent), `cargo xtask install ex7_menus --global` and `cargo xtask install ex0_testbench --global`. Any aircraft.
 3. **Steps:** change `[ ]` to `[x]` as each passes.
 
 | Done | Step | Action | Expected result |
@@ -90,6 +96,7 @@ Not changed: `Menu` has the same use-after-free; it's in chunk 4's files.
 | [ ] | 3 | **Plugins → Commands Example → Toggle pause**, twice. | X-Plane pauses, then runs again. |
 | [ ] | 4 | Look at `Log.txt` after the flight has loaded. | `ex10`'s `navigation:` lines are there (first navaid, VOR count, nearest airport, flight plan), from a release build. |
 | [ ] | 5 | Test bench → **Run all tests**. | 0 failed, including the three new tests (`processing::flight_loop_dropped_in_its_own_callback_stops`, `utilities::command_handler_dropped_in_its_own_callback_stops`, `utilities::reentrant_command_handler_is_passed_on`). X-Plane doesn't crash. |
-| [ ] | 6 | Search `Log.txt` for `dropped inside its own callback` and `already running`. | One `FlightLoop dropped inside its own callback…leaked` line, one `CommandHandler dropped inside its own callback…leaked` line, and two `command handler called while it's already running` lines. |
+| [ ] | 6 | **Plugins → Menus Example Plugin → Remove This Menu.** Then open **Plugins → Menus Example Plugin** again. | X-Plane doesn't crash. `Log.txt` has `menus: removed the menu from its own handler` and one `Menu dropped inside its own callback…leaked` line. The submenu is gone (its Plugins entry stays, empty, until the plugin is reloaded). |
+| [ ] | 7 | Search `Log.txt` for `dropped inside its own callback` and `already running`. | One `FlightLoop dropped inside its own callback…leaked` line, one `CommandHandler dropped inside its own callback…leaked` line, and two `command handler called while it's already running` lines. |
 
-4. **If a step fails, capture:** `Log.txt` (search `[5-second]`, `commands_example`, `navigation:`, `dropped inside its own callback`, `already running`, `[testbench]`).
+4. **If a step fails, capture:** `Log.txt` (search `[5-second]`, `commands_example`, `navigation:`, `dropped inside its own callback`, `already running`, `menus:`, `[testbench]`).
