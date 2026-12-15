@@ -378,7 +378,8 @@ fn svt_rejects_bad_scale() -> TestResult {
 
 fn map_orientation_and_layers() -> TestResult {
     check_eq!(EgpwsStyle::Smooth.as_raw(), 1);
-    check_eq!(MapDisplayLayers::all().bits(), 255);
+    // Nine layers, one bit each (SDK 4.4.0-r2 added grayscale cloud tops).
+    check_eq!(MapDisplayLayers::all().bits(), 511);
     let display = check_ok!(MapDisplay::new(SvtSide::Pilot));
     let view = MapView {
         layers: MapDisplayLayers::TOPO,

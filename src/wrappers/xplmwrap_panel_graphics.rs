@@ -1155,6 +1155,7 @@ impl SvtDisplay {
     pub fn draw_in(&self, features: SvtFeatures, rect: Rect, overrides: Option<&SvtOverrides>) {
         RECORDED_AXIS_ALIGNED.set(true);
         let mut raw = overrides.map(|values| xplmpg::XPLMSVTCustomData_t {
+            structSize: struct_size::<xplmpg::XPLMSVTCustomData_t>(),
             pitchDeg: values.pitch_deg,
             rollDeg: values.roll_deg,
             headingMagDeg: values.heading_mag_deg,
@@ -1196,14 +1197,17 @@ impl Drop for SvtDisplay {
 
 bitflags! {
     /// Which layers a map display draws (`XPLMMapLayers`). Not every mix works: weather radar and
-    /// EGPWS exclude each other, and so do NEXRAD and cloud IR. Airport layouts only show when
-    /// zoomed in close.
+    /// EGPWS exclude each other, and only one of [`NEXRAD`](Self::NEXRAD),
+    /// [`CLOUDS`](Self::CLOUDS) and [`COLOR_IR`](Self::COLOR_IR) can be shown at a time. Airport
+    /// layouts only show when zoomed in close.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
     pub struct MapDisplayLayers: xplmpg::XPLMMapLayers {
         /// Radar composite reflectivity.
         const NEXRAD = xplmpg::xplm_Map_Nexrad.cast_signed();
-        /// Infrared false-colour cloud tops.
-        const IR = xplmpg::xplm_Map_IR.cast_signed();
+        /// Grayscale cloud tops.
+        const CLOUDS = xplmpg::xplm_Map_clouds.cast_signed();
+        /// Infrared false-colour cloud tops (a satellite-style image).
+        const COLOR_IR = xplmpg::xplm_Map_color_IR.cast_signed();
         /// Topography: an elevation colour scale that ignores aircraft altitude.
         const TOPO = xplmpg::xplm_Map_Topo.cast_signed();
         /// Terrain elevation relative to aircraft altitude.

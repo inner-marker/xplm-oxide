@@ -696,7 +696,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMSVTDisplayRef | `SvtDisplay` |
 | ✅ | XPLMCreateSVTDisplay | `SvtDisplay::new` |
 | ✅ | XPLMDestroySVTDisplay | `Drop` for `SvtDisplay` |
-| ✅ | XPLMSVTCustomData_t | `SvtOverrides` |
+| ✅ | XPLMSVTCustomData_t | `SvtOverrides` (`structSize` added in 4.4.0-r2, filled in by `SvtDisplay::draw_in`) |
 | ✅ | XPLMSVTDisplayDrawIn | `SvtDisplay::draw_in` |
 
 #### PANEL GRAPHICS map display
@@ -705,7 +705,8 @@ See [Notes on Drawing](#notes-on-drawing).
 | --- | --- | --- |
 | ✅ | XPLMMapLayers | `MapDisplayLayers` (bitflags) |
 | ✅ | xplm_Map_Nexrad | `NEXRAD` |
-| ✅ | xplm_Map_IR | `IR` |
+| ✅ | xplm_Map_clouds | `CLOUDS` (new in 4.4.0-r2) |
+| ✅ | xplm_Map_color_IR | `COLOR_IR` (replaces `xplm_Map_IR` / `IR` from 4.4.0-b1; the later layers' values doubled) |
 | ✅ | xplm_Map_Topo | `TOPO` |
 | ✅ | xplm_Map_Terrain | `TERRAIN` |
 | ✅ | xplm_Map_Water | `WATER` |

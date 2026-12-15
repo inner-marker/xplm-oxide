@@ -87,5 +87,5 @@ This is an ordered to-do list of what to work on nest. These items are not a ful
 
 ## On-Going Tasks
 
-- [ ] **Update the vendored SDK when SDK 4.4.0 is final.** `crates/xplm-oxide-sys/SDK` is the 4.4.0-b1 beta; X-Plane 12.4.4 is at release candidate (2026-11-25). When the final SDK ships, compare its headers with the vendored ones (bindgen output, `PROGRESS.md`) before replacing them; needs approval (vendored SDK files).
+- [~] **Update the vendored SDK when SDK 4.4.0 is final.** The SDK files were replaced with 4.4.0-r2 on 2026-12-14; the crate changes are planned in [32-sdk-440-r2.md](sub-plans/32-sdk-440-r2.md) (waiting for approval). Was: `crates/xplm-oxide-sys/SDK` is the 4.4.0-b1 beta; X-Plane 12.4.4 is at release candidate (2026-11-25). When the final SDK ships, compare its headers with the vendored ones (bindgen output, `PROGRESS.md`) before replacing them; needs approval (vendored SDK files).
 - [ ] Crate metadata clean-up
