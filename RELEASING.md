@@ -128,4 +128,5 @@ If only `xplm-oxide-sys` was released, tag it as `xplm-oxide-sys-v0.1.1` instead
   ```
 
   Projects whose `Cargo.lock` already uses it keep working, and new projects skip it. Undo with `cargo yank --version 0.1.0 --undo xplm-oxide`.
+- **`bindgen` doesn't compile** after a `cargo update -p …`, with `the trait bound syn::File: ParseQuote is not satisfied` in bindgen's `lib.rs`: bindgen accepts `syn` 2 or 3 and `prettyplease` 0.2 or 0.3, but `prettyplease` must use the same `syn` as bindgen, and a partial update can leave them mismatched. Check with `cargo tree -i syn -e build`, then line them up: `cargo update -p prettyplease --precise 0.3.0` if bindgen is on `syn` 3, or `--precise 0.2.37` if it's on `syn` 2. This only changes `Cargo.lock`. A fresh project resolves both to `syn` 3, so it doesn't affect people who depend on the crates.
 - **A secret was published:** yanking doesn't remove it. Revoke the secret straight away, and follow [SECURITY.md](SECURITY.md).

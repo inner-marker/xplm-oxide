@@ -35,7 +35,7 @@ targets = []
 xplm-oxide-sys = { path = "./crates/xplm-oxide-sys", version = "0.1.0" }
 xplm-oxide-macro = { path = "./crates/xplm-oxide-macro", version = "0.1.0" }
 bitflags = "2.13.2"
-jiff = "1.0.3"
+jiff = "1.1.1"
 uom = "0.38.0"
 # Optional Dear ImGui integration (`imgui` feature). Pinned exactly: pre-1.0 with frequent breaking
 # releases. `build-from-source` always compiles the bundled Dear ImGui (no prebuilt library).
