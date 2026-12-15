@@ -302,22 +302,27 @@ fn command_handler_dropped_in_its_own_callback_stops() -> TestResult {
 
 /// A command handler that runs its own command: X-Plane calls the handler again while it's
 /// running. The inner calls can't borrow the closure a second time, so they're passed on to
-/// X-Plane (one "command handler called while it's already running" line in `Log.txt` is
-/// expected per inner phase, so two), and only the outer begin and end reach the closure.
+/// X-Plane, and only the outer phases reach the closure, in order.
+///
+/// `Command::once` sends three phases, begin, one continue and end (seen in-sim: plan 31's first
+/// run), so three "command handler called while it's already running" lines in `Log.txt` are
+/// expected, one per inner phase.
 fn reentrant_command_handler_is_passed_on() -> TestResult {
     const NAME: &str = "xplm_oxide/testbench/reentrant_command";
     let command = check_ok!(Command::create(
         NAME,
         "xplm-oxide test bench command whose handler runs it again"
     ));
-    let calls = Rc::new(Cell::new(0_u32));
-    let handler_calls = Rc::clone(&calls);
+    // Every phase that reaches the closure. An inner call getting through would show up as a
+    // second `Begin` (or an extra phase) between the outer ones.
+    let phases: Rc<RefCell<Vec<CommandPhase>>> = Rc::new(RefCell::new(Vec::new()));
+    let handler_phases = Rc::clone(&phases);
     let handler = command.register_handler(true, move |phase| {
-        handler_calls.set(handler_calls.get().saturating_add(1));
+        handler_phases.borrow_mut().push(phase);
         if phase == CommandPhase::Begin
             && let Ok(again) = Command::find(NAME)
         {
-            again.once(); // re-enters this handler, for begin and for end
+            again.once(); // re-enters this handler, for each of its phases
         }
         CommandHandlerResult::Consume
     });
@@ -325,7 +330,15 @@ fn reentrant_command_handler_is_passed_on() -> TestResult {
     command.once();
     drop(handler);
 
-    check_eq!(calls.get(), 2);
+    let seen = phases.borrow().clone();
+    check_eq!(
+        seen,
+        vec![
+            CommandPhase::Begin,
+            CommandPhase::Continue,
+            CommandPhase::End
+        ]
+    );
     Ok(())
 }
 

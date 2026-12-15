@@ -700,7 +700,9 @@ impl Command {
 
     /// Run this command momentarily: it begins and ends straight away.
     ///
-    /// The same as calling [`begin`](Self::begin) then [`end`](Self::end) back to back.
+    /// The SDK calls it the same as [`begin`](Self::begin) then [`end`](Self::end) back to back.
+    /// Handlers are called three times, before this returns: [`CommandPhase::Begin`], one
+    /// [`CommandPhase::Continue`], then [`CommandPhase::End`] (seen in X-Plane 12.4.4).
     pub fn once(&self) {
         // SAFETY: `command_ref` came from X-Plane (find or create), and commands are never
         // destroyed.

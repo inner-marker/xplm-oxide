@@ -2,7 +2,7 @@
 
 The book's agent, updating the XPLM Oxide Book against the library (its Phase A), found problems in the library itself. Each was checked here before this plan (2026-12-14); all are real.
 
-**Status: all four chunks built (2026-12-14); the in-sim checklist is to run.**
+**Status: done 2026-12-14.** All four chunks built; the in-sim checklist passed (run 2).
 
 ## What's wrong
 
@@ -91,12 +91,23 @@ Not changed: `Menu` has the same use-after-free; it's in chunk 4's files.
 
 | Done | Step | Action | Expected result |
 |---|---|---|---|
-| [ ] | 1 | Start X-Plane and load a flight. | X-Plane isn't paused by `ex4`. |
-| [ ] | 2 | Wait 20 seconds, then look at `Log.txt`. | `ex3`'s `[5-second] callback called` lines come about every 5 seconds (4 or so), not every frame. |
-| [ ] | 3 | **Plugins → Commands Example → Toggle pause**, twice. | X-Plane pauses, then runs again. |
-| [ ] | 4 | Look at `Log.txt` after the flight has loaded. | `ex10`'s `navigation:` lines are there (first navaid, VOR count, nearest airport, flight plan), from a release build. |
-| [ ] | 5 | Test bench → **Run all tests**. | 0 failed, including the three new tests (`processing::flight_loop_dropped_in_its_own_callback_stops`, `utilities::command_handler_dropped_in_its_own_callback_stops`, `utilities::reentrant_command_handler_is_passed_on`). X-Plane doesn't crash. |
-| [ ] | 6 | **Plugins → Menus Example Plugin → Remove This Menu.** Then open **Plugins → Menus Example Plugin** again. | X-Plane doesn't crash. `Log.txt` has `menus: removed the menu from its own handler` and one `Menu dropped inside its own callback…leaked` line. The submenu is gone (its Plugins entry stays, empty, until the plugin is reloaded). |
-| [ ] | 7 | Search `Log.txt` for `dropped inside its own callback` and `already running`. | One `FlightLoop dropped inside its own callback…leaked` line, one `CommandHandler dropped inside its own callback…leaked` line, and two `command handler called while it's already running` lines. |
+| [x] | 1 | Start X-Plane and load a flight. | X-Plane isn't paused by `ex4`. |
+| [x] | 2 | Wait 20 seconds, then look at `Log.txt`. | `ex3`'s `[5-second] callback called` lines come about every 5 seconds (4 or so), not every frame. |
+| [x] | 3 | **Plugins → Commands Example → Toggle pause**, twice. | X-Plane pauses, then runs again. |
+| [x] | 4 | Look at `Log.txt` after the flight has loaded. | `ex10`'s `navigation:` lines are there (first navaid, VOR count, nearest airport, flight plan), from a release build. |
+| [x] | 5 | Test bench → **Run all tests**. | 0 failed, including the three new tests (`processing::flight_loop_dropped_in_its_own_callback_stops`, `utilities::command_handler_dropped_in_its_own_callback_stops`, `utilities::reentrant_command_handler_is_passed_on`). X-Plane doesn't crash. |
+| [x] | 6 | **Plugins → Menus Example Plugin → Remove This Menu.** Then open **Plugins → Menus Example Plugin** again. | X-Plane doesn't crash. `Log.txt` has `menus: removed the menu from its own handler` and one `Menu dropped inside its own callback…leaked` line. The submenu is gone (its Plugins entry stays, empty, until the plugin is reloaded). |
+| [x] | 7 | Search `Log.txt` for `dropped inside its own callback` and `already running`. | One `FlightLoop dropped inside its own callback…leaked` line, one `CommandHandler dropped inside its own callback…leaked` line, and three `command handler called while it's already running` lines (one per phase of the inner `once`: begin, continue, end). |
 
 4. **If a step fails, capture:** `Log.txt` (search `[5-second]`, `commands_example`, `navigation:`, `dropped inside its own callback`, `already running`, `menus:`, `[testbench]`).
+
+## Results
+
+**Run 1 (2026-12-14):** test bench 212 passed, 1 failed; every other row passed (rows 1 and 3 ticked by the user; `ex4` logs nothing for them).
+
+- **Passed:** `ex3` logs every 5 seconds (19:12:46, :51, :56, …); `ex10`'s `navigation:` lines are there; `processing::flight_loop_dropped_in_its_own_callback_stops` and `utilities::command_handler_dropped_in_its_own_callback_stops` pass, each with its "dropped inside its own callback … leaked" line; **Remove This Menu** logged `Menu dropped inside its own callback` and `menus: removed the menu from its own handler`, and X-Plane carried on.
+- **Failed:** `utilities::reentrant_command_handler_is_passed_on`: 3 calls, not 2. The library was right (all three inner calls were refused: three "already running" lines); the test's assumption was wrong. `XPLMCommandOnce` sends **three** phases, begin, one continue and end: the panicking-handler test, just before, logged three panics from one `once`. The test now checks the outer phases are exactly begin, continue, end; `Command::once` documents the three phases, and it's [SDK discrepancy 23](../../sdk-discrepancies.md#23-xplmcommandonce-sends-a-continue-phase-too). Row 7's expected count corrected to three.
+- **To re-run:** row 5 (the test bench), for the corrected test.
+
+**Run 2 (2026-12-14):** test bench 213 passed, 0 failed, including `utilities::reentrant_command_handler_is_passed_on`.
+

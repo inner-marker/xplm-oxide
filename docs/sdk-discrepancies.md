@@ -34,6 +34,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 20 | `XPLMRegisterHotKey` flags | Undocumented | Confirmed | Yes (docs) |
 | 21 | `XPLMInitFlight` / `XPLMUpdateFlight` JSON format | Spec page wrong | Confirmed | Yes |
 | 22 | `XPLMDataFileType` replay extension | Header out of date | Confirmed | Yes (docs) |
+| 23 | `XPLMCommandOnce` phases | Undocumented | Confirmed | Yes (docs) |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -279,9 +280,19 @@ The executable (found with `strings`) also reads keys the page doesn't list: `li
 
 **Observed:** X-Plane 12 saves replays as `.rep` files in `Output/replays/`; no `.smo` files are written.
 
-**Found by:** [plan 31](sub-plans/31-book-review-fixes.md), from the book review (2026-12-14). `DataFileType::ReplayMovie` documents it.
+**Found by:** [plan 31](sub-plans/archive/31-book-review-fixes.md), from the book review (2026-12-14). `DataFileType::ReplayMovie` documents it.
 
 **Status:** confirmed. Worth a word in the header.
+
+## 23. `XPLMCommandOnce` sends a continue phase too
+
+**Header** (`XPLMUtilities.h`, `XPLMCommandOnce`): "This executes a given command momentarily, that is, the command begins and ends immediately. This is the equivalent of calling XPLMCommandBegin() and XPLMCommandEnd() back to back."
+
+**Observed:** a handler is called three times during one `XPLMCommandOnce`, before it returns: `xplm_CommandBegin`, one `xplm_CommandContinue`, then `xplm_CommandEnd`. Nothing in the header says a continue phase comes between them. (Whether `XPLMCommandBegin` then `XPLMCommandEnd` back to back also send one wasn't checked.)
+
+**Found by:** [plan 31](sub-plans/archive/31-book-review-fixes.md), in-sim run 1 (2026-12-14): `utilities::panicking_command_handler_is_caught` logged three caught panics from one `once`, and `utilities::reentrant_command_handler_is_passed_on` saw three outer calls. `Command::once` documents it.
+
+**Status:** confirmed. Worth a sentence in the header, for handlers that count phases.
 
 ## Reported
 
