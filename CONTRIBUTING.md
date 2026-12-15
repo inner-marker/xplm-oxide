@@ -63,6 +63,10 @@ Then start X-Plane and run **Plugins → XPLM Oxide Test Bench → Run all tests
 
 After replacing the files in `crates/xplm-oxide-sys/SDK`, run `cargo clean -p xplm-oxide-sys` before building. The headers in Laminar's zip keep their release dates, which are usually older than your last build, so Cargo (which compares file times) wouldn't regenerate the bindings, and the build would quietly use the old ones.
 
+## Releasing
+
+Publishing to crates.io, step by step (versions, changelogs, the order to publish in, tagging, and what to do if it goes wrong): [RELEASING.md](RELEASING.md).
+
 ## Reporting security problems
 
 See [SECURITY.md](SECURITY.md). Please don't open a public issue for a vulnerability.
