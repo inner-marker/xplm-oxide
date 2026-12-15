@@ -99,7 +99,8 @@ fn flight_at_unknown_airport() -> Result<Flight, String> {
 }
 
 /// X-Plane only allows flights to be started from a menu, command or UI handler, or a
-/// before-flight-model flight loop; the test bench's runner is after the flight model.
+/// before-flight-model flight loop, so the test runs it in one of its own
+/// (`OnceBeforeFlightModel`) rather than relying on the runner's phase.
 struct UnknownAirport {
     init: OnceBeforeFlightModel<Result<(), InitFlightError>>,
 }

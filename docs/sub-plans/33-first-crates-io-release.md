@@ -1,0 +1,71 @@
+# First crates.io release
+
+Get `xplm-oxide-sys`, `xplm-oxide-macro` and `xplm-oxide` ready for crates.io, and write down how to publish them. The user publishes; agents only prepare. A published version can't be deleted, only yanked, so nothing is published until every check below passes.
+
+**Status: draft, waiting for approval.**
+
+| Chunk | Status |
+|---|---|
+| 1. Manifests and packaging | Not started |
+| 2. READMEs and changelogs | Not started |
+| 3. Release checklist | Not started |
+
+## Decisions (2026-12-15)
+
+1. **Crates:** the three library crates only. `cargo-xplm-install` stays `publish = false` until its name is settled and it has been tried with X-Plane on Windows and Linux (TODO "Name and publish the install tool").
+2. **`xplm-oxide-sys` restarts at 0.1.0.** It was 0.6.0, carried over from `xplm-sys`. It has a new name, so it gets a fresh start. Its CHANGELOG keeps the old history under a heading for `xplm-sys` before the fork.
+3. **When:** after plan 32's in-sim checklist passes. The preparation can happen before that.
+
+## What was found (2026-12-15)
+
+- **Names:** `xplm-oxide`, `xplm-oxide-sys`, `xplm-oxide-macro` and `cargo-xplm-install` are all free on crates.io. (`xplm` and `xplm-sys` are someone else's.)
+- **`xplm-oxide-sys`:** `cargo package` builds from the packaged copy. The `include` list keeps it under the 10 MB limit, and `SDK/license.txt` is included, as the SDK licence requires.
+- **`xplm-oxide` and `xplm-oxide-macro`:** cargo warns "manifest has no description, documentation, homepage or repository". crates.io refuses a crate with no `description`.
+- **`xplm-oxide` packages too much:** `docs/`, `.github/`, `scripts/`, all the examples, `PROGRESS.md`, `CONTRIBUTING.md` and the lint and toolchain configs.
+- **`xplm-oxide-macro`** has no README and no licence files.
+- **`xplm-oxide`** has no CHANGELOG. The sys crate's CHANGELOG is headed "xplm-sys changelog", and its README is titled `xplm-sys`.
+- **The root library builds `["cdylib", "rlib"]`.** No reason is recorded; it has been like that since the first public commit. Users' plugins set `cdylib` themselves, as the README and every example do. As it stands, every build of the library also links a shared library nobody uses.
+- **The READMEs** (the root one and `crates/cargo-xplm-install`) tell users to depend on `xplm-oxide = { git = … }`.
+- **docs.rs** builds with the default features unless told otherwise, so the `imgui` module would be missing. It builds on Linux, where the sys crate links nothing, so the build itself should work there.
+- **CI:** the `v*` tag trigger (plugin bundles on a release) is switched off in `.github/workflows/rust.yml`. This plan doesn't change CI.
+
+## Chunk 1: manifests and packaging
+
+- **Metadata** for all three crates: `description`, `repository`, `readme`, `keywords`, `categories`, `documentation` (docs.rs), and `rust-version = "1.95"` (the pinned toolchain, the only version that has been tested). The sys crate already has some of these.
+- **Versions:** `xplm-oxide-sys` becomes `0.1.0`, and the root crate's dependency on it becomes `version = "0.1.0"`. The other two stay at `0.1.0`.
+- **An `include` list for `xplm-oxide`:** `src/`, `build.rs`, `README.md`, `CHANGELOG.md` and the two licence files. The examples are left out; cargo drops their `[[example]]` targets from the packaged manifest with a warning, which is expected.
+- **`xplm-oxide-macro`:** add `README.md` (short: what the macro does, with a link to the root crate) and copies of `LICENSE-MIT` and `LICENSE-APACHE`, as the sys crate has.
+- **docs.rs:** add `[package.metadata.docs.rs]` with `all-features = true` to the root crate. Labelling which feature each item needs (`doc_cfg`) is nightly-only; it's left out unless it can be checked locally.
+- **`cdylib`:** remove it from the root `[lib]` so the library is `rlib` only. Then check that the examples, the test bench and `cargo xtask install` still build, since each example sets its own `crate-type`. If anything turns out to depend on it, stop and ask.
+- **Check:** `cargo package --workspace --exclude cargo-xplm-install --exclude xtask` builds all three from their packaged copies. (It packages unpublished path dependencies together.) List the root package's files and check nothing unexpected is in it. Then run all the AGENTS.md checks.
+
+## Chunk 2: READMEs and changelogs
+
+- **Root README and `crates/cargo-xplm-install/README.md`:** depend on `xplm-oxide = "0.1"` instead of `git = …`, including the `imgui` and `default-features = false` snippets. Add crates.io and docs.rs badges. Say how to use the git version for unreleased changes.
+- **`crates/xplm-oxide-sys/README.md`:** title it `xplm-oxide-sys`, say it's a fork of `xplm-sys`, and keep the credit to the original authors.
+- **`crates/xplm-oxide-sys/CHANGELOG.md`:** head it "xplm-oxide-sys changelog". Make the 0.6.0 entries the 0.1.0 entry, with the date left for release day. Keep the old history under "xplm-sys (before the fork)".
+- **New `CHANGELOG.md` for `xplm-oxide`:** one 0.1.0 entry summarising what's wrapped (pointing to `PROGRESS.md`), the features, `#[xplm_plugin]` and the `imgui` module. The macro crate's changes go in the same file, under the same version.
+- **The crate-level docs (`src/lib.rs`):** check that the links to the book and the repository still work from docs.rs.
+
+## Chunk 3: release checklist
+
+Add a "Publishing a release" section to `CONTRIBUTING.md`. It is a list of commands for the user, each with what it does, whether it can be undone, and what to check afterwards:
+
+1. **Before:** the in-sim checklist of the latest plan has passed; `git status` is clean on `master`; the CHANGELOG dates are filled in; all the AGENTS.md checks pass; `cargo package --workspace …` (as in chunk 1) passes.
+2. **Publish in dependency order,** waiting for each to show up on crates.io: `cargo publish -p xplm-oxide-sys`, then `-p xplm-oxide-macro`, then `-p xplm-oxide`. Do `--dry-run` first each time. A published version can't be removed: `cargo yank` only stops new projects from picking it up.
+3. **Tag:** `git tag v0.1.0` and `git push origin v0.1.0`.
+4. **After:** check the docs.rs build for all three crates, including the `imgui` module. Make a new empty `## Unreleased` heading in each CHANGELOG.
+
+Also first-time setup: a crates.io account, `cargo login`, and an API token scoped to `publish-new` and `publish-update`.
+
+## Not in this plan
+
+- Publishing the install tool (decision 1).
+- Turning the CI tag trigger back on.
+- The book. See the notes below.
+
+## Notes for the book
+
+- After the release, change the setup chapter to depend on `xplm-oxide = "0.1"`, not `git = …`. The `imgui` and `default-features = false` snippets change the same way.
+- Link to the docs.rs API reference: <https://docs.rs/xplm-oxide>.
+- The install tool is still installed from git: `cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-install`, as now.
