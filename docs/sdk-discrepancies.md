@@ -44,7 +44,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 03](sub-plans/archive/03-imgui-drawing.md), the `ImguiWindow` renderer.
 
-**Status:** fixed in the header by SDK 4.4.0-r2 (11/6/2026), which now describes what we saw: "positions and scissors are in panel coordinates under the current transform … Nothing is translated or flipped for you", with the translate-and-flip setup to use. It also says each draw call's scissor is intersected with the one in force. The [report](laminar-report-xplmdrawcalls.md) was never sent and isn't needed. Behaviour unchanged, so the crate's code stays as it is ([plan 32](sub-plans/32-sdk-440-r2.md)).
+**Status:** fixed in the header by SDK 4.4.0-r2 (11/6/2026), which now describes what we saw: "positions and scissors are in panel coordinates under the current transform … Nothing is translated or flipped for you", with the translate-and-flip setup to use. It also says each draw call's scissor is intersected with the one in force. The [report](laminar-report-xplmdrawcalls.md) was never sent and isn't needed. Behaviour unchanged, so the crate's code stays as it is ([plan 32](sub-plans/archive/32-sdk-440-r2.md)).
 
 ## 2. X-Plane 12.4.0 reports XPLM 4.2.1
 
@@ -235,7 +235,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 **Found by:** [plan 24](sub-plans/archive/24-deferred-messages.md), `ex15` logging every message from X-Plane (2026-12-05).
 
-**Status:** solved by SDK 4.4.0-r2 (2026-12-14): it is `XPLM_MSG_PRO_LICENSE_CHANGED`, and its parameter is the new `XPLMProLicenseStatus`, a number. Decoded as `XPLMMessage::ProLicenseChanged` since [plan 32](sub-plans/32-sdk-440-r2.md). Was: seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
+**Status:** solved by SDK 4.4.0-r2 (2026-12-14): it is `XPLM_MSG_PRO_LICENSE_CHANGED`, and its parameter is the new `XPLMProLicenseStatus`, a number. Decoded as `XPLMMessage::ProLicenseChanged` since [plan 32](sub-plans/archive/32-sdk-440-r2.md). Was: seen once. Worth asking Laminar what it is, and whether its parameter is a number (safe to keep) or a pointer.
 
 ## 20. A hot key's flags must include `xplm_DownFlag`
 
