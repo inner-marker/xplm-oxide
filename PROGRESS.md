@@ -96,7 +96,7 @@ This is a table of all of the functions, structs, and other symbols from the C h
 ### Legend
 
 - ✅ Implemented Directly
-- ✳️ Implimented Indirectly
+- ✳️ Implemented Indirectly
 - ⚠️ Partially Implemented
 - ❌ Not Implemented (see notes)
 - 🆕 New in SDK 4.4.0
@@ -476,7 +476,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | ✅ | XPLMFindPluginsMenu | |
 | ✅ | XPLMFindAircraftMenu | |
 | ✳️ | XPLMCreateMenu | |
-| ✳️ | XPLMDestroyMenu | impliments `Drop` trait |
+| ✳️ | XPLMDestroyMenu | implements `Drop` trait |
 | ✳️ | XPLMClearAllMenuItems | method of `Menu` struct |
 | ✳️ | XPLMAppendMenuItem | method of `Menu` struct |
 | ✳️ | XPLMAppendMenuItemWithCommand | method of `Menu` struct |

@@ -19,7 +19,7 @@ pub struct UtilitiesDemoPlugin {
     /// Flight loop handle
     flight_loop: Option<FlightLoop>,
 
-    /// Refrence for the command to reload the scenery
+    /// Reference for the command to reload the scenery
     reload_scenery_cmd: Option<Command>,
     reload_scenery_handler: Option<CommandHandler>,
 
@@ -55,7 +55,7 @@ impl UtilitiesDemoPlugin {
     #[allow(clippy::unused_self)]
     fn reload_scenery_handler(&mut self, phase: CommandPhase) -> CommandHandlerResult {
         if phase == CommandPhase::End {
-            dbg_xp_msg!("Will reload scenery");
+            log!("utilities_demo: Will reload scenery\n");
             xplmwrap_utilities::reload_scenery();
         }
 
@@ -65,7 +65,7 @@ impl UtilitiesDemoPlugin {
     /// Say hello via text-to-speech.
     fn say_hello_handler(&mut self, phase: CommandPhase) -> CommandHandlerResult {
         if phase == CommandPhase::End {
-            dbg_xp_msg!("Will speak a string.");
+            log!("utilities_demo: Will speak a string.\n");
             "Hello from the plugin.".clone_into(&mut self.text_to_speak);
             xplmwrap_utilities::speak_string(self.text_to_speak.clone());
         }
@@ -84,9 +84,9 @@ impl UtilitiesDemoPlugin {
     ) -> f32 {
         // Get the language code and log it.
         if let Some(language_code) = get_language() {
-            dbg_xp!("X-Plane's Language is: {}", language_code);
+            log!("utilities_demo: X-Plane's Language is: {}\n", language_code);
         } else {
-            dbg_xp_msg!("No language code found.");
+            log!("utilities_demo: No language code found.\n");
         }
         5.0 // next call in 5 seconds
     }
@@ -94,8 +94,8 @@ impl UtilitiesDemoPlugin {
 
 impl Plugin for UtilitiesDemoPlugin {
     fn plugin_start(&mut self) {
-        dbg_xp_msg!("==================================");
-        dbg_xp_msg!("== Starting Anew");
+        log!("utilities_demo: ==================================\n");
+        log!("utilities_demo: == Starting Anew\n");
 
         // Error callback registration is global in XPLM; keep it debug-only for demo use.
         #[cfg(debug_assertions)]
@@ -112,7 +112,7 @@ impl Plugin for UtilitiesDemoPlugin {
         ) {
             Ok(cmd) => Some(cmd),
             Err(e) => {
-                dbg_xp!("Failed to create command: {}", e);
+                log!("utilities_demo: Failed to create command: {}\n", e);
                 None
             }
         };
@@ -128,7 +128,7 @@ impl Plugin for UtilitiesDemoPlugin {
             match Command::create("example_plugin/say_hello", "Say hello via text-to-speech.") {
                 Ok(cmd) => Some(cmd),
                 Err(e) => {
-                    dbg_xp!("Failed to create command: {}", e);
+                    log!("utilities_demo: Failed to create command: {}\n", e);
                     None
                 }
             };
@@ -140,12 +140,12 @@ impl Plugin for UtilitiesDemoPlugin {
 
         // Get the verions.
         let (xplane_v, xplm_v, host_app_id) = get_versions();
-        dbg_xp!("X-Plane Version: {}", xplane_v);
-        dbg_xp!("XPLM API Version: {}", xplm_v);
+        log!("utilities_demo: X-Plane Version: {}\n", xplane_v);
+        log!("utilities_demo: XPLM API Version: {}\n", xplm_v);
         if let Some(host_app_id) = host_app_id {
-            dbg_xp!("Host Application ID: {}", host_app_id);
+            log!("utilities_demo: Host Application ID: {}\n", host_app_id);
         } else {
-            dbg_xp_msg!("No Host Application ID Returned");
+            log!("utilities_demo: No Host Application ID Returned\n");
         }
 
         // Crate a flight loop an register it's callback.
@@ -159,7 +159,7 @@ impl Plugin for UtilitiesDemoPlugin {
         ) {
             Ok(flight_loop) => flight_loop,
             Err(err) => {
-                dbg_xp!("Failed to create flight loop: {}", err);
+                log!("utilities_demo: Failed to create flight loop: {}\n", err);
                 return;
             }
         };

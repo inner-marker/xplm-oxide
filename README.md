@@ -32,7 +32,7 @@ Then mark your plugin struct with `#[xplm_plugin(...)]` and implement the `Plugi
 
 ```rust
 // src/lib.rs
-use xplm_oxide::*;
+use xplm_oxide::prelude::*;
 
 #[xplm_plugin(
     name = "Hello Plugin",                // shown in Plugin Admin
@@ -62,7 +62,7 @@ cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-instal
 cargo xplm-install                                                                  # in your plugin's folder
 ```
 
-The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `Log.txt` only), `log_plugin!` (this plugin's log file only), and `log_to!(LogDestination::Both, ...)`.
+The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `Log.txt` only), `log_plugin!` (this plugin's log file only), and `log_to!(LogDestination::Both, ...)`. The plugin's log file is `<signature>_plugin_log.txt` in the X-Plane folder, next to `Log.txt` (e.g. `com.example.hello_plugin_log.txt`; characters other than letters, digits, `-`, `_` and `.` become `_`).
 
 **Paths are native by default.** `#[xplm_plugin]` enables X-Plane's `XPLM_USE_NATIVE_PATHS` feature before calling `plugin_start`, so every path the SDK returns or accepts is in native form (POSIX on macOS, e.g. `/Users/pilot/X-Plane 12/`), and works with Rust's file APIs. Without it, macOS paths come as old-style `Disk:Folder:` paths. To use those instead, call `XPLMFeature::UseNativePaths.set_enabled(false)` at the start of `plugin_start`.
 

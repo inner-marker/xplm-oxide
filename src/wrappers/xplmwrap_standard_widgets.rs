@@ -30,7 +30,9 @@
 //!         MessageHandled::Handled
 //!     }
 //!     WidgetEvent::CloseButtonPushed => {
-//!         let _ = window.hide();
+//!         if let Err(err) = window.hide() {
+//!             log!("could not hide the window: {err}\n");
+//!         }
 //!         MessageHandled::Handled
 //!     }
 //!     _ => MessageHandled::NotHandled,

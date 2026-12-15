@@ -131,7 +131,13 @@ type MenuCallbackBox = Box<dyn FnMut(Option<MenuItemIndex>) + 'static>;
 /// For example:
 /// ```ignore
 /// // Declare an `Option<Menu>`, similar to how it is created in a real plugin
-/// let menu_option = Some(Menu::create("My Menu", None, 0).unwrap());
+/// let mut menu_option = match Menu::create("My Menu", None, 0) {
+///     Ok(menu) => Some(menu),
+///     Err(err) => {
+///         log!("could not create the menu: {err}\n");
+///         None
+///     }
+/// };
 ///
 /// // Setting the menu option to `None` will drop the `Menu` and destroy the X-Plane menu
 /// menu_option = None; // <- `Drop::drop()` is automatically called

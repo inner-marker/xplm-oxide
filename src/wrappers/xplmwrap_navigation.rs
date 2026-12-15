@@ -26,7 +26,7 @@
 //! };
 //! if let Ok(nav_ref) = criteria.find_navaid() {
 //!     let info = nav_ref.get_info();
-//!     dbg_xp!("Nearest airport: {} ({})", info.id, info.name);
+//!     log!("Nearest airport: {} ({})\n", info.id, info.name);
 //! }
 //! ```
 

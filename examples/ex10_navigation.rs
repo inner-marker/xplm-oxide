@@ -51,8 +51,8 @@ impl NavigationDemoPlugin {
 
     /// Log a navaid's info.
     fn log_navaid(label: &str, info: &NavaidInfo) {
-        dbg_xp!(
-            "{label}: [{}] {} '{}' ({}) lat {:.4} lon {:.4} height {:.1} (unit unverified, metres?) freq {:.3} MHz / {:.1} kHz heading {:.1} in DSF region: {}",
+        log!(
+            "navigation: {label}: [{}] {} '{}' ({}) lat {:.4} lon {:.4} height {:.1} (unit unverified, metres?) freq {:.3} MHz / {:.1} kHz heading {:.1} in DSF region: {}\n",
             info.nav_ref.as_raw(),
             info.id,
             info.name,
@@ -80,7 +80,7 @@ impl NavigationDemoPlugin {
         // First navaid in the database.
         match get_first_navaid() {
             Ok(nav_ref) => Self::log_navaid("First navaid", &nav_ref.get_info()),
-            Err(e) => dbg_xp!("No first navaid: {e}"),
+            Err(e) => log!("navigation: No first navaid: {e}\n"),
         }
 
         // Count the VORs, and log the first one to check frequency decoding.
@@ -88,7 +88,10 @@ impl NavigationDemoPlugin {
         if let Some(first_vor) = vors.next() {
             Self::log_navaid("First VOR", &first_vor.get_info());
         }
-        dbg_xp!("VOR count: {}", navaids_of_type(NavType::VOR).count());
+        log!(
+            "navigation: VOR count: {}\n",
+            navaids_of_type(NavType::VOR).count()
+        );
 
         // Nearest airport to the user's aircraft.
         if let Some((latitude, longitude)) = self.plane_position() {
@@ -100,23 +103,23 @@ impl NavigationDemoPlugin {
             };
             match criteria.find_navaid() {
                 Ok(nav_ref) => Self::log_navaid("Nearest airport", &nav_ref.get_info()),
-                Err(e) => dbg_xp!("No nearest airport: {e}"),
+                Err(e) => log!("navigation: No nearest airport: {e}\n"),
             }
         } else {
-            dbg_xp_msg!("Aircraft position datarefs unavailable.");
+            log!("navigation: Aircraft position datarefs unavailable.\n");
         }
 
         // Pilot primary flight plan.
         let count = count_fms_flight_plan_entries(FlightPlan::PilotPrimary);
-        dbg_xp!(
-            "Pilot primary flight plan: {count} entries, displayed {}, destination {}",
+        log!(
+            "navigation: Pilot primary flight plan: {count} entries, displayed {}, destination {}\n",
             get_displayed_fms_flight_plan_entry(FlightPlan::PilotPrimary),
             get_destination_fms_flight_plan_entry(FlightPlan::PilotPrimary),
         );
         for index in 0..count {
             let entry = get_fms_flight_plan_entry_info(FlightPlan::PilotPrimary, index);
-            dbg_xp!(
-                "  #{index}: {} ({}) alt {} ft lat {:.4} lon {:.4} nav_ref {:?}",
+            log!(
+                "navigation:   #{index}: {} ({}) alt {} ft lat {:.4} lon {:.4} nav_ref {:?}\n",
                 entry.id,
                 entry.nav_type,
                 entry.altitude_ft,
@@ -126,15 +129,15 @@ impl NavigationDemoPlugin {
             );
         }
 
-        dbg_xp!(
-            "Pilot flight plan text:\n{}",
+        log!(
+            "navigation: Pilot flight plan text:\n{}\n",
             get_fms_flight_plan(Side::Pilot)
         );
 
         if let Some(nav_ref) = get_gps_destination() {
             Self::log_navaid("GPS destination", &nav_ref.get_info());
         } else {
-            dbg_xp_msg!("No GPS destination.");
+            log!("navigation: No GPS destination.\n");
         }
     }
 }
@@ -144,14 +147,14 @@ impl Plugin for NavigationDemoPlugin {
         self.plane_lat = match DataRefDouble::find("sim/flightmodel/position/latitude") {
             Ok(dr) => Some(dr),
             Err(e) => {
-                dbg_xp!("Failed to find latitude dataref: {e}");
+                log!("navigation: Failed to find latitude dataref: {e}\n");
                 None
             }
         };
         self.plane_lon = match DataRefDouble::find("sim/flightmodel/position/longitude") {
             Ok(dr) => Some(dr),
             Err(e) => {
-                dbg_xp!("Failed to find longitude dataref: {e}");
+                log!("navigation: Failed to find longitude dataref: {e}\n");
                 None
             }
         };
@@ -161,7 +164,7 @@ impl Plugin for NavigationDemoPlugin {
         ) {
             Ok(flight_loop) => Some(flight_loop),
             Err(e) => {
-                dbg_xp!("Failed to create the query flight loop: {e}");
+                log!("navigation: Failed to create the query flight loop: {e}\n");
                 None
             }
         };

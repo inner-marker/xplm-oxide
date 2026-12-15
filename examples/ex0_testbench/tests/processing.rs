@@ -1,6 +1,6 @@
 //! Tests for `xplmwrap_processing` (flight loops).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ pub fn cases() -> Vec<TestCase> {
         schedule_loops_waits_for_frames async(3),
         schedule_every_frame_runs_until_deactivated async(3),
         deactivated_flight_loop_can_be_rescheduled async(3),
+        flight_loop_dropped_in_its_own_callback_stops async(3),
     )
 }
 
@@ -320,4 +321,67 @@ impl AsyncTest for Reschedule {
             self.counting.calls.get()
         ))
     }
+}
+
+/// A flight loop whose callback drops its own handle, then keeps using its captured values.
+///
+/// Freeing the closure while it runs would be a use-after-free: the library leaks its state
+/// instead (one "`FlightLoop` dropped inside its own callback" line in `Log.txt` is expected), and
+/// X-Plane doesn't call the destroyed loop again.
+struct DropsItself {
+    /// Holds the handle until the callback takes it out and drops it.
+    slot: Rc<RefCell<Option<FlightLoop>>>,
+    calls: Rc<Cell<u32>>,
+    first_call: Option<Instant>,
+}
+
+fn flight_loop_dropped_in_its_own_callback_stops() -> Result<Box<dyn AsyncTest>, String> {
+    let slot: Rc<RefCell<Option<FlightLoop>>> = Rc::new(RefCell::new(None));
+    let calls = Rc::new(Cell::new(0_u32));
+    let callback_slot = Rc::clone(&slot);
+    let callback_calls = Rc::clone(&calls);
+    let flight_loop = check_ok!(FlightLoop::create(
+        FlightLoopPhase::AfterFlightModel,
+        move |_, _, _| {
+            let own_handle = callback_slot.borrow_mut().take();
+            drop(own_handle);
+            // Uses the closure's captures after the drop: freed memory, before the fix.
+            callback_calls.set(callback_calls.get().saturating_add(1));
+            -1.0 // Next frame, if the loop still existed.
+        }
+    ));
+    flight_loop.schedule_every_frame();
+    *slot.borrow_mut() = Some(flight_loop);
+    Ok(Box::new(DropsItself {
+        slot,
+        calls,
+        first_call: None,
+    }))
+}
+
+impl AsyncTest for DropsItself {
+    fn poll(&mut self) -> Poll<TestResult> {
+        if self.calls.get() == 0 {
+            return Poll::Pending;
+        }
+        // Give the destroyed loop a few frames to prove it isn't called again.
+        let first_call = *self.first_call.get_or_insert_with(Instant::now);
+        if first_call.elapsed() < Duration::from_millis(200) {
+            return Poll::Pending;
+        }
+        Poll::Ready(check_dropped_itself(
+            self.calls.get(),
+            self.slot.borrow().is_none(),
+        ))
+    }
+
+    fn progress(&self) -> Option<String> {
+        Some(format!("the flight loop ran {} times", self.calls.get()))
+    }
+}
+
+fn check_dropped_itself(calls: u32, handle_dropped: bool) -> TestResult {
+    check!(handle_dropped, "the callback didn't drop its handle");
+    check_eq!(calls, 1);
+    Ok(())
 }

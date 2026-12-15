@@ -33,6 +33,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 | 19 | Message 116 (`0x74`) | Undocumented | Seen | Yes (docs) |
 | 20 | `XPLMRegisterHotKey` flags | Undocumented | Confirmed | Yes (docs) |
 | 21 | `XPLMInitFlight` / `XPLMUpdateFlight` JSON format | Spec page wrong | Confirmed | Yes |
+| 22 | `XPLMDataFileType` replay extension | Header out of date | Confirmed | Yes (docs) |
 
 ## 1. `XPLMDrawCalls` coordinates
 
@@ -271,6 +272,16 @@ The executable (found with `strings`) also reads keys the page doesn't list: `li
 **Found by:** [plan 28](sub-plans/archive/28-flight-description.md), the `ex15_planes` probe, runs 1–4, and its in-sim checklist (2026-12-13). Plan 14's in-sim run probably hit the first row: its "New flight: in the air near KSEA" left no line in `Log.txt`.
 
 **Status:** confirmed, except the incursion row (suspected: retry in [TODO](TODO.md)). Worth reporting: the speed key, the ignored keys and the formation aircraft make the page unusable as written for those sections.
+
+## 22. Replays are `.rep` files, not `.smo`
+
+**Header** (`XPLMUtilities.h`, `XPLMDataFileType`): "`xplm_DataFile_ReplayMovie`: A situation movie (.smo) file, which replays a past flight."
+
+**Observed:** X-Plane 12 saves replays as `.rep` files in `Output/replays/`; no `.smo` files are written.
+
+**Found by:** [plan 31](sub-plans/31-book-review-fixes.md), from the book review (2026-12-14). `DataFileType::ReplayMovie` documents it.
+
+**Status:** confirmed. Worth a word in the header.
 
 ## Reported
 

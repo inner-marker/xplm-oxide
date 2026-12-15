@@ -61,15 +61,20 @@
 //!     if let Err(err) = polygon(Color::GREEN, &triangle) {
 //!         log!("{err}\n");
 //!     }
-//!     if let Some(font) = font {
-//!         let _ = font.draw_string(Color::WHITE, 14.0, 10.0, 100.0, "Hello", Justification::Left);
+//!     if let Some(font) = font
+//!         && let Err(err) =
+//!             font.draw_string(Color::WHITE, 14.0, 10.0, 100.0, "Hello", Justification::Left)
+//!     {
+//!         log!("{err}\n");
 //!     }
 //!
 //!     // The same triangle again, shifted right and clipped to a rectangle.
 //!     let transform = TransformScope::push();
 //!     transform.translate(120.0, 0.0);
-//!     if let Ok(_clip) = ScissorScope::push(Rect::new(0, 60, 120, 0)) {
-//!         let _ = polygon(Color::RED, &triangle);
+//!     if let Ok(_clip) = ScissorScope::push(Rect::new(0, 60, 120, 0))
+//!         && let Err(err) = polygon(Color::RED, &triangle)
+//!     {
+//!         log!("{err}\n");
 //!     } // the scissor, then the transform, are popped here
 //! }
 //! ```

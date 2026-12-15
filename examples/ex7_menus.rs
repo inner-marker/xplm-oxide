@@ -90,9 +90,11 @@ impl MenusExample {
                 // otherwise it is 0. Converting the `bool` avoids arithmetic that could overflow.
                 let new_val = i32::from(dr.get() == 0);
 
-                // set the dataref to the new value.
-                // Ignore the result, since we don't care if it fails for this example.
-                let _ = dr.set(new_val);
+                // Set the dataref to the new value. `set` fails if the dataref isn't writable;
+                // log that rather than ignore it.
+                if let Err(err) = dr.set(new_val) {
+                    log!("menus: could not set battery_on: {err}\n");
+                }
             }
 
             // Sync the check mark immediately after toggling the dataref. (The return value is
@@ -110,25 +112,28 @@ impl MenusExample {
     }
 }
 
-// Impliment the plugin trait functions.
+// Implement the plugin trait functions.
 impl Plugin for MenusExample {
     /// Called when the plugin starts. Sets up the menu and flight loop.
     fn plugin_start(&mut self) {
         // local time
+        // `dbg_xp_msg!` (and `dbg_xp!`) log the plugin's name, file and line, but only in debug
+        // builds: these progress messages vanish from a release build. Errors use `log!`, so
+        // they're always logged.
         dbg_xp_msg!("Starting Plugin");
 
         // Find the battery dataref.
         self.battery_on_dr = match DataRefInt::find("sim/cockpit/electrical/battery_on") {
             Ok(dr) => Some(dr),
             Err(e) => {
-                dbg_xp!("battery_on not found: {e}");
+                log!("menus: battery_on not found: {e}\n");
                 None
             }
         };
 
         // Get the reference to X-Plane's Plugins menu to act as the submenu's parent.
         let Some(plugins_menu) = get_plugin_menu_id() else {
-            dbg_xp_msg!("plugins menu unavailable");
+            log!("menus: plugins menu unavailable\n");
             return;
         };
 
@@ -136,7 +141,7 @@ impl Plugin for MenusExample {
         let parent_item = match append_item_to(plugins_menu, "Menus Example Plugin") {
             Ok(idx) => idx, // save the index of the new item
             Err(e) => {
-                dbg_xp!("failed to add plugins menu entry: {e}");
+                log!("menus: failed to add plugins menu entry: {e}\n");
                 return;
             }
         };
@@ -152,7 +157,7 @@ impl Plugin for MenusExample {
         ) {
             Ok(m) => m,
             Err(e) => {
-                dbg_xp!("failed to create menu: {e}");
+                log!("menus: failed to create menu: {e}\n");
                 return;
             }
         };
@@ -173,7 +178,7 @@ impl Plugin for MenusExample {
         ) {
             Ok(fl) => fl,
             Err(e) => {
-                dbg_xp!("failed to create flight loop: {e}");
+                log!("menus: failed to create flight loop: {e}\n");
                 return;
             }
         };
@@ -185,7 +190,7 @@ impl Plugin for MenusExample {
 
     /// Called when the plugin is unloaded.
     ///
-    /// Release all the refrences to X-Plane objects. The Drop implimentations will
+    /// Release all the references to X-Plane objects. The Drop implementations will
     /// clean up the menu and flight loop.
     fn plugin_stop(&mut self) {
         self.flight_loop = None; // cancels the loop
@@ -204,5 +209,5 @@ impl Plugin for MenusExample {
 
 /// Called when the user clicks "Say Hello".
 fn say_hello() {
-    dbg_xp_msg!("Hello from the menu!");
+    log!("menus: Hello from the menu!\n");
 }

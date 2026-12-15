@@ -5,7 +5,10 @@
 
 /// Log using the plugin's configured default destination.
 ///
-/// By default, the default is Both. An author can change this.
+/// The default is both X-Plane's `Log.txt` and the plugin's own log file,
+/// `<signature>_plugin_log.txt` in the X-Plane folder (see
+/// [`LoggerConfig::for_plugin_signature`](crate::utils::LoggerConfig::for_plugin_signature)).
+/// An author can change it.
 #[macro_export]
 macro_rules! log {
     ($($arg:tt)*) => {
@@ -40,28 +43,29 @@ macro_rules! log_to {
     };
 }
 
-/// X-Plane Plugin implimentation of dbg!() macro.
+/// X-Plane's version of `dbg!()`: logs a formatted message with the plugin's name, file and line.
 ///
-/// Logs a message to the plugin-specific log file and to X-Plane's log.txt.
+/// Logs to the plugin's own log file and to X-Plane's `Log.txt`.
 ///
-/// This macro is only called in debug builds. In release builds, it does nothing.
+/// Only in debug builds: in release builds (without `debug_assertions`) it does nothing, and its
+/// arguments aren't evaluated.
 ///
-/// # Arguements
-/// - `String` or `&str` message to log. Can use format!() style formatting.
-/// - variable name: can be included in the message using `{}` formatting.
+/// # Arguments
+/// - A format string and its arguments, as for `format!()`.
 ///
 /// # Example
 /// ```ignore
 /// let some_variable = 42;
 /// dbg_xp!("This is a variable: {}", some_variable);
 /// // Logs something like:
-/// // [my_plugin][plugin.rs:Line 123] This is a variable: some_variable = 42
+/// // [my_plugin][plugin.rs:Line 123] This is a variable: 42
 /// ```
 #[macro_export]
 macro_rules! dbg_xp {
     ($($arg:tt)*) => {
-        // #[cfg(debug_assertions)]
-        {
+        // A constant condition: release builds compile the block away, without warnings about
+        // values used only here.
+        if cfg!(debug_assertions) {
             let plugin_info = $crate::plugin_info();
             let location = format!("[{}][{}:Line {}]", plugin_info.0, file!(), line!());
             let message = format!($($arg)*);
@@ -70,15 +74,16 @@ macro_rules! dbg_xp {
     };
 }
 
-/// X-Plane Plugin implimentation of dbg!() macro, but with no variable.
+/// X-Plane's version of `dbg!()` for a plain message: logs it with the plugin's name, file and
+/// line.
 ///
-/// Logs a message to the plugin-specific log file and to X-Plane's log.txt.
+/// Logs to the plugin's own log file and to X-Plane's `Log.txt`.
 ///
-/// This macro is only called in debug builds. In release builds, it does nothing.
+/// Only in debug builds: in release builds (without `debug_assertions`) it does nothing.
 ///
-/// # Arguements
-/// - `String` or `&str` message to log. Can use format!() style formatting.
-///   - **NOTE:** The arguement must be a string literal. It __cannot__ be a `format!()`, `String`, or `&str` variable.  
+/// # Arguments
+/// - A string literal (it's used as a format string, so it can't be a `String` or `&str`
+///   variable).
 ///
 /// # Example
 /// ```ignore
@@ -89,8 +94,9 @@ macro_rules! dbg_xp {
 #[macro_export]
 macro_rules! dbg_xp_msg {
     ($($arg:tt)*) => {
-        // #[cfg(debug_assertions)]
-        {
+        // A constant condition: release builds compile the block away, without warnings about
+        // values used only here.
+        if cfg!(debug_assertions) {
             let plugin_info = $crate::plugin_info();
             let location = format!("[{}][{}:Line {}]", plugin_info.0, file!(), line!());
             let message = format!($($arg)*);

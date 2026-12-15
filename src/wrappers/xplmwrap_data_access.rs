@@ -1039,7 +1039,7 @@ impl DataRefIntArray {
 
     /// Set the values of a an Int Array
     ///
-    /// # Arguements
+    /// # Arguments
     /// - `values`: A slice of i32 values to set the dataref to.
     /// - `offset`: The index of the first element to set.
     ///
@@ -1224,7 +1224,7 @@ impl DataRefFloatArray {
 
     /// Set the values of a Float Array
     ///
-    /// # Arguements
+    /// # Arguments
     /// - `values`: A slice of f32 values to set the dataref to.
     /// - `offset`: The index of the first element to set.
     ///

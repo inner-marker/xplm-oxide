@@ -1,4 +1,4 @@
-//! This example combines multiple concepts to impliment a three-position switch.
+//! This example combines multiple concepts to implement a three-position switch.
 //!
 //! Some Cessna airplanes have a three-position master switch. The positions are:
 //! - Off: battery and alternator are off
@@ -85,7 +85,7 @@ impl ThreePositionSwitchPlugin {
         if phase == CommandPhase::End {
             // get the value for our custom switch position dataref. If it's unavailable, log a message and return.
             let Some(switch_position_dr) = &self.switch_position_dr else {
-                log_msg(
+                log!(
                     "three_position_switch: switch up command handler: switch position dataref unavailable\n",
                 );
                 return CommandHandlerResult::Continue;
@@ -99,11 +99,14 @@ impl ThreePositionSwitchPlugin {
                 let new_position = current_position.saturating_add(1);
 
                 // update the dataref value
-                let _ = switch_position_dr.set(new_position);
-                log_to(
-                    LogDestination::Both,
-                    &format!("three_position_switch: switch moved up to position {new_position}\n"),
-                );
+                match switch_position_dr.set(new_position) {
+                    Ok(()) => {
+                        log!("three_position_switch: switch moved up to position {new_position}\n");
+                    }
+                    Err(err) => {
+                        log!("three_position_switch: could not move the switch up: {err}\n");
+                    }
+                }
             } else {
                 log_to(
                     LogDestination::Both,
@@ -122,7 +125,7 @@ impl ThreePositionSwitchPlugin {
         if phase == CommandPhase::End {
             // If the dataref is Some(...), get the dataref handle. If the dataref is None, log a message and return.
             let Some(switch_position_dr) = &self.switch_position_dr else {
-                log_msg(
+                log!(
                     "three_position_switch: switch down command handler: switch position dataref unavailable\n",
                 );
                 return CommandHandlerResult::Continue;
@@ -135,13 +138,16 @@ impl ThreePositionSwitchPlugin {
                 let new_position = current_position.saturating_sub(1);
 
                 // update the dataref value
-                let _ = switch_position_dr.set(new_position);
-                log_to(
-                    LogDestination::Both,
-                    &format!(
-                        "three_position_switch: switch moved down to position {new_position}\n"
-                    ),
-                );
+                match switch_position_dr.set(new_position) {
+                    Ok(()) => {
+                        log!(
+                            "three_position_switch: switch moved down to position {new_position}\n"
+                        );
+                    }
+                    Err(err) => {
+                        log!("three_position_switch: could not move the switch down: {err}\n");
+                    }
+                }
             } else {
                 log_to(
                     LogDestination::Both,
@@ -151,6 +157,25 @@ impl ThreePositionSwitchPlugin {
         }
 
         CommandHandlerResult::Continue
+    }
+
+    /// Set the battery and the first alternator (`1` on, `0` off).
+    ///
+    /// A dataref's `set` returns a `Result` (it fails if the dataref isn't writable), so each
+    /// failure is logged rather than ignored.
+    fn set_power(&self, battery: i32, alternator: i32) {
+        if let Some(battery_on_dr) = &self.battery_on_dr
+            && let Err(err) = battery_on_dr.set(battery)
+        {
+            log!("three_position_switch: could not set battery_on: {err}\n");
+        }
+
+        // Here, we are setting the first element (position 0) of an integer array dataref.
+        if let Some(alternator_on_dr) = &self.alternator_on_dr
+            && let Err(err) = alternator_on_dr.set(&[alternator], 0)
+        {
+            log!("three_position_switch: could not set generator_on[0]: {err}\n");
+        }
     }
 
     /// Flight loop callback.
@@ -163,7 +188,7 @@ impl ThreePositionSwitchPlugin {
         // Get the current value of our custom switch position dataref. If it's unavailable,
         // log a message and return.
         let Some(switch_position_dr) = &self.switch_position_dr else {
-            log_msg(
+            log!(
                 "three_position_switch: flight loop handler: switch position dataref unavailable\n",
             );
             return 1.0; // try again in 1 second
@@ -191,38 +216,21 @@ impl ThreePositionSwitchPlugin {
                 "three_position_switch: switch in OFF position\n"
             );
             // Off position: battery and alternator off
-            if let Some(battery_on_dr) = &self.battery_on_dr {
-                let _ = battery_on_dr.set(0);
-            }
-
-            // Here, we are setting the first element (position 0) of an integer array dataref.
-            if let Some(alternator_on_dr) = &self.alternator_on_dr {
-                let _ = alternator_on_dr.set(&[0], 0);
-            }
+            self.set_power(0, 0);
         } else if switch_pos_val == 1 {
             log_to!(
                 LogDestination::Both,
                 "three_position_switch: switch in BATTERY position\n"
             );
             // Battery position: battery on, alternator off
-            if let Some(battery_on_dr) = &self.battery_on_dr {
-                let _ = battery_on_dr.set(1);
-            }
-            if let Some(alternator_on_dr) = &self.alternator_on_dr {
-                let _ = alternator_on_dr.set(&[0], 0);
-            }
+            self.set_power(1, 0);
         } else if switch_pos_val == 2 {
             log_to!(
                 LogDestination::Both,
                 "three_position_switch: switch in BOTH position\n"
             );
             // Both position: battery and alternator on
-            if let Some(battery_on_dr) = &self.battery_on_dr {
-                let _ = battery_on_dr.set(1);
-            }
-            if let Some(alternator_on_dr) = &self.alternator_on_dr {
-                let _ = alternator_on_dr.set(&[1], 0);
-            }
+            self.set_power(1, 1);
         } else {
             log_to(
                 LogDestination::Both,

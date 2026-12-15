@@ -31,6 +31,9 @@ pub enum LogDestination {
 #[derive(Debug, Clone)]
 pub struct LoggerConfig {
     /// Where the plugin's own log file goes; `None` logs only to X-Plane's `Log.txt`.
+    ///
+    /// A relative path is relative to X-Plane's working folder, the X-Plane folder itself (next
+    /// to `Log.txt`).
     pub plugin_log_path: Option<PathBuf>,
     /// How many log lines can wait for the file-writing thread. When it's full, further lines
     /// are dropped from the file (never blocking the sim); they still reach `Log.txt` if sent
@@ -43,6 +46,11 @@ impl LoggerConfig {
     pub const DEFAULT_QUEUE_CAPACITY: usize = 2048;
 
     /// Build a default config with a plugin-specific filename based on signature.
+    ///
+    /// The file is `<signature>_plugin_log.txt` in the X-Plane folder (next to `Log.txt`), with
+    /// every character other than letters, digits, `-`, `_` and `.` changed to `_`.
+    /// `#[xplm_plugin]` sets this up before `plugin_start`, so it's where `log!` and
+    /// `log_plugin!` write.
     #[must_use]
     pub fn for_plugin_signature(plugin_signature: &str) -> Self {
         let sanitized = sanitize_for_filename(plugin_signature);
@@ -208,31 +216,36 @@ pub(crate) fn c_buf_to_string(buf: &[c_char]) -> String {
 /// This function is used to write any `CStr` into the output buffers
 /// provided by X-Plane in the `XPluginStart` function. It
 /// ensures that the string is properly null-terminated and
-/// does not exceed the buffer size expected by X-Plane (256 bytes).
+/// does not exceed the buffer size expected by X-Plane (256 bytes): longer text is cut to
+/// 255 bytes and a NUL.
 ///
 /// # Safety
 ///
-/// The caller must ensure that `dst` points to a valid buffer of at least 256 bytes.
-///
-/// Alternatively, the caller should make a `CString`.
+/// The caller must ensure that `dst` points to a valid, writable buffer of at least 256 bytes.
 ///
 /// # Example
 ///
 /// ```no_run
-/// use std::ffi::CString;
 /// use std::os::raw::c_char;
 /// use xplm_oxide::write_c_buffer;
 ///
-/// let text = CString::new("Hello, X-Plane!").unwrap();
-/// let mut buffer = [0 as c_char; 256];
+/// let text = c"Hello, X-Plane!";
+/// let mut buffer: [c_char; 256] = [0; 256];
+/// // SAFETY: `buffer` holds 256 bytes, more than the text and its NUL.
 /// unsafe {
-///     write_c_buffer(buffer.as_mut_ptr(), &text);
+///     write_c_buffer(buffer.as_mut_ptr(), text);
 /// }
 /// ```
 pub unsafe fn write_c_buffer(dst: *mut c_char, text: &CStr) {
-    let bytes = text.to_bytes_with_nul();
+    /// The longest text that fits X-Plane's 256-byte buffers, leaving a byte for the NUL.
+    const MAX_TEXT_LEN: usize = 255;
+    let bytes = text.to_bytes();
+    let len = bytes.len().min(MAX_TEXT_LEN);
+    // SAFETY: `dst` has at least 256 writable bytes (the caller's guarantee), and at most 255
+    // are copied, then one NUL written at `len` (≤ 255); `text` is a different allocation.
     unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr().cast::<c_char>(), dst, bytes.len());
+        std::ptr::copy_nonoverlapping(bytes.as_ptr().cast::<c_char>(), dst, len);
+        dst.add(len).write(0);
     }
 }
 
@@ -322,6 +335,7 @@ pub fn log_to(destination: LogDestination, msg: &str) {
 pub fn xplane_log(msg: &str) {
     let sanitized = sanitize_for_c_string(msg);
     let c_msg = CString::new(sanitized).unwrap_or_default();
+    // SAFETY: `c_msg` is NUL-terminated and outlives the call.
     unsafe {
         xplm_oxide_sys::xplm_utilities::XPLMDebugString(c_msg.as_ptr());
     }
@@ -510,5 +524,21 @@ mod tests {
     fn catch_panic_returns_the_callback_result() {
         // The panic path logs through X-Plane, so it is tested in the sim (test bench).
         assert_eq!(catch_panic("test", 0, || 42), 42);
+    }
+
+    #[test]
+    fn long_text_is_cut_to_fit_the_256_byte_buffer() {
+        // A 256-byte buffer followed by bytes that must stay untouched.
+        const GUARD: c_char = 0x55;
+        let mut memory: [c_char; 300] = [GUARD; 300];
+        let text = CString::new("x".repeat(299)).unwrap_or_default();
+
+        // SAFETY: `memory` has the 256 bytes the function may write to.
+        unsafe { write_c_buffer(memory.as_mut_ptr(), &text) };
+
+        let (buffer, beyond) = memory.split_at(256);
+        assert_eq!(c_buf_to_string(buffer), "x".repeat(255));
+        assert_eq!(buffer.last(), Some(&0));
+        assert!(beyond.iter().all(|&byte| byte == GUARD));
     }
 }
