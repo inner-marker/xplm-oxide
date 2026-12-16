@@ -15,7 +15,7 @@ impl TempDir {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "xplm-install-test-{}-{label}-{number}",
+            "cargo-xplm-test-{}-{label}-{number}",
             std::process::id()
         ));
         // A folder left over from an earlier, crashed run with the same process ID.

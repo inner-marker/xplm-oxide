@@ -48,16 +48,16 @@
 //!
 //! A plugin is a `cdylib` that X-Plane loads as `<name>/<platform>/<name>.xpl` from a
 //! `plugins/` folder: `Resources/plugins/` for every flight, an aircraft's `plugins/` folder, or
-//! a scenery package's. The `cargo xplm-install` subcommand (in this repository,
-//! `crates/cargo-xplm-install`) builds the plugin and puts it there:
+//! a scenery package's. The `cargo xplm install` subcommand (the
+//! [`cargo-xplm`](https://crates.io/crates/cargo-xplm) crate) builds the plugin and puts it there:
 //!
 //! ```sh
-//! cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-install
-//! cargo xplm-install            # in your plugin's folder; asks where to install
+//! cargo install cargo-xplm
+//! cargo xplm install            # in your plugin's folder; asks where to install
 //! ```
 //!
 //! A plugin with its own files (objects, textures, sounds) declares them in `Cargo.toml` with
-//! `[package.metadata.xplm-install] assets = "<folder>"`; they're installed as the plugin's
+//! `[package.metadata.xplm] assets = "<folder>"`; they're installed as the plugin's
 //! `assets/` folder. Find them with [`plugin_folder`], and give X-Plane a path relative to its
 //! folder with [`FilePathUtilities::xplane_relative_path`], so the plugin works wherever it's
 //! installed.

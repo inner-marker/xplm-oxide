@@ -18,7 +18,7 @@ cargo xtask install --all --release --out-dir dist           # every example, in
 
 The example name can also be given as its file name (`ex7_menus.rs`, as tab completion gives it). An unknown name lists the examples and fails.
 
-It's a thin layer over [cargo-xplm-install](../crates/cargo-xplm-install/README.md), the subcommand for users' plugins, so both behave the same: the X-Plane folder search, the install scopes, the picker, recent targets, the atomic replace (reinstalling while X-Plane runs is safe), `--out-dir` and `--universal` are described there. What the xtask adds is this repository's conventions for examples:
+It's a thin layer over [cargo-xplm](../crates/cargo-xplm/README.md), the subcommand for users' plugins, so both behave the same: the X-Plane folder search, the install scopes, the picker, recent targets, the atomic replace (reinstalling while X-Plane runs is safe), `--out-dir` and `--universal` are described there. What the xtask adds is this repository's conventions for examples:
 
 - **The examples are examples of the root package** (`xplm-oxide`), built with `cargo build --example <name>`. Only `cdylib` examples are listed, in natural order (`ex2` before `ex10`).
 - **Features:** each example's `required-features` (from its `[[example]]` entry in `Cargo.toml`) are turned on, e.g. `imgui` for `ex0_testbench` and `ex11_imgui`.
@@ -51,4 +51,4 @@ It replaced `scripts/install_plugin.py` (deleted in [plan 25](../docs/sub-plans/
 
 ## Adding a task
 
-Add a variant to the `Task` enum in [`src/main.rs`](src/main.rs), with its own `clap` arguments, and a function that runs it. Put shared logic in a library crate (as `install` does with `cargo-xplm-install`), not in the xtask.
+Add a variant to the `Task` enum in [`src/main.rs`](src/main.rs), with its own `clap` arguments, and a function that runs it. Put shared logic in a library crate (as `install` does with `cargo-xplm`), not in the xtask.

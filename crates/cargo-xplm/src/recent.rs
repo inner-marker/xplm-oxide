@@ -1,7 +1,7 @@
 //! The last few install targets, shown first in the picker.
 //!
 //! They're kept in `recent.toml` in the OS's config folder (for example
-//! `~/Library/Application Support/xplm-install/` on macOS), newest first:
+//! `~/Library/Application Support/cargo-xplm/` on macOS), newest first:
 //!
 //! ```toml
 //! [[recent]]
@@ -9,6 +9,10 @@
 //! scope = "aircraft"
 //! path = "Laminar Research/Cessna 172 SP"
 //! ```
+//!
+//! Before the tool was renamed `cargo-xplm`, the folder was named `xplm-install`. While the new
+//! file doesn't exist yet, the targets are read from the old one, and the next save writes them
+//! to the new folder. The old folder is left alone.
 //!
 //! A missing file means no recent targets. A file that can't be read is reported as a warning by
 //! the caller and never stops an install.
@@ -26,6 +30,12 @@ pub const MAX_RECENT: usize = 5;
 
 /// The file's name in the config folder.
 const RECENT_FILE: &str = "recent.toml";
+
+/// The config folder's name (the tool's name).
+const CONFIG_FOLDER: &str = "cargo-xplm";
+
+/// The config folder's name before the tool was renamed (it was `cargo-xplm-install`).
+const OLD_CONFIG_FOLDER: &str = "xplm-install";
 
 /// One install target: an X-Plane folder and a scope in it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +97,23 @@ impl Recents {
         Ok(recents)
     }
 
+    /// The recent targets in `file`, or in `old_file` while `file` doesn't exist yet. They're
+    /// saved to `file` either way, so the old file is read until the first save.
+    ///
+    /// # Errors
+    ///
+    /// As [`Recents::load`], for whichever file is read.
+    pub fn load_or_take_over(file: PathBuf, old_file: Option<&Path>) -> Result<Self, Error> {
+        match old_file {
+            Some(old_file) if !file.exists() && old_file.exists() => {
+                let mut recents = Self::load(old_file.to_path_buf())?;
+                recents.file = file;
+                Ok(recents)
+            }
+            _ => Self::load(file),
+        }
+    }
+
     /// The scopes used with the X-Plane folder `xplane`, newest first.
     #[must_use]
     pub fn scopes_for(&self, xplane: &Path) -> Vec<Scope> {
@@ -130,7 +157,19 @@ impl Recents {
 /// for the user.
 #[must_use]
 pub fn default_recent_file() -> Option<PathBuf> {
-    ProjectDirs::from("", "", "xplm-install").map(|dirs| dirs.config_dir().join(RECENT_FILE))
+    recent_file_in(CONFIG_FOLDER)
+}
+
+/// Where the recent targets were kept before the tool was renamed, or `None` if the OS has no
+/// config folder for the user.
+#[must_use]
+pub fn old_recent_file() -> Option<PathBuf> {
+    recent_file_in(OLD_CONFIG_FOLDER)
+}
+
+/// `recent.toml` in the OS's config folder for an application named `name`.
+fn recent_file_in(name: &str) -> Option<PathBuf> {
+    ProjectDirs::from("", "", name).map(|dirs| dirs.config_dir().join(RECENT_FILE))
 }
 
 #[cfg(test)]
@@ -189,6 +228,44 @@ mod tests {
         let dir = TempDir::new("recent-missing");
         let recents = Recents::load(dir.path().join("recent.toml")).unwrap();
         assert_eq!(recents.scopes_for(Path::new("/xp")), []);
+    }
+
+    #[test]
+    fn recent_targets_fall_back_to_the_old_folder() {
+        let dir = TempDir::new("recent-old");
+        let old_file = dir.path().join("xplm-install/recent.toml");
+        let mut old = Recents::empty(old_file.clone());
+        old.add(target("/xp", aircraft("Laminar Research/Cessna 172 SP")));
+        old.save().unwrap();
+
+        let new_file = dir.path().join("cargo-xplm/recent.toml");
+        let recents = Recents::load_or_take_over(new_file, Some(&old_file)).unwrap();
+        assert_eq!(
+            recents.scopes_for(Path::new("/xp")),
+            [aircraft("Laminar Research/Cessna 172 SP")]
+        );
+    }
+
+    #[test]
+    fn recent_targets_are_saved_to_the_new_folder() {
+        let dir = TempDir::new("recent-move");
+        let old_file = dir.path().join("xplm-install/recent.toml");
+        let mut old = Recents::empty(old_file.clone());
+        old.add(target("/xp", Scope::Global));
+        old.save().unwrap();
+        let new_file = dir.path().join("cargo-xplm/recent.toml");
+
+        let mut recents = Recents::load_or_take_over(new_file.clone(), Some(&old_file)).unwrap();
+        recents.add(target("/xp", aircraft("Test/Plane")));
+        recents.save().unwrap();
+
+        // The new file has both targets; the old one is untouched, and no longer read.
+        let reloaded = Recents::load_or_take_over(new_file, Some(&old_file)).unwrap();
+        assert_eq!(
+            reloaded.scopes_for(Path::new("/xp")),
+            [aircraft("Test/Plane"), Scope::Global]
+        );
+        assert_eq!(Recents::load(old_file).unwrap(), old);
     }
 
     #[test]

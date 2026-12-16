@@ -15,13 +15,13 @@ use clap::Args;
 
 use crate::error::Error;
 use crate::picker::{is_interactive, pick_scope, pick_xplane};
-use crate::recent::{RecentTarget, Recents, default_recent_file};
+use crate::recent::{RecentTarget, Recents, default_recent_file, old_recent_file};
 use crate::scope::{Scope, aircraft_scope, scenery_scope};
 use crate::xplane::{
     SearchPlaces, XPlaneFolder, XPlaneSource, find_xplane, valid_installer_entries,
 };
 
-/// The command-line options that choose the destination, shared by `cargo xplm-install` and the
+/// The command-line options that choose the destination, shared by `cargo xplm install` and the
 /// repository's `cargo xtask install` (flatten them into a `clap` parser).
 //
 // `help = "…"` rather than doc comments for the help text: it's shown as is in `--help`, so it
@@ -224,7 +224,7 @@ fn load_recents() -> Option<Recents> {
         eprintln!("warning: no config folder for the recent targets");
         return None;
     };
-    match Recents::load(file) {
+    match Recents::load_or_take_over(file, old_recent_file().as_deref()) {
         Ok(recents) => Some(recents),
         Err(error) => {
             eprintln!(

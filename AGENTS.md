@@ -6,7 +6,7 @@ The code must stay **human-readable and human-maintainable**, even though agents
 
 ## Project
 
-xplm-oxide provides safe Rust wrappers for the X-Plane 12 plugin SDK (XPLM 4.4.0), plus the `#[xplm_plugin]` macro. The workspace has four crates: the root crate (`xplm-oxide`), `crates/xplm-oxide-macro` (the procedural macro), `crates/xplm-oxide-sys` (bindgen bindings and the vendored SDK), and `crates/cargo-xplm-install` (`cargo xplm-install`, the build and install tool; see its README). The `xtask/` package runs repository tasks (`cargo xtask install` for the examples). See [Workspace layout](README.md#workspace-layout) in the README for details.
+xplm-oxide provides safe Rust wrappers for the X-Plane 12 plugin SDK (XPLM 4.4.0), plus the `#[xplm_plugin]` macro. The workspace has four crates: the root crate (`xplm-oxide`), `crates/xplm-oxide-macro` (the procedural macro), `crates/xplm-oxide-sys` (bindgen bindings and the vendored SDK), and `crates/cargo-xplm` (`cargo xplm install`, the build and install tool; see its README). The `xtask/` package runs repository tasks (`cargo xtask install` for the examples). See [Workspace layout](README.md#workspace-layout) in the README for details.
 
 Setting up a new computer (tools, the X-Plane files to copy in, git identity): [CONTRIBUTING.md](CONTRIBUTING.md#setting-up-a-new-computer).
 
@@ -51,7 +51,7 @@ Use `rg`, not `grep`, for searching.
 - `cargo doc --workspace --no-deps --all-features` (and once with neither flag and once with `--no-default-features`, to catch doc links to feature-gated items)
 - `cargo package -p xplm-oxide-sys`
 - `cargo deny check` (when dependencies change)
-- `cargo xtask install <example> --global` (builds an example and installs it into X-Plane's `Resources/plugins/`; without `--global` it asks where, and `cargo xtask install` lists the examples). See [xtask/README.md](xtask/README.md); users' plugins use `cargo xplm-install` ([crates/cargo-xplm-install/README.md](crates/cargo-xplm-install/README.md)).
+- `cargo xtask install <example> --global` (builds an example and installs it into X-Plane's `Resources/plugins/`; without `--global` it asks where, and `cargo xtask install` lists the examples). See [xtask/README.md](xtask/README.md); users' plugins use `cargo xplm install` ([crates/cargo-xplm/README.md](crates/cargo-xplm/README.md)).
 - `python3 scripts/check_xplane_version.py <plugin or folder>` (the oldest X-Plane a built plugin loads in, from the SDK functions it imports)
 
 ## Code rules
@@ -164,7 +164,7 @@ Add a row when you add a shared helper.
 
 - **One focused task per change.** Don't refactor or rename unrelated code. (`cargo fmt --all` is fine: the code is already formatted, so it only touches what you changed.)
 - Don't edit `Cargo.lock` or the generated bindings (`bindings.rs`, written by `build.rs`) by hand.
-- Don't change crate versions or the changelogs (`CHANGELOG.md`, `crates/xplm-oxide-sys/CHANGELOG.md`) unless the task is release preparation. Releases follow [RELEASING.md](RELEASING.md); the user runs `cargo publish`, `cargo yank` and `cargo login`, like changing git commands.
+- Don't change crate versions or the changelogs (`CHANGELOG.md`, `crates/xplm-oxide-sys/CHANGELOG.md`, `crates/cargo-xplm/CHANGELOG.md`) unless the task is release preparation. Releases follow [RELEASING.md](RELEASING.md); the user runs `cargo publish`, `cargo yank` and `cargo login`, like changing git commands.
 
 ## Don't change without asking
 

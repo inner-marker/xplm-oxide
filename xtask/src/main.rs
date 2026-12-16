@@ -8,14 +8,14 @@
 //! cargo xtask install --all --release --out-dir dist       # every example, bundled (CI)
 //! ```
 //!
-//! The work is done by the `cargo-xplm-install` library, the same code as `cargo xplm-install`
-//! for users' plugins. This adds the examples' conventions: they are examples of the root
+//! The work is done by the `cargo-xplm` library, the same code as `cargo xplm install` for
+//! users' plugins. This adds the examples' conventions: they are examples of the root
 //! package, and an example's assets are in `examples/<name>_assets/`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use cargo_xplm_install::{
+use cargo_xplm::{
     BuildOptions, Destination, DestinationArgs, Error, Platform, PluginTarget, build, install,
     plugin_examples,
 };

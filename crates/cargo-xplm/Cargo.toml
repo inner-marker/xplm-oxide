@@ -1,0 +1,26 @@
+[package]
+name = "cargo-xplm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "Cargo subcommand for X-Plane plugins written with xplm-oxide: build a plugin and install it into X-Plane"
+repository = "https://github.com/inner-marker/xplm-oxide"
+documentation = "https://docs.rs/cargo-xplm"
+readme = "README.md"
+keywords = ["x-plane", "xplm", "plugin", "cargo-subcommand", "flight-simulator"]
+categories = ["development-tools::cargo-plugins", "game-development"]
+# `*.rs` only: `include` overrides `.gitignore`, so a wider pattern would pick up Finder's
+# `.DS_Store` files, which `cargo publish` refuses as uncommitted (found publishing xplm-oxide).
+include = ["/src/**/*.rs", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+
+[dependencies]
+cargo_metadata = "0.23.1"
+clap = { version = "4.6.10", features = ["derive"] }
+directories = "6.0.0"
+inquire = "0.9.5"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+
+[lints]
+workspace = true

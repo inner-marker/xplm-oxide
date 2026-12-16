@@ -14,9 +14,12 @@ use cargo_metadata::{CrateType, Message, Metadata, MetadataCommand, Package, Tar
 use crate::error::{Error, io_error};
 use crate::platform::Platform;
 
-/// The table in a plugin's `Cargo.toml` that configures this tool:
-/// `[package.metadata.xplm-install]`.
-pub const METADATA_TABLE: &str = "xplm-install";
+/// The table in a plugin's `Cargo.toml` that configures this tool: `[package.metadata.xplm]`.
+pub const METADATA_TABLE: &str = "xplm";
+
+/// The table's name before the tool was renamed `cargo-xplm` (it was `cargo-xplm-install`).
+/// Still read, with a warning, so plugins that use it keep working.
+pub const OLD_METADATA_TABLE: &str = "xplm-install";
 
 /// The two slices of a macOS universal plugin: Apple Silicon and Intel.
 pub const UNIVERSAL_TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
@@ -62,8 +65,9 @@ pub struct BuiltPlugin {
 
 /// Builds the plugin described by `options` for `platform`.
 ///
-/// The plugin's assets folder comes from `[package.metadata.xplm-install] assets`, relative to
-/// the package's `Cargo.toml`. Callers with another convention (the examples) replace
+/// The plugin's assets folder comes from `[package.metadata.xplm] assets`, relative to the
+/// package's `Cargo.toml` (or from the old `[package.metadata.xplm-install]` table, with a
+/// warning). Callers with another convention (the examples) replace
 /// [`BuiltPlugin::assets`] afterwards.
 ///
 /// # Errors
@@ -92,7 +96,7 @@ pub fn build(options: &BuildOptions, platform: Platform) -> Result<BuiltPlugin, 
         let output_folder = metadata
             .target_directory
             .as_std_path()
-            .join("xplm-install")
+            .join("cargo-xplm")
             .join(profile_folder(options.release));
         build_universal(options, package, target, platform, &output_folder)?
     } else {
@@ -262,19 +266,16 @@ fn select_target<'p>(package: &'p Package, wanted: &PluginTarget) -> Result<&'p 
     }
 }
 
-/// The folder in `[package.metadata.xplm-install] assets`, relative to the package's
-/// `Cargo.toml`, or `None` if it isn't set.
+/// The folder in `[package.metadata.xplm] assets`, relative to the package's `Cargo.toml`, or
+/// `None` if it isn't set. A warning is printed if the package still uses the old table.
 fn assets_folder(package: &Package) -> Result<Option<PathBuf>, Error> {
-    let Some(setting) = package
-        .metadata
-        .get(METADATA_TABLE)
-        .and_then(|table| table.get("assets"))
-    else {
+    let (setting, warning) = assets_setting(package)?;
+    if let Some(warning) = warning {
+        eprintln!("warning: {warning}");
+    }
+    let Some(relative) = setting else {
         return Ok(None);
     };
-    let relative = setting
-        .as_str()
-        .ok_or_else(|| Error::BadAssetsSetting(package.name.to_string()))?;
     let package_folder = package
         .manifest_path
         .parent()
@@ -286,6 +287,45 @@ fn assets_folder(package: &Package) -> Result<Option<PathBuf>, Error> {
     } else {
         Err(Error::AssetsNotFound(folder))
     }
+}
+
+/// The `assets` setting, as written in the package's metadata, and a warning if the package
+/// still has the old `[package.metadata.xplm-install]` table.
+///
+/// The new table wins when both have the setting. The old one is read only when the new one has
+/// no `assets`, so plugins written for `cargo-xplm-install` keep working until they rename it.
+fn assets_setting(package: &Package) -> Result<(Option<&str>, Option<String>), Error> {
+    let assets_in = |table: &str| {
+        package
+            .metadata
+            .get(table)
+            .and_then(|table| table.get("assets"))
+    };
+    let new = assets_in(METADATA_TABLE);
+    let has_old_table = package.metadata.get(OLD_METADATA_TABLE).is_some();
+    let setting = new.or_else(|| assets_in(OLD_METADATA_TABLE));
+
+    let warning = has_old_table.then(|| {
+        let what_happens = if new.is_some() {
+            "it's ignored, since `[package.metadata.xplm]` sets `assets`; delete it"
+        } else {
+            "rename it to `[package.metadata.xplm]`; the old name will stop working in a later \
+             release"
+        };
+        format!(
+            "package `{}` has `[package.metadata.{OLD_METADATA_TABLE}]`: {what_happens}",
+            package.name
+        )
+    });
+
+    let relative = setting
+        .map(|value| {
+            value
+                .as_str()
+                .ok_or_else(|| Error::BadAssetsSetting(package.name.to_string()))
+        })
+        .transpose()?;
+    Ok((relative, warning))
 }
 
 /// The name of cargo's output folder for the profile.
@@ -483,7 +523,7 @@ name = "not_a_plugin"
 [features]
 extra = []
 
-[package.metadata.xplm-install]
+[package.metadata.xplm]
 assets = "art"
 
 [workspace]
@@ -601,6 +641,57 @@ members = ["helper"]
             Some(canonical(&root.join("art")))
         );
         assert_eq!(assets_folder(package(&metadata, "helper")).unwrap(), None);
+    }
+
+    /// A package `old-tables` with these metadata tables, loaded with `cargo metadata`.
+    fn package_with_tables(dir: &TempDir, tables: &str) -> Metadata {
+        let root = dir.path().join("old-tables");
+        write_file(
+            &root.join("Cargo.toml"),
+            &format!(
+                "[package]\nname = \"old-tables\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+                 {tables}\n[workspace]\n"
+            ),
+        );
+        write_file(&root.join("src/lib.rs"), "");
+        metadata(&root)
+    }
+
+    #[test]
+    fn assets_are_read_from_the_xplm_table() {
+        let dir = TempDir::new("assets-new");
+        let metadata = package_with_tables(&dir, "[package.metadata.xplm]\nassets = \"art\"\n");
+        let (setting, warning) = assets_setting(package(&metadata, "old-tables")).unwrap();
+        assert_eq!(setting, Some("art"));
+        assert_eq!(warning, None);
+    }
+
+    #[test]
+    fn old_xplm_install_table_still_works_with_a_warning() {
+        let dir = TempDir::new("assets-old");
+        let metadata =
+            package_with_tables(&dir, "[package.metadata.xplm-install]\nassets = \"old\"\n");
+        let (setting, warning) = assets_setting(package(&metadata, "old-tables")).unwrap();
+        assert_eq!(setting, Some("old"));
+        let warning = warning.unwrap();
+        assert!(
+            warning.contains("rename it to `[package.metadata.xplm]`"),
+            "{warning}"
+        );
+    }
+
+    #[test]
+    fn xplm_table_wins_over_the_old_one() {
+        let dir = TempDir::new("assets-both");
+        let metadata = package_with_tables(
+            &dir,
+            "[package.metadata.xplm]\nassets = \"new\"\n\n\
+             [package.metadata.xplm-install]\nassets = \"old\"\n",
+        );
+        let (setting, warning) = assets_setting(package(&metadata, "old-tables")).unwrap();
+        assert_eq!(setting, Some("new"));
+        let warning = warning.unwrap();
+        assert!(warning.contains("it's ignored"), "{warning}");
     }
 
     #[test]
