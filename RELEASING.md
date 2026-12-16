@@ -21,7 +21,7 @@ How to publish a new version of the crates to [crates.io](https://crates.io). A 
 ## First time only
 
 1. Log in to crates.io with your GitHub account.
-2. Under **Account Settings → API Tokens**, create a token with the scopes `publish-new` and `publish-update`, limited to the `xplm-oxide*` crates if you like. Give it an expiry date.
+2. Under **Account Settings → API Tokens**, create a token with the scopes `publish-new` and `publish-update`. If you limit it to some crates, list the patterns `xplm-oxide*` and `cargo-xplm` (a token's scopes can't be changed later; make a new one). Give it an expiry date.
 3. Store it on this computer:
 
    ```sh

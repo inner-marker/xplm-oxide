@@ -4,7 +4,9 @@ Changes to `cargo-xplm`, the `cargo xplm` subcommand. It has its own version, se
 
 Semver covers the command line and the `[package.metadata.xplm]` settings. The library API is meant for the binary and the repository's `xtask`, and may change in any release. It's pre-1.0: a breaking change raises the minor version (0.1 → 0.2), and anything else raises the patch version.
 
-## 0.1.0 - Unreleased
+## Unreleased
+
+## 0.1.0 - 2026-12-16
 
 The first release on crates.io.
 

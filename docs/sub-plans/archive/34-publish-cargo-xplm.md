@@ -1,14 +1,14 @@
 # Publish the install tool as `cargo-xplm`
 
-Rename the install tool from its working name, `cargo-xplm-install` (run as `cargo xplm-install`), to `cargo-xplm` (run as `cargo xplm install`), and publish it to crates.io. The user publishes; agents only prepare, as in [plan 33](archive/33-first-crates-io-release.md).
+Rename the install tool from its working name, `cargo-xplm-install` (run as `cargo xplm-install`), to `cargo-xplm` (run as `cargo xplm install`), and publish it to crates.io. The user publishes; agents only prepare, as in [plan 33](33-first-crates-io-release.md).
 
-**Status: approved 2026-12-16; chunks 1 and 2 done; chunk 3 (in-sim check, then publishing) is the user's.**
+**Status: done 2026-12-16. `cargo-xplm` 0.1.0 is on crates.io (tag `cargo-xplm-v0.1.0`).**
 
 | Chunk | Status |
 |---|---|
 | 1. Rename to `cargo-xplm` | Done 2026-12-16: folder moved by the user (`git mv`); package `cargo-xplm`, library `cargo_xplm`; `cargo xplm install` (same options), bare `cargo xplm` prints help (exit 2); `[package.metadata.xplm]` with the old table still read and a warning (to rename it, or that it's ignored when both set `assets`); settings folder `cargo-xplm`, recent targets read from the old `xplm-install` folder until the first save; universal output under `target/cargo-xplm/`; library docs say it's internal. xtask, READMEs, crate docs, `AGENTS.md`, `CONTRIBUTING.md` and `RELEASING.md` use the new name (install lines still point at git until chunk 2). 8 new unit tests (329 with all features, 257 without); all AGENTS.md checks pass. |
 | 2. Ready for crates.io | Done 2026-12-16: `publish = false` removed; `rust-version`, `repository`, `documentation`, `keywords`, `categories` and an `include` list (`.rs` files, README, CHANGELOG, licences); licence files copied in; new `crates/cargo-xplm/CHANGELOG.md` (`0.1.0 - Unreleased`). The tool's README installs from crates.io, says Windows and Linux are untested in X-Plane, has a "Moving from cargo-xplm-install" section and the library note, and links the repository with absolute URLs (they render on crates.io). The root README, the crate docs (`src/lib.rs`) and the workspace table use `cargo install cargo-xplm`. `RELEASING.md`: the tool's row, version bump, its own `cargo-xplm-vX.Y.Z` tag, publish steps, the fresh-install check; `cargo package` now excludes only `xtask`. `AGENTS.md` names its changelog. `cargo package -p cargo-xplm` (with `--allow-dirty` before the commit) packages 20 files and builds them; all AGENTS.md checks and `cargo deny check` pass. |
-| 3. In-sim check (Mac), then publish | Not started |
+| 3. In-sim check (Mac), then publish | Done 2026-12-16: every checklist step passed (the user); published by the user, see [Release results](#release-results-2026-12-16). |
 
 ## Decisions (2026-12-16)
 
@@ -108,15 +108,15 @@ Agents can't run X-Plane. The user runs this checklist, then publishes.
 
 | Done | Step | Action | Expected result |
 |---|---|---|---|
-| [ ] | 3.1 | `cargo install --path crates/cargo-xplm` | Installs `cargo-xplm` into `~/.cargo/bin`. |
-| [ ] | 3.2 | `cargo xplm` | Prints help listing `install`; nothing is built. |
-| [ ] | 3.3 | `cargo xplm install --help` | The same options as the old tool (`--release`, `--global`, `--aircraft`, `--scenery`, `--out-dir`, `--universal`, …). |
-| [ ] | 3.4 | In the test project (still on the old `xplm-install` table): `cargo xplm install` | A warning asks you to rename the table to `[package.metadata.xplm]`. The picker lists your old recent targets first. |
-| [ ] | 3.5 | Choose **Globally** | Installs `<name>/mac_x64/<name>.xpl` and `<name>/assets/` into `Resources/plugins/`. |
-| [ ] | 3.6 | Rename the table to `[package.metadata.xplm]`, then `cargo xplm install --global` | No warning; the assets are installed again. |
-| [ ] | 3.7 | Start X-Plane | The plugin loads and finds its assets (as before the rename). |
-| [ ] | 3.8 | Quit X-Plane. In this repository: `cargo xtask install ex1_bare_bones --global` | Installs as before. |
-| [ ] | 3.9 | `cargo uninstall cargo-xplm-install` | Removes the old binary; `cargo xplm` still works. |
+| [x] | 3.1 | `cargo install --path crates/cargo-xplm` | Installs `cargo-xplm` into `~/.cargo/bin`. |
+| [x] | 3.2 | `cargo xplm` | Prints help listing `install`; nothing is built. |
+| [x] | 3.3 | `cargo xplm install --help` | The same options as the old tool (`--release`, `--global`, `--aircraft`, `--scenery`, `--out-dir`, `--universal`, …). |
+| [x] | 3.4 | In the test project (still on the old `xplm-install` table): `cargo xplm install` | A warning asks you to rename the table to `[package.metadata.xplm]`. The picker lists your old recent targets first. |
+| [x] | 3.5 | Choose **Globally** | Installs `<name>/mac_x64/<name>.xpl` and `<name>/assets/` into `Resources/plugins/`. |
+| [x] | 3.6 | Rename the table to `[package.metadata.xplm]`, then `cargo xplm install --global` | No warning; the assets are installed again. |
+| [x] | 3.7 | Start X-Plane | The plugin loads and finds its assets (as before the rename). |
+| [x] | 3.8 | Quit X-Plane. In this repository: `cargo xtask install ex1_bare_bones --global` | Installs as before. |
+| [x] | 3.9 | `cargo uninstall cargo-xplm-install` | Removes the old binary; `cargo xplm` still works. |
 
 4. **If it fails, capture:**
    - the terminal output of the failing command;
@@ -128,6 +128,14 @@ Agents can't run X-Plane. The user runs this checklist, then publishes.
 - Date the tool's changelog, then commit and merge `dev` into `master`, as in `RELEASING.md`.
 - `cargo publish -p cargo-xplm --dry-run`, then `cargo publish -p cargo-xplm`, then tag `cargo-xplm-v0.1.0`.
 - **After:** in a new folder, run `cargo install cargo-xplm`, then `cargo xplm --version`. Check the crates.io page and docs.rs.
+
+## Release results (2026-12-16)
+
+- **Published:** `cargo-xplm` 0.1.0 is on crates.io, published by the user from `dev` at commit 297f104 (not from `master`), and tagged `cargo-xplm-v0.1.0` there.
+- **The published copy's CHANGELOG** still says `0.1.0 - Unreleased`, since it wasn't dated before publishing. Dated afterwards in the repository; the next release's package will have it right.
+- **Fresh install:** `cargo install cargo-xplm` into an empty folder built 0.1.0. `cargo xplm --version` printed `cargo-xplm 0.1.0`, and `cargo xplm` printed the help.
+- **docs.rs:** not built yet when checked (404 shortly after publishing).
+- **A new crates.io token** was needed: the old one was limited to `xplm-oxide*`. `RELEASING.md`'s first-time setup now lists both patterns.
 
 ## Not in this plan
 
