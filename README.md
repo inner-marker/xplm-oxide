@@ -64,8 +64,8 @@ The attribute generates the five entry points X-Plane calls (`XPluginStart` and 
 Build it and install it into X-Plane with the `cargo xplm install` subcommand (see [Building and installing](#building-and-installing)):
 
 ```sh
-cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm   # once
-cargo xplm install                                                                  # in your plugin's folder
+cargo install cargo-xplm   # once
+cargo xplm install         # in your plugin's folder
 ```
 
 The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `Log.txt` only), `log_plugin!` (this plugin's log file only), and `log_to!(LogDestination::Both, ...)`. The plugin's log file is `<signature>_plugin_log.txt` in the X-Plane folder, next to `Log.txt` (e.g. `com.example.hello_plugin_log.txt`; characters other than letters, digits, `-`, `_` and `.` become `_`).
@@ -140,7 +140,7 @@ Some limits:
 X-Plane loads a plugin from a `plugins/` folder, as `<name>/<platform>/<name>.xpl`. **`cargo xplm install`** builds your plugin and puts it there. Install the command once:
 
 ```sh
-cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm
+cargo install cargo-xplm
 ```
 
 Then, in your plugin's folder:
@@ -158,7 +158,7 @@ cargo xplm install --release --out-dir dist                     # a plugin folde
 - **Assets:** objects, textures or sounds in a folder named by `[package.metadata.xplm] assets = "assets"` in your `Cargo.toml` are installed as the plugin's `assets/` folder. Find them from the plugin with `plugin_folder()` (and `FilePathUtilities::xplane_relative_path` for paths X-Plane loads, such as `load_object`), so the plugin works in every scope.
 - **Reinstalling while X-Plane runs** is safe on macOS (the old `.xpl` is replaced, not overwritten). Then restart X-Plane, or reload plugins.
 
-The [cargo-xplm README](crates/cargo-xplm/README.md) has everything else: the options, the picker, where recent targets are kept, `--universal` for macOS, and the limits. It isn't on crates.io yet, and so far it's been tried with X-Plane on macOS only.
+The [cargo-xplm README](crates/cargo-xplm/README.md) has everything else: the options, the picker, where recent targets are kept, `--universal` for macOS, and the limits. So far it's been tried with X-Plane on macOS only.
 
 ### The layout, by hand
 
@@ -229,7 +229,7 @@ Restart X-Plane to load a newly installed plugin.
 | `src/plugin.rs`, `src/macros.rs` | The `Plugin` trait, what the generated entry points call, and the logging macros |
 | `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK ([crates.io](https://crates.io/crates/xplm-oxide-sys)) |
 | `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points ([crates.io](https://crates.io/crates/xplm-oxide-macro); use it through `xplm-oxide`) |
-| `crates/cargo-xplm` | `cargo xplm install`: builds a plugin and installs it into X-Plane (working name, not yet on crates.io). See its [README](crates/cargo-xplm/README.md) |
+| `crates/cargo-xplm` | `cargo xplm install`: builds a plugin and installs it into X-Plane ([crates.io](https://crates.io/crates/cargo-xplm)). See its [README](crates/cargo-xplm/README.md) |
 | `xtask/` | Repository tasks: `cargo xtask install` builds and installs the examples. See its [README](xtask/README.md) |
 | `scripts/` | Developer scripts, e.g. `check_xplane_version.py` |
 | `docs/` | Developer notes |

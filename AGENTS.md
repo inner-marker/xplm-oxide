@@ -164,7 +164,7 @@ Add a row when you add a shared helper.
 
 - **One focused task per change.** Don't refactor or rename unrelated code. (`cargo fmt --all` is fine: the code is already formatted, so it only touches what you changed.)
 - Don't edit `Cargo.lock` or the generated bindings (`bindings.rs`, written by `build.rs`) by hand.
-- Don't change crate versions or the changelogs (`CHANGELOG.md`, `crates/xplm-oxide-sys/CHANGELOG.md`) unless the task is release preparation. Releases follow [RELEASING.md](RELEASING.md); the user runs `cargo publish`, `cargo yank` and `cargo login`, like changing git commands.
+- Don't change crate versions or the changelogs (`CHANGELOG.md`, `crates/xplm-oxide-sys/CHANGELOG.md`, `crates/cargo-xplm/CHANGELOG.md`) unless the task is release preparation. Releases follow [RELEASING.md](RELEASING.md); the user runs `cargo publish`, `cargo yank` and `cargo login`, like changing git commands.
 
 ## Don't change without asking
 

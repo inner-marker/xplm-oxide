@@ -11,10 +11,12 @@ How to publish a new version of the crates to [crates.io](https://crates.io). A 
 | `xplm-oxide-sys` | `crates/xplm-oxide-sys` | — | [its own](crates/xplm-oxide-sys/CHANGELOG.md) |
 | `xplm-oxide-macro` | `crates/xplm-oxide-macro` | — | [the root one](CHANGELOG.md) |
 | `xplm-oxide` | the root | both of the above | [the root one](CHANGELOG.md) |
+| `cargo-xplm` | `crates/cargo-xplm` | — (not the other three) | [its own](crates/cargo-xplm/CHANGELOG.md) |
 
 - `xplm-oxide` and `xplm-oxide-macro` are released together, with the same version, and share the root changelog.
 - `xplm-oxide-sys` has its own version. It's only released when it has changed (usually a new SDK).
-- `cargo-xplm` and `xtask` aren't published (`publish = false`).
+- `cargo-xplm` (the `cargo xplm` subcommand) has its own version, and is released when it has changed. It doesn't depend on the other crates, so it can be published on its own, at any point. Semver covers its command line and `[package.metadata.xplm]` settings, not its library API.
+- `xtask` isn't published (`publish = false`).
 
 ## First time only
 
@@ -35,10 +37,11 @@ The crates are pre-1.0, so:
 - **A breaking change** (anything that can stop a user's plugin from compiling: a renamed or removed item, a changed signature, a new required feature) raises the **minor** version: 0.1.3 → 0.2.0.
 - **Anything else** (new API, fixes, docs) raises the **patch** version: 0.1.3 → 0.1.4.
 
-For each crate, read its changelog's `Unreleased` section and `git log` since the last tag (`git log v0.1.0..HEAD --oneline -- crates/xplm-oxide-sys`, and the same for the others).
+For each crate, read its changelog's `Unreleased` section and `git log` since its last tag (`git log v0.1.0..HEAD --oneline -- crates/xplm-oxide-sys`, and the same for the others; `cargo-xplm`'s tags are `cargo-xplm-vX.Y.Z`).
 
 - **Bumping `xplm-oxide-sys`:** set its `version` in `crates/xplm-oxide-sys/Cargo.toml`, and the `version` of the `xplm-oxide-sys` dependency in the root `Cargo.toml`.
 - **Bumping `xplm-oxide` and the macro:** set `version` in the root `Cargo.toml` and `crates/xplm-oxide-macro/Cargo.toml`, and the `version` of the `xplm-oxide-macro` dependency in the root `Cargo.toml`.
+- **Bumping `cargo-xplm`:** set `version` in `crates/cargo-xplm/Cargo.toml`. Nothing else refers to its version (`xtask` uses it by path).
 - A crate that hasn't changed keeps its version and isn't published again.
 
 ## 2. Prepare the release
@@ -52,7 +55,7 @@ On `dev`:
 5. **The packages build on their own:**
 
    ```sh
-   cargo package --workspace --exclude cargo-xplm --exclude xtask
+   cargo package --workspace --exclude xtask
    ```
 
    This builds each crate from the files that would be uploaded, using the local copies of the others, so it works before anything is published. It prints one "ignoring example" warning per example. That's expected: the examples stay in the repository. It changes nothing but `target/package/`.
@@ -91,6 +94,13 @@ cargo publish -p xplm-oxide
 
 The dry run of `xplm-oxide` only works once the versions it depends on are on crates.io. That's why it comes last.
 
+`cargo-xplm` depends on none of them, so it can go before, after or on its own:
+
+```sh
+cargo publish -p cargo-xplm --dry-run
+cargo publish -p cargo-xplm
+```
+
 ## 4. Tag the release
 
 Tag the commit on `master` you published from, named after the `xplm-oxide` version:
@@ -105,7 +115,7 @@ git push origin v0.1.0
 - A tag that hasn't been pushed is removed with `git tag -d v0.1.0`.
 - Don't move or delete a pushed tag; tag the next release instead.
 
-If only `xplm-oxide-sys` was released, tag it as `xplm-oxide-sys-v0.1.1` instead.
+If only `xplm-oxide-sys` was released, tag it as `xplm-oxide-sys-v0.1.1` instead. `cargo-xplm` always gets its own tag, `cargo-xplm-v0.1.0`, also when it's released with the others.
 
 **CI is off** (manual runs only, since 2026-12-05; see `.github/workflows/rust.yml`), so the tag doesn't build anything yet. To attach plugin bundles to a GitHub release, run the workflow from the Actions tab once CI's tag trigger is back on.
 
@@ -113,7 +123,7 @@ If only `xplm-oxide-sys` was released, tag it as `xplm-oxide-sys-v0.1.1` instead
 
 1. **docs.rs:** within an hour or so, `https://docs.rs/crate/<crate>/<version>` shows whether the docs built. Check `xplm-oxide` has the `imgui` module. If a build failed, its log is on that page. Fix the problem in the next patch release.
 2. **The crates.io page:** check that the README renders, and that its links to files in the repository (`PROGRESS.md`, `docs/…`) work.
-3. **A fresh project:** in a new crate outside the repository, depend on the new version (`xplm-oxide = "0.1"`) and run `cargo build`. Use the README's Quick start.
+3. **A fresh project:** in a new crate outside the repository, depend on the new version (`xplm-oxide = "0.1"`) and run `cargo build`. Use the README's Quick start. For `cargo-xplm`: `cargo install cargo-xplm`, then `cargo xplm --version` and a `cargo xplm install --out-dir dist` in that project.
 4. **Changelogs:** add a new empty `## Unreleased` heading at the top of each changelog. Commit on `dev`.
 5. **The book:** tell the XPLM Oxide Book's agent the new version and anything that changed for readers (the changelog entry is a good start).
 

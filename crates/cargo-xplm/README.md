@@ -1,12 +1,15 @@
 # cargo-xplm
 
-A cargo subcommand that builds an X-Plane plugin written with [xplm-oxide](../../README.md) and installs it into X-Plane: globally, into an aircraft, or into a scenery package.
+[![crates.io](https://img.shields.io/crates/v/cargo-xplm.svg)](https://crates.io/crates/cargo-xplm)
+
+A cargo subcommand for X-Plane 12 plugins written with [xplm-oxide](https://crates.io/crates/xplm-oxide). `cargo xplm install` builds your plugin and installs it into X-Plane: globally, into an aircraft, or into a scenery package.
 
 ```sh
-cargo xplm install            # build, then pick where to install
+cargo install cargo-xplm      # once
+cargo xplm install            # in your plugin's folder: build, then pick where to install
 ```
 
-**Status:** working name, not on crates.io yet; the published name is still to be decided ([plan 25](../../docs/sub-plans/archive/25-install-tool.md)). Tested in X-Plane 12.4.4 on macOS. On Windows and Linux it builds and lays out plugins in CI, but hasn't been tried with X-Plane yet.
+**Status:** tested in X-Plane 12.4.4 on macOS. **On Windows and Linux it builds and lays out plugins in CI, but hasn't been tried with X-Plane yet.** Reports are welcome as [issues](https://github.com/inner-marker/xplm-oxide/issues). Changes are listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Contents
 
@@ -21,29 +24,24 @@ cargo xplm install            # build, then pick where to install
 - [Scripts and CI](#scripts-and-ci)
 - [Options](#options)
 - [Limits](#limits)
+- [Moving from cargo-xplm-install](#moving-from-cargo-xplm-install)
 - [As a library](#as-a-library)
 
 ## Install the command
 
-From GitHub:
-
 ```sh
-cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm
+cargo install cargo-xplm
 ```
 
-Or from a clone of this repository:
+Cargo puts `cargo-xplm` in `~/.cargo/bin`, and then runs it as `cargo xplm`. Running the same command again updates it; `cargo uninstall cargo-xplm` removes it. `cargo xplm` on its own lists the subcommands (so far, `install`).
 
-```sh
-cargo install --path crates/cargo-xplm
-```
-
-Cargo puts `cargo-xplm` in `~/.cargo/bin`, and then runs it as `cargo xplm install`. To update it, run the same command again with `--force`; to remove it, `cargo uninstall cargo-xplm`.
+To try unreleased changes, install it from GitHub (`cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm`) or from a clone of the repository (`cargo install --path crates/cargo-xplm`).
 
 It builds for the computer it runs on: a Mac builds the macOS plugin, Windows the Windows one, Linux the Linux one. There's no cross-compiling.
 
 ## Set up your plugin
 
-Your plugin is a library crate that builds a `cdylib` (see the [Quick start](../../README.md#quick-start)):
+Your plugin is a library crate that builds a `cdylib` (see the [Quick start](https://github.com/inner-marker/xplm-oxide/blob/master/README.md#quick-start)):
 
 ```toml
 # Cargo.toml
@@ -205,9 +203,19 @@ Both work during `plugin_start`. The examples `ex13_instances`, `ex17_jumping_gi
 - Windows `.lnk` shortcuts and macOS Finder aliases in `Custom Scenery/` aren't followed (they're files, not folders). Use symlinks or junctions.
 - Old "fat" plugins (`mac.xpl`, `win.xpl` and `lin.xpl` side by side in one folder) aren't produced.
 
+## Moving from cargo-xplm-install
+
+Before its first release, the tool was installed from GitHub as `cargo-xplm-install` and run as `cargo xplm-install`. To move:
+
+1. `cargo uninstall cargo-xplm-install`, then `cargo install cargo-xplm`.
+2. Run `cargo xplm install` with the same options as before.
+3. Rename `[package.metadata.xplm-install]` to `[package.metadata.xplm]` in your `Cargo.toml`. Until you do, the old table still works, with a warning. If both set `assets`, the new one is used.
+
+Your recent targets carry over: until the new config folder has a `recent.toml`, the one in the old `xplm-install` folder is read. The old folder is left in place; delete it when you like.
+
 ## As a library
 
-The crate is also a library, so other tools can reuse the steps. This repository's [`cargo xtask install`](../../xtask/README.md), which installs the examples, does.
+The crate is also a library, used by the binary and by the xplm-oxide repository's [`cargo xtask install`](https://github.com/inner-marker/xplm-oxide/blob/master/xtask/README.md), which installs the examples. **It's meant for those two, and its API may change in any release.** Semver applies to the command line and the `[package.metadata.xplm]` settings, not the library.
 
 | Module | What it does |
 | --- | --- |

@@ -2,12 +2,12 @@
 
 Rename the install tool from its working name, `cargo-xplm-install` (run as `cargo xplm-install`), to `cargo-xplm` (run as `cargo xplm install`), and publish it to crates.io. The user publishes; agents only prepare, as in [plan 33](archive/33-first-crates-io-release.md).
 
-**Status: approved 2026-12-16; chunk 1 done.**
+**Status: approved 2026-12-16; chunks 1 and 2 done; chunk 3 (in-sim check, then publishing) is the user's.**
 
 | Chunk | Status |
 |---|---|
 | 1. Rename to `cargo-xplm` | Done 2026-12-16: folder moved by the user (`git mv`); package `cargo-xplm`, library `cargo_xplm`; `cargo xplm install` (same options), bare `cargo xplm` prints help (exit 2); `[package.metadata.xplm]` with the old table still read and a warning (to rename it, or that it's ignored when both set `assets`); settings folder `cargo-xplm`, recent targets read from the old `xplm-install` folder until the first save; universal output under `target/cargo-xplm/`; library docs say it's internal. xtask, READMEs, crate docs, `AGENTS.md`, `CONTRIBUTING.md` and `RELEASING.md` use the new name (install lines still point at git until chunk 2). 8 new unit tests (329 with all features, 257 without); all AGENTS.md checks pass. |
-| 2. Ready for crates.io | Not started |
+| 2. Ready for crates.io | Done 2026-12-16: `publish = false` removed; `rust-version`, `repository`, `documentation`, `keywords`, `categories` and an `include` list (`.rs` files, README, CHANGELOG, licences); licence files copied in; new `crates/cargo-xplm/CHANGELOG.md` (`0.1.0 - Unreleased`). The tool's README installs from crates.io, says Windows and Linux are untested in X-Plane, has a "Moving from cargo-xplm-install" section and the library note, and links the repository with absolute URLs (they render on crates.io). The root README, the crate docs (`src/lib.rs`) and the workspace table use `cargo install cargo-xplm`. `RELEASING.md`: the tool's row, version bump, its own `cargo-xplm-vX.Y.Z` tag, publish steps, the fresh-install check; `cargo package` now excludes only `xtask`. `AGENTS.md` names its changelog. `cargo package -p cargo-xplm` (with `--allow-dirty` before the commit) packages 20 files and builds them; all AGENTS.md checks and `cargo deny check` pass. |
 | 3. In-sim check (Mac), then publish | Not started |
 
 ## Decisions (2026-12-16)
