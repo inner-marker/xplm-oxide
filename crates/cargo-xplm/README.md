@@ -1,9 +1,9 @@
-# cargo-xplm-install
+# cargo-xplm
 
 A cargo subcommand that builds an X-Plane plugin written with [xplm-oxide](../../README.md) and installs it into X-Plane: globally, into an aircraft, or into a scenery package.
 
 ```sh
-cargo xplm-install            # build, then pick where to install
+cargo xplm install            # build, then pick where to install
 ```
 
 **Status:** working name, not on crates.io yet; the published name is still to be decided ([plan 25](../../docs/sub-plans/archive/25-install-tool.md)). Tested in X-Plane 12.4.4 on macOS. On Windows and Linux it builds and lays out plugins in CI, but hasn't been tried with X-Plane yet.
@@ -28,16 +28,16 @@ cargo xplm-install            # build, then pick where to install
 From GitHub:
 
 ```sh
-cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-install
+cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm
 ```
 
 Or from a clone of this repository:
 
 ```sh
-cargo install --path crates/cargo-xplm-install
+cargo install --path crates/cargo-xplm
 ```
 
-Cargo puts `cargo-xplm-install` in `~/.cargo/bin`, and then runs it as `cargo xplm-install`. To update it, run the same command again with `--force`; to remove it, `cargo uninstall cargo-xplm-install`.
+Cargo puts `cargo-xplm` in `~/.cargo/bin`, and then runs it as `cargo xplm install`. To update it, run the same command again with `--force`; to remove it, `cargo uninstall cargo-xplm`.
 
 It builds for the computer it runs on: a Mac builds the macOS plugin, Windows the Windows one, Linux the Linux one. There's no cross-compiling.
 
@@ -54,7 +54,7 @@ crate-type = ["cdylib"]
 xplm-oxide = "0.1"
 
 # Optional: a folder installed next to the plugin as `assets/` (objects, textures, sounds).
-[package.metadata.xplm-install]
+[package.metadata.xplm]
 assets = "assets"
 ```
 
@@ -65,11 +65,11 @@ The plugin is named after the library: a package `my-plugin` builds `my_plugin.x
 Run it in your plugin's folder:
 
 ```sh
-cargo xplm-install                                                # debug build; the picker asks where
-cargo xplm-install --release --global                             # optimized, into Resources/plugins/
-cargo xplm-install --aircraft "Laminar Research/Cessna 172 SP"    # into that aircraft
-cargo xplm-install --scenery "KSEA Demo Area"                     # into that scenery package
-cargo xplm-install --out-dir dist                                 # into dist/, not X-Plane
+cargo xplm install                                                # debug build; the picker asks where
+cargo xplm install --release --global                             # optimized, into Resources/plugins/
+cargo xplm install --aircraft "Laminar Research/Cessna 172 SP"    # into that aircraft
+cargo xplm install --scenery "KSEA Demo Area"                     # into that scenery package
+cargo xplm install --out-dir dist                                 # into dist/, not X-Plane
 ```
 
 What happens:
@@ -144,15 +144,15 @@ The last 5 targets (X-Plane folder and scope), newest first, without repeats. Th
 
 | OS | Folder |
 | --- | --- |
-| macOS | `~/Library/Application Support/xplm-install/` |
-| Linux | `~/.config/xplm-install/` (or `$XDG_CONFIG_HOME/xplm-install/`) |
-| Windows | `%APPDATA%\xplm-install\config\` |
+| macOS | `~/Library/Application Support/cargo-xplm/` |
+| Linux | `~/.config/cargo-xplm/` (or `$XDG_CONFIG_HOME/cargo-xplm/`) |
+| Windows | `%APPDATA%\cargo-xplm\config\` |
 
 Delete the file to start a new list. If it can't be read, the tool warns and carries on without it.
 
 ## Assets
 
-`[package.metadata.xplm-install] assets = "<folder>"`, relative to your `Cargo.toml`, is copied to the plugin's `assets/` folder on every install. Files are overwritten; files you've removed from your folder are left in the installed copy.
+`[package.metadata.xplm] assets = "<folder>"`, relative to your `Cargo.toml`, is copied to the plugin's `assets/` folder on every install. Files are overwritten; files you've removed from your folder are left in the installed copy.
 
 Your plugin should find its assets **next to itself**, not at a fixed `Resources/plugins/...` path, so it works in every scope. xplm-oxide has two helpers for that:
 
@@ -196,7 +196,7 @@ Both work during `plugin_start`. The examples `ex13_instances`, `ex17_jumping_gi
 | `--scenery <package>` | Install into this scenery package |
 | `--exact` | Picker: substring matching instead of fuzzy |
 
-`cargo xplm-install --help` lists them too.
+`cargo xplm install --help` lists them too.
 
 ## Limits
 
@@ -219,4 +219,4 @@ The crate is also a library, so other tools can reuse the steps. This repository
 | `picker` | The interactive lists |
 | `recent` | The recent targets file |
 
-`cargo doc -p cargo-xplm-install --open` has the API documentation.
+`cargo doc -p cargo-xplm --open` has the API documentation.

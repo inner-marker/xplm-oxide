@@ -112,7 +112,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cargo-xplm-install"
+name = "cargo-xplm"
 version = "0.1.0"
 dependencies = [
  "cargo_metadata",
@@ -1123,7 +1123,7 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
- "cargo-xplm-install",
+ "cargo-xplm",
  "clap",
 ]
 

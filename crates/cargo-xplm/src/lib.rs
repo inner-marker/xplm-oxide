@@ -1,6 +1,6 @@
 //! Build an X-Plane plugin written with `xplm-oxide` and install it into X-Plane.
 //!
-//! This library is the shared implementation behind the `cargo xplm-install` command (users'
+//! This library is the shared implementation behind the `cargo xplm install` command (users'
 //! plugins) and this repository's `cargo xtask` (its examples). The steps are separate so each
 //! caller can fill in its own conventions:
 //!
@@ -14,7 +14,9 @@
 //!
 //! The tool builds for the platform it runs on; there's no cross-compiling.
 //!
-//! Working name (plan 25): the published name is still to be decided.
+//! **This library is meant for the `cargo-xplm` binary and the `xplm-oxide` repository's
+//! `xtask`, and may change in any release.** Semver covers the command line and the
+//! `[package.metadata.xplm]` settings, not this API.
 
 pub mod builder;
 pub mod destination;

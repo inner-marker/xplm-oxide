@@ -61,11 +61,11 @@ impl Plugin for HelloPlugin {
 
 The attribute generates the five entry points X-Plane calls (`XPluginStart` and the rest). Its strings are checked when the plugin compiles: the signature must be reverse-DNS (at least two dot-separated parts of letters, digits, `-` and `_`), and each string must fit X-Plane's 255-byte limit.
 
-Build it and install it into X-Plane with the `cargo xplm-install` subcommand (see [Building and installing](#building-and-installing)):
+Build it and install it into X-Plane with the `cargo xplm install` subcommand (see [Building and installing](#building-and-installing)):
 
 ```sh
-cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-install   # once
-cargo xplm-install                                                                  # in your plugin's folder
+cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm   # once
+cargo xplm install                                                                  # in your plugin's folder
 ```
 
 The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `Log.txt` only), `log_plugin!` (this plugin's log file only), and `log_to!(LogDestination::Both, ...)`. The plugin's log file is `<signature>_plugin_log.txt` in the X-Plane folder, next to `Log.txt` (e.g. `com.example.hello_plugin_log.txt`; characters other than letters, digits, `-`, `_` and `.` become `_`).
@@ -137,28 +137,28 @@ Some limits:
 
 ## Building and installing
 
-X-Plane loads a plugin from a `plugins/` folder, as `<name>/<platform>/<name>.xpl`. **`cargo xplm-install`** builds your plugin and puts it there. Install the command once:
+X-Plane loads a plugin from a `plugins/` folder, as `<name>/<platform>/<name>.xpl`. **`cargo xplm install`** builds your plugin and puts it there. Install the command once:
 
 ```sh
-cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm-install
+cargo install --git https://github.com/inner-marker/xplm-oxide cargo-xplm
 ```
 
 Then, in your plugin's folder:
 
 ```sh
-cargo xplm-install                                              # debug build; asks where to install
-cargo xplm-install --release --global                           # optimized, into Resources/plugins/
-cargo xplm-install --aircraft "Laminar Research/Cessna 172 SP"  # loaded with that aircraft only
-cargo xplm-install --scenery "KSEA Demo Area"                   # loaded with that scenery package
-cargo xplm-install --release --out-dir dist                     # a plugin folder to ship, not installed
+cargo xplm install                                              # debug build; asks where to install
+cargo xplm install --release --global                           # optimized, into Resources/plugins/
+cargo xplm install --aircraft "Laminar Research/Cessna 172 SP"  # loaded with that aircraft only
+cargo xplm install --scenery "KSEA Demo Area"                   # loaded with that scenery package
+cargo xplm install --release --out-dir dist                     # a plugin folder to ship, not installed
 ```
 
 - **Where:** without a flag, a picker asks: globally, an aircraft, or a scenery package, with your recent choices first. Type to filter the lists. Without a terminal (scripts, CI) it installs globally.
 - **Which X-Plane:** `--xplane PATH`, then `XPLANE_DIR`, then the X-Plane installer's list of installs, then `~/X-Plane 12` (`C:\X-Plane 12` on Windows). It prints the one it chose, and why.
-- **Assets:** objects, textures or sounds in a folder named by `[package.metadata.xplm-install] assets = "assets"` in your `Cargo.toml` are installed as the plugin's `assets/` folder. Find them from the plugin with `plugin_folder()` (and `FilePathUtilities::xplane_relative_path` for paths X-Plane loads, such as `load_object`), so the plugin works in every scope.
+- **Assets:** objects, textures or sounds in a folder named by `[package.metadata.xplm] assets = "assets"` in your `Cargo.toml` are installed as the plugin's `assets/` folder. Find them from the plugin with `plugin_folder()` (and `FilePathUtilities::xplane_relative_path` for paths X-Plane loads, such as `load_object`), so the plugin works in every scope.
 - **Reinstalling while X-Plane runs** is safe on macOS (the old `.xpl` is replaced, not overwritten). Then restart X-Plane, or reload plugins.
 
-The [cargo-xplm-install README](crates/cargo-xplm-install/README.md) has everything else: the options, the picker, where recent targets are kept, `--universal` for macOS, and the limits. It isn't on crates.io yet, and so far it's been tried with X-Plane on macOS only.
+The [cargo-xplm README](crates/cargo-xplm/README.md) has everything else: the options, the picker, where recent targets are kept, `--universal` for macOS, and the limits. It isn't on crates.io yet, and so far it's been tried with X-Plane on macOS only.
 
 ### The layout, by hand
 
@@ -204,7 +204,7 @@ Each example is a complete plugin in [`examples/`](examples):
 | `ex21_windows` | Windows beyond drawing: pop out and back, resize a popped-out window in OS pixels, centre on each monitor, VR, gravity and resizing limits, all from a menu; a Shift+F8 hot key that shows and hides the window; a key sniffer that logs keys before or after windows; and logs of the monitors and every plugin's hot keys. Needs `xplm440`. |
 | `ex22_avionics` | Cockpit devices drawn with Panel Graphics: a mark drawn over the G1000 PFD (or instead of X-Plane's drawing), logged PFD clicks, and a device of its own in a pop-up window, with a bezel, buttons that change a counter, a touch zone, the mouse wheel and typed keys; pop out, VR and state logging from a menu. Needs `xplm440`. |
 
-Build and install one with `cargo xtask install`, the repository's version of `cargo xplm-install` for its examples (see the [xtask README](xtask/README.md)):
+Build and install one with `cargo xtask install`, the repository's version of `cargo xplm install` for its examples (see the [xtask README](xtask/README.md)):
 
 ```sh
 cargo xtask install                                  # list the examples
@@ -213,7 +213,7 @@ cargo xtask install ex1_bare_bones --global          # into Resources/plugins/
 cargo xtask install ex0_testbench --global --release # the in-sim test bench, optimized
 ```
 
-It takes the same destination options as `cargo xplm-install` (`--global`, `--aircraft`, `--scenery`, `--xplane`, `--out-dir`, `--universal`), and turns on the cargo features each example needs (its `required-features` in `Cargo.toml`, e.g. `imgui` for `ex0_testbench`). An example's assets in `examples/<name>_assets/` are installed as its `assets/` folder. Building by hand, add the features yourself: `cargo build --example ex0_testbench --features imgui`. Plain `cargo build --examples` skips examples whose features aren't enabled.
+It takes the same destination options as `cargo xplm install` (`--global`, `--aircraft`, `--scenery`, `--xplane`, `--out-dir`, `--universal`), and turns on the cargo features each example needs (its `required-features` in `Cargo.toml`, e.g. `imgui` for `ex0_testbench`). An example's assets in `examples/<name>_assets/` are installed as its `assets/` folder. Building by hand, add the features yourself: `cargo build --example ex0_testbench --features imgui`. Plain `cargo build --examples` skips examples whose features aren't enabled.
 
 With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances`, `ex19_widgets`, `ex21_windows` and `ex22_avionics` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
 
@@ -229,7 +229,7 @@ Restart X-Plane to load a newly installed plugin.
 | `src/plugin.rs`, `src/macros.rs` | The `Plugin` trait, what the generated entry points call, and the logging macros |
 | `crates/xplm-oxide-sys` | Raw bindgen FFI bindings and the bundled X-Plane SDK ([crates.io](https://crates.io/crates/xplm-oxide-sys)) |
 | `crates/xplm-oxide-macro` | The `#[xplm_plugin(...)]` attribute: plugin storage and the five entry points ([crates.io](https://crates.io/crates/xplm-oxide-macro); use it through `xplm-oxide`) |
-| `crates/cargo-xplm-install` | `cargo xplm-install`: builds a plugin and installs it into X-Plane (working name, not yet on crates.io). See its [README](crates/cargo-xplm-install/README.md) |
+| `crates/cargo-xplm` | `cargo xplm install`: builds a plugin and installs it into X-Plane (working name, not yet on crates.io). See its [README](crates/cargo-xplm/README.md) |
 | `xtask/` | Repository tasks: `cargo xtask install` builds and installs the examples. See its [README](xtask/README.md) |
 | `scripts/` | Developer scripts, e.g. `check_xplane_version.py` |
 | `docs/` | Developer notes |

@@ -14,7 +14,7 @@ How to publish a new version of the crates to [crates.io](https://crates.io). A 
 
 - `xplm-oxide` and `xplm-oxide-macro` are released together, with the same version, and share the root changelog.
 - `xplm-oxide-sys` has its own version. It's only released when it has changed (usually a new SDK).
-- `cargo-xplm-install` and `xtask` aren't published (`publish = false`).
+- `cargo-xplm` and `xtask` aren't published (`publish = false`).
 
 ## First time only
 
@@ -52,7 +52,7 @@ On `dev`:
 5. **The packages build on their own:**
 
    ```sh
-   cargo package --workspace --exclude cargo-xplm-install --exclude xtask
+   cargo package --workspace --exclude cargo-xplm --exclude xtask
    ```
 
    This builds each crate from the files that would be uploaded, using the local copies of the others, so it works before anything is published. It prints one "ignoring example" warning per example. That's expected: the examples stay in the repository. It changes nothing but `target/package/`.

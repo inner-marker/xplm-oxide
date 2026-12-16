@@ -37,7 +37,7 @@ cp "$HOME/X-Plane 12/Resources/plugins/DataRefs.txt" "$HOME/X-Plane 12/Resources
 
 `cargo xtask install` (see [xtask/README.md](xtask/README.md)) looks for X-Plane in the `--xplane PATH` flag, then the `XPLANE_DIR` environment variable, then the X-Plane installer's list of installs (`x-plane_install_12.txt`), then `~/X-Plane 12` (`C:\X-Plane 12` on Windows), and prints which folder it chose. If it picks the wrong one, set `XPLANE_DIR` (for example in your shell profile), or pass `--xplane PATH` each time.
 
-With no scope flag it asks where to install (globally, an aircraft or a scenery package); `--global` skips the question. Your recent choices are kept outside the repository, in your OS's config folder (see [Recent targets](crates/cargo-xplm-install/README.md#recent-targets)).
+With no scope flag it asks where to install (globally, an aircraft or a scenery package); `--global` skips the question. Your recent choices are kept outside the repository, in your OS's config folder (see [Recent targets](crates/cargo-xplm/README.md#recent-targets)).
 
 ### 4. Git identity
 

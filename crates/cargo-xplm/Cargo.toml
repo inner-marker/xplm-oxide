@@ -1,9 +1,9 @@
 [package]
-name = "cargo-xplm-install"
+name = "cargo-xplm"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Build an X-Plane plugin written with xplm-oxide and install it into X-Plane"
+description = "Cargo subcommand for X-Plane plugins written with xplm-oxide: build a plugin and install it into X-Plane"
 readme = "README.md"
 # Working name (plan 25, decision 1): not published until the name is settled.
 publish = false

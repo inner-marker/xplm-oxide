@@ -58,7 +58,7 @@ pub enum Error {
     },
     /// The build finished but cargo reported no library for the plugin.
     ArtifactNotFound(String),
-    /// `[package.metadata.xplm-install] assets` isn't a string.
+    /// `[package.metadata.xplm] assets` (or the old `xplm-install` table's) isn't a string.
     BadAssetsSetting(String),
     /// The assets folder named in `Cargo.toml` doesn't exist.
     AssetsNotFound(PathBuf),
@@ -143,8 +143,8 @@ impl fmt::Display for Error {
             }
             Self::BadAssetsSetting(package) => write!(
                 f,
-                "`[package.metadata.xplm-install] assets` in package `{package}` must be a \
-                 folder path (a string)"
+                "`assets` in package `{package}`'s `[package.metadata.xplm]` must be a folder \
+                 path (a string)"
             ),
             Self::AssetsNotFound(path) => {
                 write!(f, "the assets folder {} doesn't exist", path.display())

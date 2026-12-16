@@ -181,7 +181,7 @@ pub fn plugin_path(plugin_id: XPLMPluginID) -> Option<std::path::PathBuf> {
 /// plugin.
 ///
 /// It's [`plugin_path`] two levels up, so it assumes X-Plane's plugin layout,
-/// `<folder>/<platform>/<name>.xpl` (what `cargo xtask install` and `cargo xplm-install` write).
+/// `<folder>/<platform>/<name>.xpl` (what `cargo xtask install` and `cargo xplm install` write).
 /// The folder is wherever the plugin was installed: `Resources/plugins/`, an aircraft's
 /// `plugins/` or a scenery package's `plugins/`.
 ///
