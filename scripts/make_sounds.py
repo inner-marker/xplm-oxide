@@ -8,16 +8,26 @@ Usage:
 Writes:
     examples/ex17_jumping_giant_assets/thud.wav   the jumping giant landing
     examples/ex0_testbench_assets/beep.wav        the test bench's audible check
+    tests/fixtures/sound/tone_*.wav               test tones for the compressed formats (the
+                                                  lossless FLAC must decode to the same samples)
+    tests/fixtures/sound/tone_*.{mp3,ogg,flac}    the same tones encoded (plan 35)
 
-Both are mono, 16-bit PCM, 44.1 kHz. The output is checked in, so building the examples doesn't
-need Python. Re-run this script after changing it, and commit the new files. Standard library
-only; the noise uses a fixed seed, so the files come out the same every time.
+The WAVs are 16-bit PCM, 44.1 kHz. The output is checked in, so building and testing don't need
+Python or the encoders. Re-run this script after changing it, and commit the new files. Standard
+library only; the noise uses a fixed seed, so the WAVs come out the same every time.
+
+Encoders (only for the compressed test tones; anything missing is skipped with a message):
+    FLAC         afconvert (comes with macOS)
+    MP3, Ogg     ffmpeg (`brew install ffmpeg`), with its libmp3lame and libvorbis encoders
 """
 
 import math
 import random
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import wave
 from pathlib import Path
 
@@ -64,23 +74,91 @@ def beep() -> list[float]:
     return samples
 
 
+TONE_LENGTH = 0.25  # seconds: the unit tests check the decoded length against this
+TONE_FADE = 0.01  # seconds of fade in and out, so the tones don't click
+
+
+def tone(frequency: float) -> list[float]:
+    """A `TONE_LENGTH` sine at `frequency` Hz, with short fades."""
+    samples = []
+    for n in range(int(TONE_LENGTH * RATE)):
+        t = n / RATE
+        envelope = min(1.0, t / TONE_FADE, (TONE_LENGTH - t) / TONE_FADE)
+        samples.append(0.5 * envelope * math.sin(2.0 * math.pi * frequency * t))
+    return samples
+
+
 def write_wav(path: Path, samples: list[float]) -> None:
     """Normalise to `PEAK` and write mono 16-bit PCM."""
-    loudest = max(abs(s) for s in samples) or 1.0
+    write_wav_channels(path, [samples])
+
+
+def write_wav_channels(path: Path, channels: list[list[float]]) -> None:
+    """Normalise every channel by the same factor (to `PEAK`) and write them as interleaved
+    16-bit PCM, one channel per list (all the same length)."""
+    loudest = max(abs(s) for channel in channels for s in channel) or 1.0
     scale = PEAK * 32767 / loudest
-    frames = b"".join(struct.pack("<h", round(s * scale)) for s in samples)
+    # Interleave: the first sample of every channel, then the second of every channel, and so on.
+    frames = b"".join(
+        struct.pack("<h", round(sample * scale)) for frame in zip(*channels) for sample in frame
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as out:
-        out.setnchannels(1)
+        out.setnchannels(len(channels))
         out.setsampwidth(2)
         out.setframerate(RATE)
         out.writeframes(frames)
-    print(f"wrote {path.relative_to(REPO_ROOT)}: {len(samples) / RATE:.2f} s")
+    seconds = len(channels[0]) / RATE
+    shown = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path.name
+    print(f"wrote {shown}: {len(channels)} channel(s), {seconds:.2f} s")
+
+
+def encode(command: list[str], output: Path) -> None:
+    """Run an encoder, if it's installed, and report what happened."""
+    if shutil.which(command[0]) is None:
+        print(f"skipped {output.relative_to(REPO_ROOT)}: `{command[0]}` isn't installed")
+        return
+    subprocess.run(command, check=True, capture_output=True)
+    print(f"wrote {output.relative_to(REPO_ROOT)}: {output.stat().st_size} bytes")
+
+
+def make_fixtures() -> None:
+    """The compressed-format test tones (plan 35): an MP3 and a FLAC in mono, an Ogg in stereo
+    (a different pitch on each side, so a swapped or merged channel shows), and a 6-channel FLAC
+    that `PcmSound` must refuse (it takes mono or stereo only)."""
+    folder = REPO_ROOT / "tests" / "fixtures" / "sound"
+    mono = folder / "tone_mono.wav"
+    stereo = folder / "tone_stereo.wav"
+    write_wav(mono, tone(440.0))
+    write_wav_channels(stereo, [tone(440.0), tone(660.0)])
+    # Only the encoded 6-channel file is needed (130 KB as a WAV), so its WAV is temporary.
+    scratch = tempfile.TemporaryDirectory()
+    six = Path(scratch.name) / "tone_6ch.wav"
+    write_wav_channels(six, [tone(220.0 * (n + 1)) for n in range(6)])
+
+    def path(name: str) -> str:
+        return str(folder / name)
+
+    # afconvert: `-f flac` is the file type and `-d flac` the data format.
+    for source, name in [(mono, "tone_mono.flac"), (six, "tone_6ch.flac")]:
+        encode(["afconvert", "-f", "flac", "-d", "flac", str(source), path(name)], folder / name)
+    # ffmpeg: `-y` overwrites; low bit rates keep the files small (a tone doesn't need more).
+    encode(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(mono),
+         "-codec:a", "libmp3lame", "-b:a", "64k", path("tone_mono.mp3")],
+        folder / "tone_mono.mp3",
+    )
+    encode(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(stereo),
+         "-codec:a", "libvorbis", "-q:a", "2", path("tone_stereo.ogg")],
+        folder / "tone_stereo.ogg",
+    )
 
 
 def main() -> int:
     write_wav(REPO_ROOT / "examples" / "ex17_jumping_giant_assets" / "thud.wav", thud())
     write_wav(REPO_ROOT / "examples" / "ex0_testbench_assets" / "beep.wav", beep())
+    make_fixtures()
     return 0
 
 
