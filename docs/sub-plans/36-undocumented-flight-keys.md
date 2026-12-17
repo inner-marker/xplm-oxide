@@ -174,6 +174,33 @@ The crash before this run didn't come back with AI aircraft off, which supports 
 
 **Next: a control from X-Plane's own screen.** Set up a slung load on the S-76 in the Flight Configuration screen, check whether it appears, and **Log state again**. Which datarefs change, and to what, shows what a working load looks like. Then compare that with S0.
 
+### Round 4 checklist
+
+**Why run 3 showed nothing:** the S-76's file had a slung load point (`_jett_is_slung 1`), but its jettisonable load, attach point and cable length were all 0. Before this round, the human set them in Plane Maker (**Weight & Balance → Weight/Bal**): jettisonable load 200 lb, attach point long 15.00 ft, lat 0.00 ft, vert −2.50 ft, and a cable length of 20.00 ft. A `diff` against Plane Maker's backup (`S-76C.acf~`) shows the keys (`_m_jett`, `_jett_xyz`, `_slung_len`), recorded in [plan 37](37-acf-format.md) on `dev`.
+
+1. **Intended behaviour:**
+   - The documented `slung_load` (S0) hangs a chock on a 20 ft (6.1 m) cable under the S-76.
+   - The state line shows its weight (`m_jettison`), the cable length (`jett_len`) and, in a hover, the pull on the hook (`sling_hook_force`, about 9.8 N per kg).
+   - The aircraft's maximum is 200 **lb** (90.7 kg) and S0 asks for 200 **kg**. If `m_jettison` shows about 90.7, X-Plane caps the JSON's weight at the aircraft's maximum.
+   - Then S4, S1 and S3 show whether the undocumented slung keys do anything.
+2. **Setup:**
+   - AI aircraft at 0.
+   - The S-76 saved with the Plane Maker settings above; leave them as they are for this round.
+   - The installed ex15 still has the probe menu, so there's nothing to reinstall.
+3. **Steps:**
+
+| Done | Step | Action | Expected result |
+|---|---|---|---|
+| [ ] | 1 | **S: S5**, wait for the S-76 to load, **Log state again** | `jett_len` about 6.1 (20 ft). Note `m_jettison`: 0, or the aircraft's 200 lb already loaded? |
+| [ ] | 2 | **S: S0**, look from outside, **Log state again** | A chock on a cable under the helicopter, or on the ground below it. `m_jettison` 200, or about 90.7 if capped. |
+| [ ] | 3 | Hover until the chock is off the ground, **Log state again** | `sling_hook_force` about 1,960 N (200 kg), or about 890 N if capped. Skip if awkward; say so. |
+| [ ] | 4 | **S: S4**, look, **Log state again** | Is the chock still there? Does `m_jettison` or the hook force change to 50 kg's worth (about 490 N)? |
+| [ ] | 5 | Land, **S: S1**, look, **Log state again** | Does a chock appear from the flat keys in `weight` (`slung_load_obj_path`, `slung_weight_in_kilograms`)? |
+| [ ] | 6 | **S: S3**, look, **Log state again** | The same, from the flat keys at the top level. |
+| [ ] | 7 | Only if S0 showed nothing: open **Flight Configuration**, set a slung load in X-Plane's own weight screen, look, **Log state again** | The control: what a load set X-Plane's own way looks like in the state line. |
+
+4. **If it fails, capture:** `Log.txt`, a screenshot from outside showing what's under the helicopter (or isn't), and which step first looked wrong.
+
 **Then:** the results go into discrepancy 21, row by row.
 
 ## Chunk 2: types (decided after the probe)
