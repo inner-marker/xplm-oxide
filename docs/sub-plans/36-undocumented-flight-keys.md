@@ -2,12 +2,12 @@
 
 Find out what the flight JSON keys that X-Plane 12.4.4 reads, but Laminar's page doesn't list, actually do. Then decide which to type in `Flight` / `FlightUpdate`. TODO item: "Undocumented flight JSON keys" ([SDK discrepancy 21](../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree); the keys were first noted in [plan 28](archive/28-flight-description.md), decision 3).
 
-**Status: approved 2026-12-16; chunk 1 built, waiting for its in-sim run.** What to type (chunk 2) is decided after it, from the results.
+**Status: chunk 1 done (four in-sim rounds, 2026-12-16 and 17); part 2 built 2026-12-17, waiting for its in-sim checklist.**
 
 | Chunk | Status |
 |---|---|
-| 1. In-sim probe | Built 2026-12-16: a temporary **Probe (plan 36)** submenu in `ex15_planes` (19 probes and **Log state again**); waiting for the run |
-| 2. Types for the keys that work (after a decision) | Not started |
+| 1. In-sim probe | Done: four rounds (results below). The probe submenu was replaced in chunk 2c by `ex15`'s **Undocumented flight keys** submenu, which uses the typed fields |
+| 2. Types for the keys that work (after a decision) | Part 2 below: built 2026-12-17; waiting for its in-sim checklist |
 
 ## What the binary says (2026-12-16)
 
@@ -229,7 +229,7 @@ The crash before this run didn't come back with AI aircraft off, which supports 
 
 ## Part 2: types (decided 2026-12-17)
 
-**Status:** approved 2026-12-17. Chunks 2a and 2b done (2026-12-17); 2c to do. `FlightError` is `#[non_exhaustive]` too (decided 2026-12-17), so later variants aren't breaking.
+**Status:** approved 2026-12-17. Chunks 2a, 2b and 2c done (2026-12-17); waiting for the in-sim checklist below. `FlightError` is `#[non_exhaustive]` too (decided 2026-12-17), so later variants aren't breaking.
 
 ### Decisions
 
@@ -316,21 +316,54 @@ Its docs say how it differs from `engines_running` (`engine_status`), once step 
 |---|---|---|
 | 2a (**done**) | `Livery`, `liveries`, the check in `init_flight` and `update_flight` (AI and incursion aircraft too), the two new `FlightError` variants, `AircraftSpec` `#[non_exhaustive]` | Unit: livery sorting and index bounds with made-up names; the JSON for `Name` and `Index`. |
 | 2b (**done**) | `RealAt`, the three weight fields, `start_with_running_engines`; the refusals are two new `FlightError` variants, `NeedsField` and `ConflictingFields`. `SlungLoad`'s docs (moved up from 2c) | Unit: each key's JSON, the refusals (CG without a total, both slung forms, negative or non-finite numbers). |
-| 2c | Docs: `SlungLoad` (aircraft setup, the weight cap), discrepancy 21 row by row, `PROGRESS.md`, CHANGELOG (Unreleased, with the breaking change). ex15: replace the probe menu with items for the typed keys. The TODO item for the AI aircraft crash. The in-sim checklist below. | The full check suite. |
+| 2c (**done**) | Docs: `SlungLoad` (aircraft setup, the weight cap), discrepancy 21 row by row, `PROGRESS.md`, CHANGELOG (Unreleased, with the breaking change). ex15: replace the probe menu with items for the typed keys. The TODO item for the AI aircraft crash. The in-sim checklist below. | The full check suite. |
 
 ### In-sim checklist (part 2, run after chunk 2c)
 
-1. **Livery order:** on a scratch copy of the C172 with extra livery folders (`Alpha`, `beta`, `10_test`, and one empty folder), list them with `liveries` and start each index. Does the listed order match what X-Plane loads?
-2. **The check:** delete a livery folder after listing, then start the last index. It's refused with `LiveryIndex`, and the flight carries on.
-   - Does an AI aircraft take `livery_index` too? The probe only tried the user's aircraft.
-3. **`RealAt`:** `rwx_time_source` follows `SimClock` and `RealWorld`.
-4. **`start_with_running_engines` against `engines_running`:** on a runway start and a ground start, compare the two keys, each `true` and `false`.
-5. **The payload total and CG offset:** total only; total with −0.3 and +0.3 (as W4 and W5).
-6. **The slung weight:** on the prepared S-76, `slung_weight_kg` alone gives the cube. Both slung forms together are refused before reaching X-Plane.
+**Intended behaviour:**
+
+- `liveries` lists an aircraft's livery folders in the order X-Plane numbers them, and each index starts the livery listed for it.
+- An index past the last folder is refused before X-Plane sees it (`FlightError::LiveryIndex`), even when a folder was deleted after the listing. The current flight carries on.
+- `RealAt` sets real weather's clock; the payload total and CG offset and the slung weight behave as the probe saw; sending a slung weight and a slung load object together is refused (`ConflictingFields`).
+- Unknown: whether the listed order holds for capitals, digits and an empty folder (`liveries` sorts by byte, so `10_test`, `Alpha`, `beta`); whether an AI aircraft takes a livery index; how `start_with_running_engines` differs from `engines_running`.
+
+**Setup:**
+
+- Install the example: `cargo xtask install ex15_planes --global`.
+- **AI aircraft set to 0** in the Flight Configuration screen (the crash in run 2), except in step L6.
+- For the livery steps: copy the `Cessna 172 SP` folder to `Aircraft/Scratch/C172 livery test/` and add four folders to its `liveries` folder: `Alpha` and `beta` (copies of an existing livery), `10_test` (a copy too), and `empty` (nothing in it). Fly the copy.
+- For the slung load steps: the S-76 with the slung load set up in Plane Maker (round 4).
+- Everything is under **Plugins → Planes Example → Undocumented flight keys**. Each item logs `planes: state: …` to `Log.txt`; **Log the datarefs again** logs it later.
+
+| Done | Step | Action | Expected result |
+|---|---|---|---|
+| [ ] | L1 | **Liveries → List this aircraft's liveries** | The log lists `1: 10_test`, `2: Alpha`, … with every folder, including `empty`. |
+| [ ] | L2 | **New flight: the next livery index**, repeatedly, until it comes back to 0. After each, **Log the datarefs again** | Each flight shows the livery listed for its index (`livery_path` in the state line). Note any index where X-Plane loads a different livery, and what it does with `empty`. |
+| [ ] | L3 | Delete the `beta` folder in Finder, then **New flight: the last listed livery index** | Refused: `planes: failed: livery 4 doesn't exist; the aircraft has liveries 0 to 3` (or the numbers for this copy; `LiveryIndex`). No new flight; the current one carries on. |
+| [ ] | L4 | **List this aircraft's liveries** again, then **New flight: the last listed livery index** | The list no longer has `beta`; the flight starts with the last folder's livery. |
+| [ ] | L5 | Put `beta` back (so the copy matches L1 again) | — |
+| [ ] | L6 | Set AI aircraft to 1, then **AI aircraft: add this aircraft, livery index 1**, and look at the AI aircraft | Accepted. Note whether the AI aircraft wears livery 1 (`10_test`) or the default. Set AI aircraft back to 0. |
+| [ ] | T1 | **Real weather and engines → Real weather: real world** | Accepted; `rwx_time_source 0`. |
+| [ ] | T2 | **Real weather: sim clock** | Accepted; `rwx_time_source 1`. |
+| [ ] | E1 | **Runway: start_with_running_engines on**; after a few seconds, **Log the datarefs again** | Engines running (`ENGN_running [1, …]`). |
+| [ ] | E2 | **Runway: start_with_running_engines off**, then log again | Engines off. |
+| [ ] | E3 | **Runway: engines_running on**, then log again | Engines running. Note any difference from E1 (e.g. avionics, fuel pump, mixture). |
+| [ ] | E4 | **Runway: engines_running off**, then log again | Engines off. Note any difference from E2. |
+| [ ] | E5 | **Ground: start_with_running_engines on**, then log again | Engines running. |
+| [ ] | E6 | **Ground: start_with_running_engines off**, then log again | Engines off. |
+| [ ] | E7 | **Ground: engines_running on**, then log again | Engines running? Note any difference from E5. |
+| [ ] | E8 | **Ground: engines_running off**, then log again | Engines off. Note any difference from E6. |
+| [ ] | W1 | **Weight → Payload: 150 kg total** | Accepted; the JSON has no `payload_weight_in_kilograms`; the stations add up to about 150 kg. Note `cgz_ref_to_default`. |
+| [ ] | W2 | **Payload: 150 kg total, CG 0.3 m forward** | `cgz_ref_to_default` lower than W1 (the probe saw 0.111). |
+| [ ] | W3 | **Payload: 150 kg total, CG 0.3 m aft** | Higher than W1 (the probe saw 0.185). |
+| [ ] | S1 | Fly the prepared S-76. **Slung load: 50 kg, weight only**, then look under it from outside | Accepted; a red and white checkered cube hangs on the cable; `m_jettison` 50. |
+| [ ] | S2 | **Slung load: weight and object (refused)** | Refused before X-Plane sees it: `planes: invalid update: weight.slung_weight_kg can't be used with weight.slung_load` (`ConflictingFields`). The cube from S1 stays. |
+
+**If it fails, capture:** `Log.txt` (the `planes:` lines, and X-Plane's own lines just after a refused flight), a screenshot of the aircraft or the cube, and for L2 a listing of the `liveries` folder (`ls -la`).
 
 ### Then
 
-Remove the probe, archive this plan, and merge `research/flight-json-keys` into `dev`. Release 0.2.0 by `RELEASING.md`.
+Archive this plan (the probe is already gone, replaced in chunk 2c), and merge `research/flight-json-keys` into `dev`. Release 0.2.0 by `RELEASING.md`.
 
 ## Not in this plan
 

@@ -6,9 +6,25 @@ The crates are pre-1.0: a breaking change raises the minor version (0.1 → 0.2)
 
 ## Unreleased
 
+### Breaking
+
+- **`AircraftSpec::livery` is an `Option<Livery>`** (was `Option<String>`): `Livery::Name` for a folder name, as before, or `Livery::Index` for X-Plane's livery number. `with_livery` still takes a name; `with_livery_index` is new. `AircraftSpec` is now `#[non_exhaustive]`, so it's built with `AircraftSpec::new`.
+- **`FlightError` is `#[non_exhaustive]`**, so a `match` on it needs a `_` arm, and later variants won't be breaking. New variants: `LiveryIndex`, `Liveries`, `NeedsField` and `ConflictingFields`.
+
 ### Added
 
 - **Compressed sounds:** `PcmSound::from_mp3`, `from_ogg` (Ogg Vorbis) and `from_flac`, behind the new `mp3`, `ogg` and `flac` features (off by default). They decode with [symphonia](https://crates.io/crates/symphonia) 0.6, pure Rust under MPL-2.0, and each feature builds only its own decoder. Each function reads one format only, mono or stereo; anything else is `SoundError::BadFormat`. MP3 and Ogg encoder padding is trimmed, so sounds start on time.
+- **Flight keys X-Plane reads but Laminar's page doesn't list** (checked in X-Plane 12.4.4, plan 36):
+  - **Livery by number:** `Livery::Index` (`livery_index`), and `liveries(aircraft_path)`, which lists an aircraft's livery folders in X-Plane's order. `init_flight` and `update_flight` check each index against the folders when the flight is sent, and refuse one past the end (`FlightError::LiveryIndex`); X-Plane would quietly use the default livery.
+  - **Real weather's clock:** `FlightWeather::RealAt(RealWeatherClock::SimClock | RealWorld)` (`time_source`).
+  - **Payload as one total:** `FlightWeight::payload_total_kg` and `payload_cg_offset_m` (`legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters`). With a total, the station list may be empty.
+  - **Slung load by weight only:** `FlightWeight::slung_weight_kg` (`slung_weight_in_kilograms`); X-Plane hangs its own checkered cube.
+  - **`Flight::start_with_running_engines`**, for a new flight.
+- `ex15_planes` has an **Undocumented flight keys** submenu that tries each of them.
+
+### Changed
+
+- **`SlungLoad`'s docs** say the aircraft needs a slung load set up in Plane Maker (otherwise nothing appears), and that X-Plane caps the weight at the aircraft's maximum without an error.
 
 ## 0.1.0 - 2026-12-15
 

@@ -268,7 +268,22 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 Where the page is right: failure names are the short ones (`fuel_water`; the dataref-style `rel_fuel_water` is silently ignored); `clear_incursion` needs no aircraft; real weather works both as `"weather": "use_real_weather"` and as `{"use_real_weather": true}`; `ai_aircraft` and `weapons` work in an update (a Sidewinder appeared on the F-14).
 
-The executable (found with `strings`) also reads keys the page doesn't list: `livery_index`, `start_with_running_engines`, `legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters`, `slung_weight_in_kilograms`, and real weather's `time_source` (`sim_clock` / `real_world`). Not tried; in [TODO](TODO.md).
+The executable (found with `strings`) also reads keys the page doesn't list. [Plan 36](sub-plans/36-undocumented-flight-keys.md) tried each, with the same method (2026-12-16 and 17):
+
+| Key (not on the page) | What X-Plane does |
+|---|---|
+| aircraft `livery_index` | **Works:** 0 is the default livery, then the `liveries` folders in alphabetical order. An index past the end **quietly gives the default** livery, with no error. Given with `livery`, the index wins. |
+| real weather `time_source` | **Works**, in the object form `{"use_real_weather": true, "time_source": …}`: `sim_clock` and `real_world` set `rwx_time_source` (1 and 0). Any other value is refused. |
+| `start_with_running_engines` | **Works at the top level of a new flight** (runway and ground starts). Ignored inside `runway_start` or `lle_ground_start`, and in an update. |
+| `weight.legacy_payload_weight_in_kilograms` | **Works**, spread over the stations, and overrides `payload_weight_in_kilograms`. **It works without the payload array**, although X-Plane's own error message for a missing array says the array is required. |
+| `weight.legacy_cg_offset_in_meters` | **Works** with a payload total: −0.3 moved `cgz_ref_to_default` to 0.111 m, +0.3 to 0.185 m (positive is aft, but the CG moves less than the offset). |
+| `weight.slung_weight_in_kilograms` | **Works**, but only on an aircraft with a slung load set up in Plane Maker: X-Plane hangs its own red and white checkered cube of that weight, sized from it (0.29 m at 50 kg). |
+| `slung_load_obj_path` (in `weight` or at the top level) | **No visible effect.** |
+
+Two findings about keys that are on the page:
+
+- **`slung_load` needs the aircraft set up for it.** On an aircraft without a slung load in Plane Maker (the C172; the S-76 as it ships) the documented `slung_load` is accepted and nothing appears: its maximum weight is 0. With one set up (jettisonable load, SLUNG, an attach point and a cable length), the object hangs on the cable. The page doesn't say so.
+- **The slung weight is capped silently:** 200 kg on an S-76 set up for 200 lb gave `m_jettison` 90.7 kg, with no error.
 
 **Found by:** [plan 28](sub-plans/archive/28-flight-description.md), the `ex15_planes` probe, runs 1–4, and its in-sim checklist (2026-12-13). Plan 14's in-sim run probably hit the first row: its "New flight: in the air near KSEA" left no line in `Log.txt`.
 

@@ -748,7 +748,7 @@ See [Notes on Drawing](#notes-on-drawing).
 | Status | Function/Symbol Name | Notes |
 | --- | --- | --- |
 | ✅ | XPLMInitResult | `InitResult` (`raw_enum!`); `InitFlightError` |
-| ✅ | XPLMInitFlight | `init_flight(&Flight)`: typed description of every section of Laminar's format but the formation aircraft (X-Plane 12.4.4 ignores it), checked, serialized to the JSON X-Plane reads; `init_flight_json(&str)` passes JSON as it is |
+| ✅ | XPLMInitFlight | `init_flight(&Flight)`: typed description of every section of Laminar's format but the formation aircraft (X-Plane 12.4.4 ignores it), plus the undocumented keys that work (`Livery::Index`, `RealAt`, the payload total and CG offset, the slung weight, `start_with_running_engines`), checked, serialized to the JSON X-Plane reads; a livery index is checked against the aircraft's livery folders (`liveries`) when the flight is sent; `init_flight_json(&str)` passes JSON as it is |
 | ✅ | XPLMUpdateFlight | `update_flight(&FlightUpdate)`; `update_flight_json(&str)` |
 | ✅ | XPLMSetUsersAircraft | `set_users_aircraft(&Path)` (full path) |
 | ✅ | XPLMPlaceUserAtAirport | `place_user_at_airport` |

@@ -29,7 +29,24 @@
 //!   `Incursion`).
 //! - **Weather: storm here**: custom weather at the aircraft (a cumulonimbus layer, low pressure,
 //!   gusty turbulent wind). **Update flight: real weather** puts the weather back.
-//! - **Slung load: a wheel chock**: X-Plane's `chock_large.obj`, hung under the aircraft.
+//! - **Slung load: a wheel chock**: X-Plane's `chock_large.obj`, hung under the aircraft. Only an
+//!   aircraft with a slung load set up in Plane Maker carries one (none of the default aircraft
+//!   tried had it; see `SlungLoad`), and X-Plane caps the weight at that aircraft's maximum.
+//!
+//! **Planes Example → Undocumented flight keys** sends the keys X-Plane reads but Laminar's format
+//! page doesn't list, then logs the datarefs that show their effect (**Log the datarefs again**
+//! logs them later, e.g. once the engines have spooled):
+//!
+//! - **Liveries**: list this aircraft's livery folders with their indexes (`liveries`), then start
+//!   a flight with each index in turn, or with the last listed index. Delete a folder after
+//!   listing and the last index is refused (`FlightError::LiveryIndex`). **AI aircraft: add this
+//!   aircraft, livery index 1**.
+//! - **Real weather and engines**: real weather for the sim's clock or the real world's time; new
+//!   flights on a runway and on the ground with `start_with_running_engines` or `engines_running`,
+//!   each on and off, to compare them.
+//! - **Weight**: the payload as one 150 kg total, with the CG moved 0.3 m forward or aft; a slung
+//!   load given as a weight only (X-Plane hangs a red and white checkered cube); and a weight with
+//!   an object as well, which is refused (`FlightError::ConflictingFields`).
 //!
 //! X-Plane's messages are logged as they arrive (`planes: X-Plane says PlaneLoaded(1)`, …). Loading
 //! an aircraft makes X-Plane send them during the call, while the menu handler is still running;
@@ -174,12 +191,15 @@ pub struct PlanesExample {
     /// from 0.
     description_menu: Option<Menu>,
     description_items: Vec<(MenuItemIndex, DescriptionAction)>,
-    /// TEMPORARY (plan 36 probe): the Probe submenu and its group submenus, kept alive while the
-    /// plugin runs; and each item's group letter (`-` for the Probe submenu itself), its index in
-    /// that menu, and what it does. Each menu numbers its items from 0, so the group tells them
-    /// apart.
-    probe_menus: Vec<Menu>,
-    probe_items: Vec<(char, MenuItemIndex, probe::Item)>,
+    /// The Undocumented flight keys submenu and its own submenus, kept alive while the plugin
+    /// runs (each submenu before the menu it hangs from, so they're dropped in that order); and
+    /// each item's group letter (`-` for the Undocumented flight keys submenu itself), its index
+    /// in that menu, and what it does. Each menu numbers its items from 0, so the group tells
+    /// them apart.
+    keys_menus: Vec<Menu>,
+    keys_items: Vec<(char, MenuItemIndex, keys::Item)>,
+    /// What the last livery listing found.
+    livery_cursor: keys::LiveryCursor,
 }
 
 impl PlanesExample {
@@ -190,21 +210,23 @@ impl PlanesExample {
             access: None,
             description_menu: None,
             description_items: Vec::new(),
-            probe_menus: Vec::new(),
-            probe_items: Vec::new(),
+            keys_menus: Vec::new(),
+            keys_items: Vec::new(),
+            livery_cursor: keys::LiveryCursor::default(),
         }
     }
 
-    /// TEMPORARY (plan 36 probe): the handler for group `GROUP`'s submenu (`-` is the Probe
-    /// submenu itself).
-    fn on_probe_item<const GROUP: char>(&mut self, item: Option<MenuItemIndex>) {
+    /// The handler for group `GROUP`'s submenu (`-` is the Undocumented flight keys submenu
+    /// itself). One function serves every group: the letter picks its items.
+    fn on_keys_item<const GROUP: char>(&mut self, item: Option<MenuItemIndex>) {
         let found = self
-            .probe_items
+            .keys_items
             .iter()
             .find(|&&(group, index, _)| group == GROUP && Some(index) == item)
             .map(|&(_, _, found)| found);
         if let Some(found) = found {
-            probe::run(found);
+            log!("planes: {found:?}\n");
+            keys::run(found, &mut self.livery_cursor);
         }
     }
 
@@ -343,57 +365,59 @@ impl PlanesExample {
         }
         menu.append_separator();
         self.add_description_menu(&mut menu);
-        self.add_probe_menu(&mut menu);
+        self.add_keys_menu(&mut menu);
         self.menu = Some(menu);
     }
 
-    /// TEMPORARY (plan 36 probe): add the Probe submenu to `menu`: **Log state again**, then a
-    /// submenu per probe group (the probes whose IDs start with that letter), so no menu runs off
-    /// the screen.
-    fn add_probe_menu(&mut self, menu: &mut Menu) {
-        /// Each group's letter, title, and its submenu's handler.
+    /// Add the Undocumented flight keys submenu to `menu`: **Log the datarefs again**, then a
+    /// submenu per topic, so no menu runs off the screen.
+    fn add_keys_menu(&mut self, menu: &mut Menu) {
         type Handler = fn(&mut PlanesExample, Option<MenuItemIndex>);
-        const GROUPS: [(char, &str, Handler); 5] = [
-            ('L', "L: livery_index", PlanesExample::on_probe_item::<'L'>),
+        type Items = &'static [(&'static str, keys::Item)];
+        /// Each submenu's group letter, title, handler and items.
+        const GROUPS: [(char, &str, Handler, Items); 3] = [
             (
-                'T',
-                "T: real weather time_source",
-                PlanesExample::on_probe_item::<'T'>,
+                'L',
+                "Liveries",
+                PlanesExample::on_keys_item::<'L'>,
+                keys::LIVERY_MENU,
             ),
             (
                 'E',
-                "E: start_with_running_engines",
-                PlanesExample::on_probe_item::<'E'>,
+                "Real weather and engines",
+                PlanesExample::on_keys_item::<'E'>,
+                keys::WEATHER_ENGINES_MENU,
             ),
             (
                 'W',
-                "W: legacy payload and CG",
-                PlanesExample::on_probe_item::<'W'>,
+                "Weight",
+                PlanesExample::on_keys_item::<'W'>,
+                keys::WEIGHT_MENU,
             ),
-            ('S', "S: slung load", PlanesExample::on_probe_item::<'S'>),
         ];
-        let Some(mut probe_menu) = submenu_of(menu, "Probe (plan 36)", Self::on_probe_item::<'-'>)
+        let Some(mut keys_menu) =
+            submenu_of(menu, "Undocumented flight keys", Self::on_keys_item::<'-'>)
         else {
             return;
         };
-        match probe_menu.append_item("Log state again") {
-            Ok(index) => self.probe_items.push(('-', index, probe::Item::LogState)),
-            Err(err) => log!("planes: could not add \"Log state again\": {err}\n"),
+        match keys_menu.append_item("Log the datarefs again") {
+            Ok(index) => self.keys_items.push(('-', index, keys::Item::LogState)),
+            Err(err) => log!("planes: could not add \"Log the datarefs again\": {err}\n"),
         }
-        probe_menu.append_separator();
-        for (group, title, handler) in GROUPS {
-            let Some(mut submenu) = submenu_of(&mut probe_menu, title, handler) else {
+        keys_menu.append_separator();
+        for (group, title, handler, items) in GROUPS {
+            let Some(mut submenu) = submenu_of(&mut keys_menu, title, handler) else {
                 continue;
             };
-            for (name, item) in probe::items(group) {
+            for &(name, item) in items {
                 match submenu.append_item(name) {
-                    Ok(index) => self.probe_items.push((group, index, item)),
+                    Ok(index) => self.keys_items.push((group, index, item)),
                     Err(err) => log!("planes: could not add {name:?}: {err}\n"),
                 }
             }
-            self.probe_menus.push(submenu);
+            self.keys_menus.push(submenu);
         }
-        self.probe_menus.push(probe_menu);
+        self.keys_menus.push(keys_menu);
     }
 
     /// Add the Flight description submenu to `menu`.
@@ -428,7 +452,7 @@ impl PlanesExample {
     }
 }
 
-/// TEMPORARY (plan 36 probe): append `title` to `menu` and make it a submenu with `handler`.
+/// Append `title` to `menu` and make it a submenu with `handler`.
 /// Logs and returns `None` on failure.
 fn submenu_of(
     menu: &mut Menu,
@@ -571,6 +595,19 @@ fn update(update: &FlightUpdate) {
     log_err(update_flight(update));
 }
 
+/// X-Plane's large wheel chock, for the slung load items: relative to the X-Plane folder, like
+/// the aircraft paths.
+const CHOCK: &str = "Resources/default scenery/sim objects/chocks/chock_large.obj";
+
+/// The first nine entries of a weight array dataref (payload stations or fuel tanks; X-Plane has
+/// nine of each), for a `FlightWeight` that keeps the current values. Empty if it can't be read.
+fn weight_array(name: &str) -> Vec<f64> {
+    DataRefFloatArray::find(name).map_or_else(
+        |_| Vec::new(),
+        |dataref| dataref.get(0, 9).into_iter().map(f64::from).collect(),
+    )
+}
+
 impl Plugin for PlanesExample {
     fn plugin_start(&mut self) {
         self.create_menu();
@@ -578,7 +615,8 @@ impl Plugin for PlanesExample {
 
     fn plugin_stop(&mut self) {
         self.access = None;
-        // The submenu before the menu it hangs from.
+        // Submenus before the menu they hang from.
+        self.keys_menus.clear();
         self.description_menu = None;
         self.menu = None;
     }
@@ -616,7 +654,9 @@ impl Plugin for PlanesExample {
 mod description {
     use xplm_oxide::prelude::*;
 
-    use super::{DescriptionAction, IncursionStep, log_err, read_double, this_aircraft};
+    use super::{
+        CHOCK, DescriptionAction, IncursionStep, log_err, read_double, this_aircraft, weight_array,
+    };
 
     pub fn run(action: DescriptionAction) {
         match action {
@@ -639,7 +679,7 @@ mod description {
 
     /// Send an update with the fields `set` sets. `FlightUpdate` is `#[non_exhaustive]` (it gains
     /// fields as the format grows), so it's built from `default()`, then changed.
-    fn send_with(set: impl FnOnce(&mut FlightUpdate)) {
+    pub fn send_with(set: impl FnOnce(&mut FlightUpdate)) {
         let mut update = FlightUpdate::default();
         set(&mut update);
         send(&update);
@@ -755,21 +795,11 @@ mod description {
     /// Hang X-Plane's large wheel chock under the aircraft, keeping the current payload and fuel
     /// (X-Plane needs both lists with any weight change).
     fn slung_load() {
-        let nine = |name: &str| {
-            DataRefFloatArray::find(name).map_or_else(
-                |_| Vec::new(),
-                |dataref| dataref.get(0, 9).into_iter().map(f64::from).collect(),
-            )
-        };
         let mut weight = FlightWeight::new(
-            nine("sim/flightmodel/weight/m_stations"),
-            nine("sim/flightmodel/weight/m_fuel"),
+            weight_array("sim/flightmodel/weight/m_stations"),
+            weight_array("sim/flightmodel/weight/m_fuel"),
         );
-        // Relative to the X-Plane folder, like the aircraft paths.
-        weight.slung_load = Some(SlungLoad::new(
-            "Resources/default scenery/sim objects/chocks/chock_large.obj",
-            200.0,
-        ));
+        weight.slung_load = Some(SlungLoad::new(CHOCK, 200.0));
         send_with(|update| {
             update.weight = Some(weight);
         });
@@ -794,127 +824,319 @@ mod description {
     }
 }
 
-/// TEMPORARY (plan 36): sends hand-written flight JSON with the keys X-Plane reads but Laminar's
-/// page doesn't list, and logs X-Plane's answer and the datarefs that show whether a key did
-/// anything (X-Plane silently ignores keys it doesn't know). Removed after the in-sim run.
-mod probe {
-    use serde_json::{Value, json};
+/// The Undocumented flight keys submenus: the keys X-Plane 12.4.4 reads but Laminar's format page
+/// doesn't list, sent through the typed `Flight` and `FlightUpdate` fields. Each item logs its
+/// JSON, X-Plane's answer, and then the datarefs that show whether the key did anything.
+mod keys {
     use xplm_oxide::prelude::*;
 
-    /// A Probe submenu item: one probe, or logging the datarefs again.
-    #[derive(Debug, Clone, Copy)]
+    use super::{CHOCK, description, start_flight, this_aircraft, weight_array};
+
+    /// An item in one of the submenus.
+    #[derive(Debug, Clone, Copy, PartialEq)]
     pub enum Item {
-        Probe(usize),
+        /// Log the datarefs again (some change a moment after the call, e.g. engines spooling).
         LogState,
+        ListLiveries,
+        NextLivery,
+        LastListedLivery,
+        AiWithLivery,
+        RealWeather(RealWeatherClock),
+        /// A new flight with one engine key set.
+        Engines {
+            start: Start,
+            key: EngineKey,
+            on: bool,
+        },
+        /// The payload as one total, with this CG offset in metres (positive is aft).
+        PayloadTotal {
+            cg_offset_m: Option<f64>,
+        },
+        SlungWeight,
+        BothSlungForms,
     }
 
-    /// Whether a probe starts a new flight or changes the current one.
-    #[derive(Clone, Copy)]
-    enum Call {
-        Init,
-        Update,
+    /// Where an engine key's new flight starts.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Start {
+        Runway,
+        Ground,
     }
 
-    /// One probe: its menu name (starting with its ID from plan 36, which the log repeats), the
-    /// call, and its JSON.
-    struct Probe {
-        name: &'static str,
-        call: Call,
-        body: fn() -> Value,
+    /// The two keys that start a flight with the engines running or not.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum EngineKey {
+        /// `Flight::start_with_running_engines`, the undocumented one.
+        StartWithRunningEngines,
+        /// `Flight::engines_running`, the documented one.
+        EnginesRunning,
     }
 
-    /// Laminar's Cessna 172 SP, relative to the X-Plane folder. Its liveries (in its `liveries/`
-    /// folder) are `full_white`, `old_style`, `scratches`, `waves` and `xplane10`.
-    const C172: &str = "Aircraft/Laminar Research/Cessna 172 SP/Cessna_172SP.acf";
-    /// Laminar's Sikorsky S-76, a helicopter, for the slung load probes (round 2 showed the C172
-    /// takes the load's object but doesn't hang it).
-    const S76: &str = "Aircraft/Laminar Research/Sikorsky S-76/S-76C.acf";
-    /// X-Plane's large wheel chock, the slung load `ex15` already uses.
-    const CHOCK: &str = "Resources/default scenery/sim objects/chocks/chock_large.obj";
-
-    // One probe per line reads as a table; rustfmt would spread each over five lines.
-    #[rustfmt::skip]
-    const PROBES: &[Probe] = &[
-        Probe { name: "L1 init: C172 on 16L, livery_index 1", call: Call::Init, body: || runway(&json!({"path": C172, "livery_index": 1}), &[]) },
-        Probe { name: "L2 init: C172 on 16L, livery_index 99", call: Call::Init, body: || runway(&json!({"path": C172, "livery_index": 99}), &[]) },
-        Probe { name: "L3 init: C172 on 16L, livery waves + livery_index 1", call: Call::Init, body: || runway(&json!({"path": C172, "livery": "waves", "livery_index": 1}), &[]) },
-        Probe { name: "T1 update: real weather, time_source sim_clock", call: Call::Update, body: || json!({"weather": {"use_real_weather": true, "time_source": "sim_clock"}}) },
-        Probe { name: "T2 update: real weather, time_source real_world", call: Call::Update, body: || json!({"weather": {"use_real_weather": true, "time_source": "real_world"}}) },
-        Probe { name: "T3 update: real weather, time_source tomorrow (invalid)", call: Call::Update, body: || json!({"weather": {"use_real_weather": true, "time_source": "tomorrow"}}) },
-        Probe { name: "E0 init: C172 on 16L, no engine keys (control)", call: Call::Init, body: || runway(&json!({"path": C172}), &[]) },
-        Probe { name: "E1 init: C172 on 16L, top-level start_with_running_engines false", call: Call::Init, body: || runway(&json!({"path": C172}), &[("start_with_running_engines", json!(false))]) },
-        Probe { name: "E2 init: C172 on 16L, runway_start.start_with_running_engines false", call: Call::Init, body: || json!({"aircraft": {"path": C172}, "runway_start": {"airport_id": "KSEA", "runway": "16L", "start_with_running_engines": false}}) },
-        Probe { name: "E3 init: C172 on the ground at 16L (lle), no engine keys (control)", call: Call::Init, body: || ground(&[], &[]) },
-        Probe { name: "E4 init: C172 on the ground (lle), top-level start_with_running_engines true", call: Call::Init, body: || ground(&[("start_with_running_engines", json!(true))], &[]) },
-        Probe { name: "E5 init: C172 on the ground (lle), lle_ground_start.start_with_running_engines true", call: Call::Init, body: || ground(&[], &[("start_with_running_engines", json!(true))]) },
-        Probe { name: "E6 update: top-level start_with_running_engines false", call: Call::Update, body: || json!({"start_with_running_engines": false}) },
-        Probe { name: "W1 update: weight, fuel + legacy payload 150 kg, CG 0.1 m (no payload array)", call: Call::Update, body: || weight(false, &[("legacy_payload_weight_in_kilograms", 150.0), ("legacy_cg_offset_in_meters", 0.1)]) },
-        Probe { name: "W2 update: weight, both arrays + legacy payload 150 kg, CG 0.1 m", call: Call::Update, body: || weight(true, &[("legacy_payload_weight_in_kilograms", 150.0), ("legacy_cg_offset_in_meters", 0.1)]) },
-        Probe { name: "W3 update: weight, fuel + legacy payload 120 kg only (no CG)", call: Call::Update, body: || weight(false, &[("legacy_payload_weight_in_kilograms", 120.0)]) },
-        Probe { name: "S1 update: weight, both arrays + flat slung_load_obj_path, slung_weight 200 kg", call: Call::Update, body: || with(weight(true, &[("slung_weight_in_kilograms", 200.0)]), &["weight"], "slung_load_obj_path", json!(CHOCK)) },
-        Probe { name: "S2 update: weight, both arrays + slung_load {path_to_obj, slung_weight 200 kg}", call: Call::Update, body: || with(weight(true, &[]), &["weight"], "slung_load", json!({"path_to_obj": CHOCK, "slung_weight_in_kilograms": 200.0})) },
-        Probe { name: "S3 update: top-level slung_load_obj_path + slung_weight 200 kg", call: Call::Update, body: || json!({"slung_load_obj_path": CHOCK, "slung_weight_in_kilograms": 200.0}) },
-        // Round 2 (after the first run): controls and the questions it left open.
-        Probe { name: "L4 init: C172 on 16L, livery waves only (control for the name)", call: Call::Init, body: || runway(&json!({"path": C172, "livery": "waves"}), &[]) },
-        Probe { name: "L5 init: C172 on 16L, livery_index 2", call: Call::Init, body: || runway(&json!({"path": C172, "livery_index": 2}), &[]) },
-        Probe { name: "T4 update: real weather, time_source sim_clock (after T2's 0)", call: Call::Update, body: || json!({"weather": {"use_real_weather": true, "time_source": "sim_clock"}}) },
-        Probe { name: "E7 init: C172 on the ground (lle), top-level start_with_running_engines false", call: Call::Init, body: || ground(&[("start_with_running_engines", json!(false))], &[]) },
-        Probe { name: "W4 update: weight, fuel + legacy payload 150 kg, CG -0.3 m", call: Call::Update, body: || weight(false, &[("legacy_payload_weight_in_kilograms", 150.0), ("legacy_cg_offset_in_meters", -0.3)]) },
-        Probe { name: "W5 update: weight, fuel + legacy payload 150 kg, CG +0.3 m", call: Call::Update, body: || weight(false, &[("legacy_payload_weight_in_kilograms", 150.0), ("legacy_cg_offset_in_meters", 0.3)]) },
-        Probe { name: "S0 update: documented slung_load {path_to_obj, weight_in_kilograms 200} (control)", call: Call::Update, body: || with(weight(true, &[]), &["weight"], "slung_load", json!({"path_to_obj": CHOCK, "weight_in_kilograms": 200.0})) },
-        Probe { name: "S4 update: after S0, weight arrays + slung_weight 50 kg (changes the load's weight?)", call: Call::Update, body: || weight(true, &[("slung_weight_in_kilograms", 50.0)]) },
-        // Round 3: the slung load probes again, on a helicopter.
-        Probe { name: "S5 init: S-76 helicopter on 16L (then rerun S0, S4, S1, S3)", call: Call::Init, body: || runway(&json!({"path": S76}), &[]) },
+    /// The Liveries submenu.
+    pub const LIVERY_MENU: &[(&str, Item)] = &[
+        ("List this aircraft's liveries", Item::ListLiveries),
+        ("New flight: the next livery index", Item::NextLivery),
+        (
+            "New flight: the last listed livery index",
+            Item::LastListedLivery,
+        ),
+        (
+            "AI aircraft: add this aircraft, livery index 1",
+            Item::AiWithLivery,
+        ),
     ];
 
-    /// Group `group`'s submenu: the probes whose IDs start with that letter.
-    pub fn items(group: char) -> Vec<(&'static str, Item)> {
-        PROBES
-            .iter()
-            .enumerate()
-            .filter(|(_, probe)| probe.name.starts_with(group))
-            .map(|(index, probe)| (probe.name, Item::Probe(index)))
-            .collect()
+    /// The Real weather and engines submenu: each engine key on and off, on a runway and on the
+    /// ground, to compare the two keys.
+    pub const WEATHER_ENGINES_MENU: &[(&str, Item)] = &[
+        (
+            "Real weather: sim clock",
+            Item::RealWeather(RealWeatherClock::SimClock),
+        ),
+        (
+            "Real weather: real world",
+            Item::RealWeather(RealWeatherClock::RealWorld),
+        ),
+        (
+            "Runway: start_with_running_engines on",
+            engines(Start::Runway, EngineKey::StartWithRunningEngines, true),
+        ),
+        (
+            "Runway: start_with_running_engines off",
+            engines(Start::Runway, EngineKey::StartWithRunningEngines, false),
+        ),
+        (
+            "Runway: engines_running on",
+            engines(Start::Runway, EngineKey::EnginesRunning, true),
+        ),
+        (
+            "Runway: engines_running off",
+            engines(Start::Runway, EngineKey::EnginesRunning, false),
+        ),
+        (
+            "Ground: start_with_running_engines on",
+            engines(Start::Ground, EngineKey::StartWithRunningEngines, true),
+        ),
+        (
+            "Ground: start_with_running_engines off",
+            engines(Start::Ground, EngineKey::StartWithRunningEngines, false),
+        ),
+        (
+            "Ground: engines_running on",
+            engines(Start::Ground, EngineKey::EnginesRunning, true),
+        ),
+        (
+            "Ground: engines_running off",
+            engines(Start::Ground, EngineKey::EnginesRunning, false),
+        ),
+    ];
+
+    /// The Weight submenu. The CG offsets are the ones the plan 36 probe tried.
+    pub const WEIGHT_MENU: &[(&str, Item)] = &[
+        (
+            "Payload: 150 kg total",
+            Item::PayloadTotal { cg_offset_m: None },
+        ),
+        (
+            "Payload: 150 kg total, CG 0.3 m forward",
+            Item::PayloadTotal {
+                cg_offset_m: Some(-0.3),
+            },
+        ),
+        (
+            "Payload: 150 kg total, CG 0.3 m aft",
+            Item::PayloadTotal {
+                cg_offset_m: Some(0.3),
+            },
+        ),
+        ("Slung load: 50 kg, weight only", Item::SlungWeight),
+        (
+            "Slung load: weight and object (refused)",
+            Item::BothSlungForms,
+        ),
+    ];
+
+    /// The payload total the Weight items send, in kilograms.
+    const PAYLOAD_TOTAL_KG: f64 = 150.0;
+    /// The slung weight the slung load items send, in kilograms: under the 90.7 kg (200 lb) the
+    /// probe's S-76 was set up for, so X-Plane doesn't cap it.
+    const SLUNG_WEIGHT_KG: f64 = 50.0;
+
+    const fn engines(start: Start, key: EngineKey, on: bool) -> Item {
+        Item::Engines { start, key, on }
     }
 
-    /// Run a submenu item.
-    pub fn run(item: Item) {
+    /// What List this aircraft's liveries found, for the two items that start a flight with a
+    /// livery index.
+    #[derive(Debug, Default)]
+    pub struct LiveryCursor {
+        /// How many livery folders the last listing found; `None` before the first listing.
+        listed: Option<u32>,
+        /// The index the next "the next livery index" flight uses.
+        next: u32,
+    }
+
+    pub fn run(item: Item, cursor: &mut LiveryCursor) {
         match item {
-            Item::Probe(index) => send(index),
-            Item::LogState => log_state(),
-        }
-    }
-
-    /// Send probe `index`, then log X-Plane's result and the datarefs.
-    fn send(index: usize) {
-        let Some(probe) = PROBES.get(index) else {
-            return;
-        };
-        let json = (probe.body)().to_string();
-        log!("planes: probe {}\nplanes: probe json {json}\n", probe.name);
-        let result = match probe.call {
-            Call::Init => init_flight_json(&json),
-            Call::Update => update_flight_json(&json),
-        };
-        match result {
-            Ok(()) => log!("planes: probe result: accepted\n"),
-            Err(err) => log!("planes: probe result: {err}\n"),
+            Item::LogState => {}
+            Item::ListLiveries => list_liveries(cursor),
+            Item::NextLivery => next_livery(cursor),
+            Item::LastListedLivery => {
+                // The last folder's index is the folder count (index 0 is the default livery).
+                // If a folder was deleted since the listing, this index is past the end now.
+                if let Some(count) = listed(cursor) {
+                    livery_flight(count);
+                }
+            }
+            Item::AiWithLivery => ai_with_livery(),
+            Item::RealWeather(clock) => description::send_with(|update| {
+                update.weather = Some(FlightWeather::RealAt(clock));
+            }),
+            Item::Engines { start, key, on } => engines_flight(start, key, on),
+            Item::PayloadTotal { cg_offset_m } => payload_total(cg_offset_m),
+            Item::SlungWeight => slung_weight(false),
+            Item::BothSlungForms => slung_weight(true),
         }
         log_state();
+    }
+
+    /// Log this aircraft's livery folders with their indexes, and remember how many there are.
+    fn list_liveries(cursor: &mut LiveryCursor) {
+        let Some(aircraft) = this_aircraft() else {
+            log!("planes: couldn't describe this aircraft\n");
+            return;
+        };
+        match liveries(&aircraft.path) {
+            Ok(names) => {
+                log!(
+                    "planes: {} livery folders; index 0 is the default livery\n",
+                    names.len()
+                );
+                for (index, name) in (1..).zip(&names) {
+                    log!("planes:   {index}: {name}\n");
+                }
+                cursor.listed = u32::try_from(names.len()).ok();
+                cursor.next = 0;
+            }
+            Err(err) => log!("planes: couldn't list the liveries: {err}\n"),
+        }
+    }
+
+    /// The folder count from the last listing, or a log line asking for one.
+    fn listed(cursor: &LiveryCursor) -> Option<u32> {
+        if cursor.listed.is_none() {
+            log!("planes: list this aircraft's liveries first\n");
+        }
+        cursor.listed
+    }
+
+    /// Start a flight with the next livery index: 0 (the default), then each folder, then 0
+    /// again.
+    fn next_livery(cursor: &mut LiveryCursor) {
+        let Some(count) = listed(cursor) else {
+            return;
+        };
+        let index = cursor.next;
+        cursor.next = if index >= count {
+            0
+        } else {
+            index.saturating_add(1)
+        };
+        livery_flight(index);
+    }
+
+    /// This aircraft on KSEA 16L with livery `index`. An index past the last folder is refused
+    /// before X-Plane sees it (X-Plane would quietly use the default livery).
+    fn livery_flight(index: u32) {
+        log!("planes: livery index {index}\n");
+        let flight = super::runway_start().map(|mut flight| {
+            flight.aircraft = flight.aircraft.with_livery_index(index);
+            flight
+        });
+        start_flight(flight);
+    }
+
+    /// Add this aircraft as an AI aircraft with livery index 1, to see whether AI aircraft take
+    /// an index too (the probe only tried the user's aircraft). Look at it to check.
+    fn ai_with_livery() {
+        let Some(aircraft) = this_aircraft() else {
+            log!("planes: couldn't describe this aircraft\n");
+            return;
+        };
+        description::send_with(|update| {
+            update.ai_aircraft = vec![AiAircraft::new(
+                aircraft.with_livery_index(1),
+                AiMission::CombatRed,
+            )];
+        });
+        super::log_aircraft();
+    }
+
+    /// A new flight in this aircraft with only one engine key set.
+    fn engines_flight(start: Start, key: EngineKey, on: bool) {
+        let Some(aircraft) = this_aircraft() else {
+            log!("planes: couldn't describe this aircraft\n");
+            return;
+        };
+        let start = match start {
+            Start::Runway => FlightStart::Runway {
+                airport_id: "KSEA".to_owned(),
+                runway: "16L".to_owned(),
+                approach: RunwayApproach::Threshold,
+            },
+            // Beside the start of KSEA 16L, facing down the runway.
+            Start::Ground => FlightStart::GroundLatLon {
+                latitude: 47.4637,
+                longitude: -122.3080,
+                heading_true: 163.0,
+            },
+        };
+        let mut flight = Flight::new(aircraft, start);
+        match key {
+            EngineKey::StartWithRunningEngines => flight.start_with_running_engines = Some(on),
+            EngineKey::EnginesRunning => flight.engines_running = Some(on),
+        }
+        start_flight(Some(flight));
+    }
+
+    /// The payload as one total (X-Plane spreads it over the stations), keeping the fuel.
+    fn payload_total(cg_offset_m: Option<f64>) {
+        let mut weight =
+            FlightWeight::new(Vec::new(), weight_array("sim/flightmodel/weight/m_fuel"));
+        weight.payload_total_kg = Some(PAYLOAD_TOTAL_KG);
+        weight.payload_cg_offset_m = cg_offset_m;
+        description::send_with(|update| {
+            update.weight = Some(weight);
+        });
+    }
+
+    /// The slung load as a weight only (X-Plane hangs its checkered cube), keeping the payload
+    /// and fuel. With `with_object`, a slung load object too, which is refused before X-Plane
+    /// sees it.
+    fn slung_weight(with_object: bool) {
+        let mut weight = FlightWeight::new(
+            weight_array("sim/flightmodel/weight/m_stations"),
+            weight_array("sim/flightmodel/weight/m_fuel"),
+        );
+        weight.slung_weight_kg = Some(SLUNG_WEIGHT_KG);
+        if with_object {
+            weight.slung_load = Some(SlungLoad::new(CHOCK, SLUNG_WEIGHT_KG));
+        }
+        description::send_with(|update| {
+            update.weight = Some(weight);
+        });
     }
 
     /// Log the datarefs that show each key's effect.
     fn log_state() {
         log!(
-            "planes: probe state: livery_index {:?}, livery_path {:?}, rwx_time_source {:?} \
-             (0 real world, 1 sim clock), weather_source {:?}, ENGN_running[0..2] {:?}, \
-             m_fixed {:?}, m_stations[0..4] {:?}, cgz_ref_to_default {:?}, m_jettison {:?}, \
-             acf_jett_is_slung {:?}, slung_load_max_xyz {:?}, jett_len {:?}, \
-             sling_hook_force {:?}\n",
+            "planes: state: livery_index {:?}, livery_path {:?}, rwx_time_source {:?} \
+             (0 real world, 1 sim clock), ENGN_running[0..2] {:?}, m_fixed {:?}, \
+             m_stations[0..4] {:?}, cgz_ref_to_default {:?}, m_jettison {:?}, \
+             slung_load_max_xyz {:?}\n",
             int("sim/aircraft/view/acf_livery_index"),
             text("sim/aircraft/view/acf_livery_path"),
             int("sim/weather/region/rwx_time_source"),
-            int("sim/weather/region/weather_source"),
             DataRefIntArray::find("sim/flightmodel/engine/ENGN_running")
                 .ok()
                 .map(|dataref| dataref.get(0, 2)),
@@ -922,10 +1144,7 @@ mod probe {
             floats("sim/flightmodel/weight/m_stations", 4),
             float("sim/flightmodel/misc/cgz_ref_to_default"),
             float("sim/flightmodel/weight/m_jettison"),
-            int("sim/aircraft/overflow/acf_jett_is_slung"),
             floats("sim/flightmodel/misc/slung_load_max_xyz", 3),
-            float("sim/flightmodel/misc/jett_len"),
-            float("sim/flightmodel/misc/sling_hook_force"),
         );
     }
 
@@ -952,72 +1171,5 @@ mod probe {
             .position(|&byte| byte == 0)
             .unwrap_or(bytes.len());
         Some(String::from_utf8_lossy(bytes.get(..end)?).into_owned())
-    }
-
-    /// `value` with `key` set to `entry` inside the object at `path` (a list of keys from the
-    /// top). Only objects get keys; anything else is left as it is (indexing would panic).
-    fn with(mut value: Value, path: &[&str], key: &str, entry: Value) -> Value {
-        let mut object = value.as_object_mut();
-        for step in path {
-            object = object
-                .and_then(|map| map.get_mut(*step))
-                .and_then(Value::as_object_mut);
-        }
-        if let Some(map) = object {
-            let _previous = map.insert(key.to_owned(), entry);
-        }
-        value
-    }
-
-    /// `aircraft` at the start of KSEA 16L, with `top_level` keys added to the flight.
-    fn runway(aircraft: &Value, top_level: &[(&str, Value)]) -> Value {
-        let flight = json!({
-            "aircraft": aircraft,
-            "runway_start": {"airport_id": "KSEA", "runway": "16L"},
-        });
-        top_level.iter().fold(flight, |flight, (key, entry)| {
-            with(flight, &[], key, entry.clone())
-        })
-    }
-
-    /// The C172 on the ground near the start of KSEA 16L (an `lle_ground_start`, which usually
-    /// starts cold), with `top_level` keys added to the flight and `in_start` keys to the start.
-    fn ground(top_level: &[(&str, Value)], in_start: &[(&str, Value)]) -> Value {
-        let start = json!({"latitude": 47.4637, "longitude": -122.3080, "heading_true": 163.0});
-        let start = in_start.iter().fold(start, |start, (key, entry)| {
-            with(start, &[], key, entry.clone())
-        });
-        let flight = json!({"aircraft": {"path": C172}, "lle_ground_start": start});
-        top_level.iter().fold(flight, |flight, (key, entry)| {
-            with(flight, &[], key, entry.clone())
-        })
-    }
-
-    /// The current fuel (and payload, if `with_payload`) arrays as a `weight` update, with each
-    /// `(key, number)` added to it.
-    fn weight(with_payload: bool, extra: &[(&str, f64)]) -> Value {
-        let mut weight =
-            json!({"fueltank_weight_in_kilograms": nine("sim/flightmodel/weight/m_fuel")});
-        if with_payload {
-            weight = with(
-                weight,
-                &[],
-                "payload_weight_in_kilograms",
-                nine("sim/flightmodel/weight/m_stations"),
-            );
-        }
-        let weight = extra.iter().fold(weight, |weight, &(key, number)| {
-            with(weight, &[], key, json!(number))
-        });
-        json!({"weight": weight})
-    }
-
-    /// All nine entries of a weight array, as JSON numbers.
-    fn nine(name: &str) -> Value {
-        let values: Vec<f64> = DataRefFloatArray::find(name).map_or_else(
-            |_| Vec::new(),
-            |dataref| dataref.get(0, 9).into_iter().map(f64::from).collect(),
-        );
-        json!(values)
     }
 }
