@@ -1,13 +1,13 @@
 # Undocumented flight JSON keys
 
-Find out what the flight JSON keys that X-Plane 12.4.4 reads, but Laminar's page doesn't list, actually do. Then decide which to type in `Flight` / `FlightUpdate`. TODO item: "Undocumented flight JSON keys" ([SDK discrepancy 21](../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree); the keys were first noted in [plan 28](archive/28-flight-description.md), decision 3).
+Find out what the flight JSON keys that X-Plane 12.4.4 reads, but Laminar's page doesn't list, actually do. Then decide which to type in `Flight` / `FlightUpdate`. TODO item: "Undocumented flight JSON keys" ([SDK discrepancy 21](../../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree); the keys were first noted in [plan 28](28-flight-description.md), decision 3).
 
-**Status: chunk 1 done (four in-sim rounds, 2026-12-16 and 17); part 2 built 2026-12-17, waiting for its in-sim checklist.**
+**Status: done 2026-12-17.** Chunk 1 (four in-sim probe rounds) and part 2 (the types, and its in-sim checklist) are finished; merged into `dev` and archived. Goes out in 0.2.0.
 
 | Chunk | Status |
 |---|---|
 | 1. In-sim probe | Done: four rounds (results below). The probe submenu was replaced in chunk 2c by `ex15`'s **Undocumented flight keys** submenu, which uses the typed fields |
-| 2. Types for the keys that work (after a decision) | Part 2 below: built 2026-12-17; waiting for its in-sim checklist |
+| 2. Types for the keys that work (after a decision) | Done 2026-12-17: part 2 below, in-sim checklist run the same day |
 
 ## What the binary says (2026-12-16)
 
@@ -25,7 +25,7 @@ These come from `strings` on X-Plane 12.4.4-r2's Mac executable. The parser's ke
 
 ## Chunk 1: in-sim probe
 
-The same method as [plan 28's probe](archive/28-flight-description.md#chunk-1-probe-run):
+The same method as [plan 28's probe](28-flight-description.md#chunk-1-probe-run):
 - A temporary **Probe** submenu in `ex15_planes` sends hand-written JSON through `init_flight_json` / `update_flight_json`.
 - For each probe it logs `planes: probe <name>`, the JSON, X-Plane's result, and a state line with the datarefs above.
 - X-Plane silently ignores keys it doesn't know, so only the datarefs show whether a key did anything.
@@ -176,7 +176,7 @@ The crash before this run didn't come back with AI aircraft off, which supports 
 
 ### Round 4 checklist
 
-**Why run 3 showed nothing:** the S-76's file had a slung load point (`_jett_is_slung 1`), but its jettisonable load, attach point and cable length were all 0. Before this round, the human set them in Plane Maker (**Weight & Balance → Weight/Bal**): jettisonable load 200 lb, attach point long 15.00 ft, lat 0.00 ft, vert −2.50 ft, and a cable length of 20.00 ft. A `diff` against Plane Maker's backup (`S-76C.acf~`) shows the keys (`_m_jett`, `_jett_xyz`, `_slung_len`), recorded in [plan 37](37-acf-format.md) on `dev`.
+**Why run 3 showed nothing:** the S-76's file had a slung load point (`_jett_is_slung 1`), but its jettisonable load, attach point and cable length were all 0. Before this round, the human set them in Plane Maker (**Weight & Balance → Weight/Bal**): jettisonable load 200 lb, attach point long 15.00 ft, lat 0.00 ft, vert −2.50 ft, and a cable length of 20.00 ft. A `diff` against Plane Maker's backup (`S-76C.acf~`) shows the keys (`_m_jett`, `_jett_xyz`, `_slung_len`), recorded in [plan 37](../37-acf-format.md) on `dev`.
 
 1. **Intended behaviour:**
    - The documented `slung_load` (S0) hangs a chock on a 20 ft (6.1 m) cable under the S-76.
@@ -229,7 +229,7 @@ The crash before this run didn't come back with AI aircraft off, which supports 
 
 ## Part 2: types (decided 2026-12-17)
 
-**Status:** approved 2026-12-17. Chunks 2a, 2b and 2c done (2026-12-17); waiting for the in-sim checklist below. `FlightError` is `#[non_exhaustive]` too (decided 2026-12-17), so later variants aren't breaking.
+**Status:** done 2026-12-17. Chunks 2a, 2b and 2c built, and the in-sim checklist run (results below). `FlightError` is `#[non_exhaustive]` too (decided 2026-12-17), so later variants aren't breaking.
 
 ### Decisions
 
@@ -363,7 +363,7 @@ Its docs say how it differs from `engines_running` (`engine_status`), once step 
 
 ### Part 2 run results (2026-12-17)
 
-From `Log.txt` (X-Plane 12.4.4-r2, a C172 G1000 copy with livery folders `10_test`, `alpha`, `beta` and `empty`; then the prepared S-76). No crash. The human's own notes are still to come (L6 and the engine comparisons need them).
+From `Log.txt` (X-Plane 12.4.4-r2, a C172 G1000 copy with livery folders `10_test`, `alpha`, `beta` and `empty`; then the prepared S-76). No crash. The human's observations are included.
 
 | Step | Result |
 |---|---|
@@ -371,10 +371,10 @@ From `Log.txt` (X-Plane 12.4.4-r2, a C172 G1000 copy with livery folders `10_tes
 | L2 | **Partly run:** only index 0 was started (the default livery, `livery_path ""`). The flight X-Plane started with had index 2, `alpha`, matching the listing. |
 | L3 | **Passed.** After deleting `beta`, index 4 was refused: `livery 4 doesn't exist; the aircraft has liveries 0 to 3`. No new flight. |
 | L4 | **Passed.** The new listing had 3 folders; index 3 loaded `liveries/empty/`. **X-Plane counts an empty folder**, as `liveries` does. |
-| L6 | Accepted; AI aircraft 1 loaded the C172 copy. Which livery it wore is in the human's notes. |
+| L6 | **Accepted;** AI aircraft 1 loaded the C172 copy. Which livery it wore wasn't seen, so whether AI aircraft take a livery index is **still unknown**. |
 | T1, T2 | **Passed.** `rwx_time_source` 0 for `real_world`, 1 for `sim_clock`. |
-| E1–E4 | Runway: `start_with_running_engines` and `engines_running` gave the same `ENGN_running` (`[1, 0]` on, `[0, 0]` off), in the first state line and after **Log the datarefs again**. |
-| E5 | **Not in the log** (the ground runs were E6, E7, E8). |
+| E1–E4 | Runway: `start_with_running_engines` and `engines_running` gave the same `ENGN_running` (`[1, 0]` on, `[0, 0]` off), in the first state line and after **Log the datarefs again**. The human saw no difference either. |
+| E5 | **Not in the log** (the ground runs were E6, E7, E8); not rerun (decided 2026-12-17). |
 | E6–E8 | Ground: the same as the runway; both keys agree. |
 | W1 | **Passed.** No payload array in the JSON; `m_fixed` 150; stations [37.9, 34.0, 27.8, 31.7]; CG 0.111. |
 | W2 | **Not as expected:** −0.3 m gave exactly W1's stations and CG. So in round 2, W4's 0.111 was simply the no-offset value. Maybe the payload is already as far forward as the stations allow. Docs corrected (`payload_cg_offset_m`, discrepancy 21). |
@@ -386,7 +386,9 @@ Also from the log: X-Plane warns that `sim/flightmodel/misc/cgz_ref_to_default` 
 
 ### Then
 
-Archive this plan (the probe is already gone, replaced in chunk 2c), and merge `research/flight-json-keys` into `dev`. Release 0.2.0 by `RELEASING.md`.
+Archive this plan (the probe is already gone, replaced in chunk 2c), and merge `research/flight-json-keys` into `dev` (done 2026-12-17). Release 0.2.0 by `RELEASING.md`.
+
+Not rerun (decided 2026-12-17): E5, L2's full cycle through every index, a capitalised livery folder, an AI aircraft's livery, and taking a slung load off.
 
 ## Notes for the book
 

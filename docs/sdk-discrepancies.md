@@ -268,7 +268,7 @@ All observations are on X-Plane 12.4.4 on macOS (Apple Silicon) unless an entry 
 
 Where the page is right: failure names are the short ones (`fuel_water`; the dataref-style `rel_fuel_water` is silently ignored); `clear_incursion` needs no aircraft; real weather works both as `"weather": "use_real_weather"` and as `{"use_real_weather": true}`; `ai_aircraft` and `weapons` work in an update (a Sidewinder appeared on the F-14).
 
-The executable (found with `strings`) also reads keys the page doesn't list. [Plan 36](sub-plans/36-undocumented-flight-keys.md) tried each, with the same method (2026-12-16 and 17):
+The executable (found with `strings`) also reads keys the page doesn't list. [Plan 36](sub-plans/archive/36-undocumented-flight-keys.md) tried each, with the same method (2026-12-16 and 17):
 
 | Key (not on the page) | What X-Plane does |
 |---|---|
