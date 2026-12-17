@@ -1,0 +1,193 @@
+# Undocumented flight JSON keys
+
+Find out what the flight JSON keys that X-Plane 12.4.4 reads, but Laminar's page doesn't list, actually do. Then decide which to type in `Flight` / `FlightUpdate`. TODO item: "Undocumented flight JSON keys" ([SDK discrepancy 21](../sdk-discrepancies.md#21-the-flight-json-page-and-x-planes-parser-disagree); the keys were first noted in [plan 28](archive/28-flight-description.md), decision 3).
+
+**Status: approved 2026-12-16; chunk 1 built, waiting for its in-sim run.** What to type (chunk 2) is decided after it, from the results.
+
+| Chunk | Status |
+|---|---|
+| 1. In-sim probe | Built 2026-12-16: a temporary **Probe (plan 36)** submenu in `ex15_planes` (19 probes and **Log state again**); waiting for the run |
+| 2. Types for the keys that work (after a decision) | Not started |
+
+## What the binary says (2026-12-16)
+
+These come from `strings` on X-Plane 12.4.4-r2's Mac executable. The parser's key names and error messages are kept as plain strings, roughly in source order, so where a key sits among them hints at which JSON object reads it. These are hypotheses; the probe decides.
+
+| Key | Where it seems to be read | Evidence | How to tell it worked |
+|---|---|---|---|
+| `livery_index` | the aircraft spec, next to `path` and `livery` | It sits between "Failed to parse aircraft_spec: no aircraft file…" and "…livery %s not found for aircraft at path: %s". | `sim/aircraft/view/acf_livery_index` |
+| `time_source` | real weather: `{"use_real_weather": true, "time_source": "sim_clock" \| "real_world"}` | It's spelled out by X-Plane's own errors: "'use_real_weather' must be true, with an optional 'time_source' string" and "Valid options are: 'sim_clock', 'real_world'". There's also an internal `rwx_time_source` type. | `sim/weather/region/rwx_time_source` (0 real time, 1 sim time) |
+| `start_with_running_engines` | the top level, or a start object | It comes after the top-level keys (`engine_status`, `use_system_time`) and before the runway start's `final_distance_in_nautical_miles`. | `sim/flightmodel/engine/ENGN_running[0]` |
+| `legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters` | `weight`, as an alternative to the payload array | They're listed with the weight keys. An assertion string, `std::holds_alternative<weight_spec::payload_array>(weight.current_payload)`, shows the payload is a variant: probably an array, or one total plus a CG offset, as in X-Plane 11. | `sim/flightmodel/weight/m_fixed` (the payload total), `sim/flightmodel/misc/cgz_ref_to_default` (the CG) |
+| `slung_weight_in_kilograms` | `weight`, with `slung_load_obj_path` (also not on the page), as a flat form of `slung_load`; or inside `slung_load` instead of `weight_in_kilograms` | It sits right before "Slung load spec invalid, missing 'path_to_obj' and/or 'weight_in_kilograms'". `slung_load_obj_path` is among the top-level keys. | `sim/flightmodel/weight/m_jettison`, `sim/aircraft/overflow/acf_jett_is_slung`, and seeing the load |
+
+**New:** `slung_load_obj_path` is also undocumented. It's added to the list here and to discrepancy 21.
+
+## Chunk 1: in-sim probe
+
+The same method as [plan 28's probe](archive/28-flight-description.md#chunk-1-probe-run):
+- A temporary **Probe** submenu in `ex15_planes` sends hand-written JSON through `init_flight_json` / `update_flight_json`.
+- For each probe it logs `planes: probe <name>`, the JSON, X-Plane's result, and a state line with the datarefs above.
+- X-Plane silently ignores keys it doesn't know, so only the datarefs show whether a key did anything.
+- The submenu is removed after the run.
+
+Each probe starts from the C172 at KSEA, to keep runs comparable (a ramp start: engines cold, unless a probe says otherwise).
+
+| Probe | JSON (the part that changes) | Question |
+|---|---|---|
+| L1 | `"aircraft": {"path": "<C172>", "livery_index": 1}` | Does it pick a livery by number? (`acf_livery_index` 1) |
+| L2 | `livery_index: 99` | Is a missing index refused ("livery … not found"), or ignored? |
+| L3 | `livery: "<a name>"` and `livery_index: 1` together | Which wins? |
+| T1 | `"weather": {"use_real_weather": true, "time_source": "sim_clock"}` | Is `rwx_time_source` 1? |
+| T2 | the same with `"real_world"` | Is it 0? |
+| T3 | `"time_source": "tomorrow"` | Refused with X-Plane's message? (Confirms the key's place.) |
+| E1 | top-level `"start_with_running_engines": true`, ramp start | Are the engines running? |
+| E2 | the same inside `ramp_start` | Same question, the other place |
+| E3 | `false` on a runway start, if E1 or E2 worked | Does it stop running engines (runway starts usually run)? How does it differ from `engine_status`? |
+| W1 | `weight`: the fuel array, plus `legacy_payload_weight_in_kilograms: 150` and `legacy_cg_offset_in_meters: 0.1`, **without** the payload array | Accepted? `m_fixed` 150, the CG moved by 0.1 m? |
+| W2 | W1 **plus** the payload array | Which wins, or refused? |
+| W3 | `legacy_payload_weight_in_kilograms` without `legacy_cg_offset_in_meters` | Is the CG key optional? |
+| S1 | `weight`: `slung_load_obj_path` + `slung_weight_in_kilograms` (no `slung_load` object) | Does a slung load appear? (`m_jettison`, `acf_jett_is_slung`) |
+| S2 | `slung_load: {"path_to_obj": …, "slung_weight_in_kilograms": 250}` | Or is it a second name inside `slung_load`? |
+| U1 | The working forms above, through `update_flight_json` | Does an update read them too? |
+
+Each probe that's refused gives X-Plane's reason in `Log.txt` just before the result line, as in plan 28.
+
+**As built** (the table above, with controls added):
+- **E0** and **E3** are controls: the same starts without the key, to see X-Plane's default.
+- **E1** and **E2** try `false` on a runway start, which normally starts with the engines running.
+- **E4** and **E5** try `true` on a ground start, which normally starts cold.
+- **E6** tries it in an update.
+- **S3** tries the flat slung load at the top level.
+- The L and E probes load Laminar's C172 (`Aircraft/Laminar Research/Cessna 172 SP/`). The W and S probes keep the current fuel and payload.
+
+### In-sim checklist (chunk 1)
+
+1. **Intended behaviour:** each probe logs `planes: probe <ID> …`, its JSON, `planes: probe result: accepted` (or X-Plane's refusal, with X-Plane's reason on a line just before it), then a `planes: probe state:` line. The state line shows the livery index and path, `rwx_time_source`, `weather_source`, `ENGN_running[0..2]`, `m_fixed`, `m_stations[0..4]`, `cgz_ref_to_default`, `m_jettison`, `acf_jett_is_slung` and `slung_load_max_xyz`. X-Plane never crashes; a refusal is a result, not a failure.
+2. **Setup:**
+   - X-Plane 12.4.4 with Laminar's Cessna 172 SP installed (it comes with X-Plane), any flight to start from.
+   - `cargo xtask install ex15_planes --global`.
+   - The menu is **Plugins → Planes Example → Probe (plan 36)**.
+3. **Steps:** for each row, choose the item, wait until the aircraft has loaded (a few seconds for the init probes), then choose **Log state again**. Glance at the result where the row says so. The log is what's needed, so a row is done when you've run it.
+
+| Done | Step | Action | Expected result |
+|---|---|---|---|
+| [x] | L1 | **L1** | Probably the C172 in livery 1: `livery_index 1`, and its livery path. Glance at the paint. |
+| [x] | L2 | **L2** | Either a refusal ("livery … not found"), or the default livery. |
+| [x] | L3 | **L3** | Shows which wins: the `waves` livery's path, or index 1. |
+| [x] | T1 | **T1**, wait about 10 s, then **Log state again** | `rwx_time_source 1`, `weather_source 1`. |
+| [x] | T2 | **T2**, wait, then **Log state again** | `rwx_time_source 0`. |
+| [x] | T3 | **T3** | Refused, with "unknown real weather 'time_source' 'tomorrow'" just before the result. |
+| [x] | E0 | **E0**, wait for the load, then **Log state again** | The runway default: probably `ENGN_running [1, 0]` (the C172 has one engine). |
+| [x] | E1 | **E1**, wait, **Log state again** | If the top-level key works: `ENGN_running [0, 0]`, the engine off. |
+| [x] | E2 | **E2**, wait, **Log state again** | The same question, with the key inside `runway_start`. |
+| [x] | E3 | **E3**, wait, **Log state again** | The ground-start default: probably the engine off. Check that the aircraft is near the start of 16L, not somewhere odd. (The position is approximate, typed by hand. In the run, the aircraft sat to the right of the threshold markings, off the centreline; that doesn't affect the engine test.) |
+| [x] | E4 | **E4**, wait, **Log state again** | If the top-level key works: the engine running. (Same approximate position as E3: right of the threshold markings in the run.) |
+| [x] | E5 | **E5**, wait, **Log state again** | The same question, with the key inside `lle_ground_start`. (Same approximate position as E3: right of the threshold markings in the run.) |
+| [x] | E6 | **E6** (engine running from E4 or E5, if either worked) | Does an update stop the engine? |
+| [x] | W1 | **W1** | Accepted with `m_fixed` about 150, and `cgz_ref_to_default` moved? Or refused for the missing payload array? |
+| [x] | W2 | **W2** | Accepted or refused; if accepted, which payload won (`m_fixed`, `m_stations`). |
+| [x] | W3 | **W3** | Is the CG key optional? |
+| [x] | S1 | **S1**, then look under the aircraft | A chock hanging below, `m_jettison` 200, `acf_jett_is_slung` 1, `slung_load_max_xyz` non-zero? |
+| [x] | S2 | **S2**, then look | The same question, with `slung_weight_in_kilograms` inside `slung_load`. |
+| [x] | S3 | **S3**, then look | The same, at the top level. |
+
+4. **If it fails, capture:** `Log.txt` (all the `planes:` lines and X-Plane's lines just before each result), and a screenshot of anything odd: the paint, the aircraft's position, the slung load.
+
+### Run 1 results (2026-12-16)
+
+The log's state lines, read probe by probe. An init that keeps the same aircraft returns before the livery has loaded, so a livery change shows on the next state line.
+
+| Key | Result |
+|---|---|
+| `livery_index` | **Works.** L1: index 1 (`full_white`). L2 (99): accepted, no error; the default livery (index 0, empty path). L3 (`livery: "waves"` + `livery_index: 1`): index 1, so the index wins over the name. |
+| `time_source` | **Works.** T2 set `rwx_time_source` from 1 to 0. T1 is inconclusive on its own (it was already 1). T3 was refused: "weather json invalid: unknown real weather 'time_source' 'tomorrow'. Valid options are: 'sim_clock', 'real_world'". |
+| `start_with_running_engines` | **Works at the top level of an init.** E0 (runway, control): running. E1 (top-level `false`): stopped, and still stopped on the log-again. E2 (inside `runway_start`): ignored. E6 (update): ignored. E3 (ground, control) already started running, so E4 and E5 (`true`) say nothing; E7 in round 2 tries `false` on the ground. |
+| `legacy_payload_weight_in_kilograms` | **Works, without the payload array** (X-Plane's error message says both arrays are required). W1: accepted, `m_fixed` 150, spread over the stations. W2 (with the payload array too): the legacy total won, and the stations were spread again. W3: the CG key is optional. |
+| `legacy_cg_offset_in_meters` | **Unclear.** W1 (150 kg, CG 0.1) and W3 (120 kg, no CG) spread the load in exactly the same proportions, so the CG change seen probably came from the payload alone. W4 and W5 in round 2 try −0.3 and +0.3. |
+| `slung_weight_in_kilograms`, `slung_load_obj_path` | S2 was refused: "Slung load spec invalid, missing 'path_to_obj' and/or 'weight_in_kilograms'", so it's not another name inside `slung_load`. S1 (flat in `weight`) and S3 (top level) were accepted with no visible load and no dataref change. It's not yet known whether the C172 takes a slung load at all: round 2's S0 is the control. |
+
+A livery change at 20:40:02 came from X-Plane's Flight Configuration screen (it applied an air start for aircraft 1), not from a probe.
+
+### Round 2 checklist
+
+Run after round 1, with the same setup. The Probe submenu now has **Log state again** at the top, then one submenu per group (L, T, E, W, S); the new items are at the end of each group's submenu.
+
+| Done | Step | Action | Expected result |
+|---|---|---|---|
+| [x] | L4 | **L4**, wait, **Log state again** | Control for the name: the `waves` livery's path. If it isn't, the `livery` name doesn't work either. |
+| [x] | L5 | **L5**, wait, **Log state again** | Index 2, and which livery that is (its path). |
+| [x] | T4 | **T4** (after T2 left it at 0), wait about 10 s, **Log state again** | `rwx_time_source` 1. |
+| [x] | E7 | **E7**, wait, **Log state again** | The engine stopped (`ENGN_running [0, 0]`), so the top-level key works for ground starts too. |
+| [x] | W4 | **W4** | 150 kg; note `cgz_ref_to_default` and `m_stations`. |
+| [x] | W5 | **W5** | 150 kg. If the CG key works, `cgz_ref_to_default` and the stations differ from W4. |
+| [x] | S0 | **S0**, then look under the aircraft from outside | Control: does the C172 take the documented slung load? A chock below, and the datarefs that change. |
+| [x] | S4 | **S4** (after S0), **Log state again** | Does `slung_weight_in_kilograms` change the load's weight (compare with S0's state line)? |
+
+**Run 2, first try (2026-12-16): X-Plane crashed after L4.**
+
+- The startup flight was at LOWS with an AI RV-10 (aircraft 1) on an air start. X-Plane loaded it from the flight configuration, not from this example.
+- L4 moved the user's aircraft to KSEA and was accepted. X-Plane re-created aircraft 1 too.
+- Moments later aircraft 1's flight model failed with "value is nan or inf" (`vx_wrl` in `fm_wind_acf.cpp:729`), followed by a fatal assert.
+- The L4 JSON has no AI section and matches round 1's working probes. The NaN is in an AI aircraft our JSON doesn't mention, so this looks like an X-Plane bug in re-placing AI aircraft on a flight start. It's a candidate for a Laminar report if it reproduces with a plain `runway_start` and no undocumented keys.
+- The crash also logged "An unknown plugin has bypassed XPLM". That line came inside the crash, after the fatal assert. It's probably part of the failure, not its cause, but it's worth checking if the crash comes back with AI aircraft off.
+- **Rerun with AI aircraft set to 0** in the Flight Configuration screen.
+- L4's state line was logged before the livery finished loading (`livery_path ""`), so **Log state again** after each L probe is needed, as the checklist says.
+
+**Run 2 (2026-12-16), with AI aircraft set to 0: no crash.** Read from the state lines (each probe's own line, then its **Log state again** line):
+
+| Key | Result |
+|---|---|
+| `livery` (documented, control) | **Works.** L4 (`waves`): index 4, path `liveries/waves/`. So in L3 the index really did win over a working name. |
+| `livery_index` | **Works,** confirmed. L5 (2): index 2, path `liveries/old_style/`. The index counts the liveries alphabetically from 1, after the default (0): `full_white` 1, `old_style` 2, `scratches` 3, `waves` 4. |
+| `time_source` | **Works,** both ways. T4 (`sim_clock` after T2's `real_world`): `rwx_time_source` went from 0 to 1. |
+| `start_with_running_engines` | **Works at the top level of an init, for ground starts too.** E7 (ground, `false`): `ENGN_running [0, 0]`, where E3 (control) started running. |
+| `legacy_cg_offset_in_meters` | **Works.** W4 (−0.3): `cgz_ref_to_default` 0.111, stations [37.9, 34.0, 27.8, 31.7]. W5 (+0.3): 0.185, stations [16.7, 34.0, 27.8, 11.1]. A positive offset moves the CG aft. It moves less than the offset (0.074 m for 0.6 m), probably because it only shifts the payload between stations. In round 1, W1's 0.1 was too small to see. |
+| `slung_load` (documented, control) | **The C172 doesn't hang it.** S0 was accepted and `slung_load_max_xyz` became the chock's size [0.254, 0.152, 0.102]. But no chock appeared, `m_jettison` stayed 0 and `acf_jett_is_slung` 0. No default aircraft has `_jett_is_slung` set in its `.acf`, so slung loads are probably for helicopters only. |
+| `slung_weight_in_kilograms` | S4 (after S0, without `slung_load`): `slung_load_max_xyz` went back to 0. A `weight` update without `slung_load` seems to remove the load, so S4 couldn't change its weight. Still unknown; round 3 tries a helicopter. |
+
+The crash before this run didn't come back with AI aircraft off, which supports the AI aircraft explanation (one run only).
+
+### Round 3 checklist
+
+1. **Intended behaviour:** on a helicopter the documented slung load hangs below, and the state line shows its weight. Then the same tests as before tell whether `slung_weight_in_kilograms` and `slung_load_obj_path` do anything. The state line now also shows `jett_len` (the cable length) and `sling_hook_force` (the pull on the hook, about 9.8 N per kg once the load is off the ground).
+2. **Setup:** as before, AI aircraft at 0. The aircraft must be set up for a slung load: the default S-76 isn't, so the human added one to it in Plane Maker before this run. A slung load on an aircraft without one is accepted but never hangs (round 2's S0). Reinstall the example first (`cargo xtask install ex15_planes --global`).
+3. **Steps:**
+
+| Done | Step | Action | Expected result |
+|---|---|---|---|
+| [x] | 1 | **S: S5** (loads the S-76 on KSEA 16L), wait for it to load | An S-76 on the runway. |
+| [x] | 2 | **S: S0**, then look under the helicopter from outside | A chock below, on a cable. Note `m_jettison` and `acf_jett_is_slung`. |
+| [x] | 3 | Lift into a hover until the chock is off the ground, **Log state again** | `sling_hook_force` about 2,000 N (200 kg). Skip the hover if it's too hard; say so. |
+| [x] | 4 | **S: S4**, then look | Is the chock still there? If so, does `sling_hook_force` (or `m_jettison`) drop to about 50 kg's worth? |
+| [x] | 5 | Land, **S: S1**, then look | Does a chock appear from the flat keys in `weight`? |
+| [x] | 6 | **S: S3**, then look | The same, from the flat keys at the top level. |
+
+4. **If it fails, capture:** `Log.txt`, and a screenshot from outside showing what's under the helicopter.
+
+**Run 3 (2026-12-16), S-76 with a slung load point added in Plane Maker (`_jett_is_slung 1`; `_m_jett` still 0):**
+
+- S5 loaded it; `acf_jett_is_slung` 1.
+- S0 (twice): accepted, `slung_load_max_xyz` the chock's size, but `m_jettison`, `jett_len` and `sling_hook_force` all 0.
+- S4 (twice): the size went back to 0, as on the C172. S3: no change. S1 and the hover weren't run.
+- **No chock has ever been seen under any aircraft, in any run.** Plan 28's in-sim step 7 only checked `slung_load_max_xyz` ("the chock itself wasn't looked for"). So the documented `slung_load`, which `SlungLoad` wraps, has never been seen working. Until it is, the undocumented slung keys can't be judged.
+
+**Next: a control from X-Plane's own screen.** Set up a slung load on the S-76 in the Flight Configuration screen, check whether it appears, and **Log state again**. Which datarefs change, and to what, shows what a working load looks like. Then compare that with S0.
+
+**Then:** the results go into discrepancy 21, row by row.
+
+## Chunk 2: types (decided after the probe)
+
+Not designed yet. Each key that works raises its own question for the user. The likely candidates:
+- `AircraftSpec::with_livery_index`;
+- a real-weather time source on `FlightWeather::Real`, which would be a breaking change to that variant unless it's a new variant;
+- engines running at the start, if it differs from the existing `engines_running`;
+- the legacy payload-and-CG weight form;
+- the flat slung load, which probably isn't worth typing, since `SlungLoad` already covers it.
+
+**Rule (as in plan 28):** a key only gets a type when the probe shows what it does. A key X-Plane ignores stays out, and the discrepancy entry says so.
+
+## Not in this plan
+
+- Keys that are on the page (plan 28 covered them).
+- The incursion retry (its own TODO item).
