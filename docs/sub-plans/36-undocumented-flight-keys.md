@@ -379,7 +379,7 @@ From `Log.txt` (X-Plane 12.4.4-r2, a C172 G1000 copy with livery folders `10_tes
 | W1 | **Passed.** No payload array in the JSON; `m_fixed` 150; stations [37.9, 34.0, 27.8, 31.7]; CG 0.111. |
 | W2 | **Not as expected:** −0.3 m gave exactly W1's stations and CG. So in round 2, W4's 0.111 was simply the no-offset value. Maybe the payload is already as far forward as the stations allow. Docs corrected (`payload_cg_offset_m`, discrepancy 21). |
 | W3 | **Passed.** +0.3 m: stations [16.7, 34.0, 27.8, 11.1], CG 0.185. |
-| S1 | **Passed.** `m_jettison` 50, `slung_load_max_xyz` 0.294 m. |
+| S1 | **Passed.** `m_jettison` 50, `slung_load_max_xyz` 0.294 m. **The human saw** that the flight had started with the previous run's baggage container still slung, and after S1 the container stayed and the cube appeared as well: **slung loads persist** across new flights and later slung loads. Now in `SlungLoad`'s docs and discrepancy 21. |
 | S2 | **Passed.** Refused before X-Plane saw it (`ConflictingFields`); the cube's datarefs didn't change. |
 
 Also from the log: X-Plane warns that `sim/flightmodel/misc/cgz_ref_to_default` "has been replaced". `ex15` now logs `sim/flightmodel2/misc/cg_offset_z` (which includes the fuel, so its numbers differ from the ones above).
@@ -387,6 +387,15 @@ Also from the log: X-Plane warns that `sim/flightmodel/misc/cgz_ref_to_default` 
 ### Then
 
 Archive this plan (the probe is already gone, replaced in chunk 2c), and merge `research/flight-json-keys` into `dev`. Release 0.2.0 by `RELEASING.md`.
+
+## Notes for the book
+
+- **Undocumented flight keys, now typed** (in 0.2.0): `Livery::Index` with `liveries()` (the folders in alphabetical order; index 0 is the default; an empty folder counts), `FlightWeather::RealAt`, `FlightWeight::payload_total_kg` / `payload_cg_offset_m` / `slung_weight_kg`, `Flight::start_with_running_engines`. Raw JSON (`init_flight_json`) still reaches anything else.
+- **A livery index is checked when the flight is sent**, against the folders on disk then, because X-Plane silently gives the default livery for an index past the end. Deleting a folder between `liveries()` and `init_flight` is caught.
+- **Slung loads:** the aircraft must have one set up in Plane Maker, or nothing hangs; X-Plane caps the weight at that aircraft's maximum without an error; and **a slung load persists**: a new flight started with the previous load still hanging, and a later slung weight added X-Plane's checkered cube while the old load stayed. Tell readers not to expect a new flight to clear it.
+- **The CG offset** only shifts the payload between stations, so it moves the CG much less than asked, and a forward offset may do nothing.
+- `start_with_running_engines` and `engines_running` gave the same engine state in every case tried.
+- Breaking in 0.2.0: `AircraftSpec::livery` is a `Livery`; `AircraftSpec` and `FlightError` are `#[non_exhaustive]`.
 
 ## Not in this plan
 

@@ -261,7 +261,8 @@ pub struct FlightWeight {
     /// A slung load by weight only, kilograms: X-Plane hangs its own red and white checkered
     /// cube, sized from the weight. Not with [`slung_load`](Self::slung_load).
     ///
-    /// The aircraft needs a slung load set up, and X-Plane caps the weight, as for [`SlungLoad`].
+    /// The aircraft needs a slung load set up, X-Plane caps the weight, and a load already
+    /// hanging stays, as for [`SlungLoad`].
     /// Sends `slung_weight_in_kilograms`, a key Laminar's format page doesn't list; X-Plane
     /// 12.4.4 reads it.
     pub slung_weight_kg: Option<f64>,
@@ -303,6 +304,10 @@ impl FlightWeight {
 /// length). Otherwise X-Plane accepts the load and nothing hangs. **X-Plane caps the weight at the
 /// aircraft's maximum jettisonable load, without an error:** in X-Plane 12.4.4, a 200 kg load on
 /// an aircraft with a 200 lb maximum weighed 90.7 kg (plan 36).
+///
+/// **A slung load stays.** In X-Plane 12.4.4 a new flight started with the previous flight's
+/// load still hanging, and a later [`slung_weight_kg`](FlightWeight::slung_weight_kg) hung X-Plane's
+/// cube while that load stayed as well. Taking a load off hasn't been tried yet.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SlungLoad {

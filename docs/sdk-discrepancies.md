@@ -284,6 +284,7 @@ Two findings about keys that are on the page:
 
 - **`slung_load` needs the aircraft set up for it.** On an aircraft without a slung load in Plane Maker (the C172; the S-76 as it ships) the documented `slung_load` is accepted and nothing appears: its maximum weight is 0. With one set up (jettisonable load, SLUNG, an attach point and a cable length), the object hangs on the cable. The page doesn't say so.
 - **The slung weight is capped silently:** 200 kg on an S-76 set up for 200 lb gave `m_jettison` 90.7 kg, with no error.
+- **A slung load outlives its flight:** a new flight started with the previous flight's load (a baggage container) still hanging, and a slung weight sent afterwards hung X-Plane's cube while the container stayed too. The page says nothing about how long a load lasts or how to remove one.
 
 **Found by:** [plan 28](sub-plans/archive/28-flight-description.md), the `ex15_planes` probe, runs 1–4, and its in-sim checklist (2026-12-13). Plan 14's in-sim run probably hit the first row: its "New flight: in the air near KSEA" left no line in `Log.txt`.
 
