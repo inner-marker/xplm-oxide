@@ -227,16 +227,110 @@ The crash before this run didn't come back with AI aircraft off, which supports 
 
 **Then:** the results go into discrepancy 21, row by row.
 
-## Chunk 2: types (decided after the probe)
+## Part 2: types (decided 2026-12-17)
 
-Not designed yet. Each key that works raises its own question for the user. The likely candidates:
-- `AircraftSpec::with_livery_index`;
-- a real-weather time source on `FlightWeather::Real`, which would be a breaking change to that variant unless it's a new variant;
-- engines running at the start, if it differs from the existing `engines_running`;
-- the legacy payload-and-CG weight form;
-- the flat slung load, which probably isn't worth typing, since `SlungLoad` already covers it.
+**Status:** approved 2026-12-17. Chunk 2a done (2026-12-17); 2b and 2c to do.
 
-**Rule (as in plan 28):** a key only gets a type when the probe shows what it does. A key X-Plane ignores stays out, and the discrepancy entry says so.
+### Decisions
+
+| Key | Decision |
+|---|---|
+| `livery_index` | **Typed, as a breaking change:** `livery` becomes an enum (name or index). A helper lists an aircraft's liveries in X-Plane's order, and the index is checked against the livery folders **when the flight is sent**, in case a folder was deleted after the plugin listed them. |
+| `time_source` | **Typed:** a new `FlightWeather` variant (not breaking; the enum is `#[non_exhaustive]`). |
+| `legacy_payload_weight_in_kilograms`, `legacy_cg_offset_in_meters` | **Typed:** optional fields on `FlightWeight` (not breaking). |
+| `start_with_running_engines` | **Typed:** a field on `Flight` (init only). |
+| `slung_weight_in_kilograms` | **Typed:** an optional field on `FlightWeight`. |
+| `slung_load_obj_path` | Not typed: no visible effect. |
+| Release | **0.2.0 after part 2**, with compressed audio, the new keys and the livery enum. `AircraftSpec` becomes `#[non_exhaustive]` in the same break. |
+| The AI aircraft crash | A TODO item: reproduce it with a plain `runway_start`, and report it to Laminar if it repeats. |
+
+### Proposed API (names to confirm)
+
+**Liveries** (breaking):
+
+```rust
+#[non_exhaustive]
+pub struct AircraftSpec {
+    pub path: String,
+    pub livery: Option<Livery>,          // was Option<String>
+}
+impl AircraftSpec {
+    pub fn with_livery(self, name: impl Into<String>) -> Self;   // unchanged: Livery::Name
+    pub fn with_livery_index(self, index: u32) -> Self;          // new: Livery::Index
+}
+
+pub enum Livery {
+    /// A folder name in the aircraft's `liveries` folder.
+    Name(String),
+    /// 0 is the default livery; 1 onwards the folders in X-Plane's order (see `liveries`).
+    Index(u32),
+}
+
+/// The aircraft's livery folder names, in X-Plane's order: entry 0 is index 1.
+pub fn liveries(aircraft_path: &str) -> Result<Vec<String>, LiveryError>;
+```
+
+- **The check when the flight is sent:** `init_flight` reads the livery folders again for each `Livery::Index`, for the user's aircraft and any AI aircraft. An index past the end is refused with a new `FlightError::LiveryIndex { index, count }`; X-Plane would quietly use the default livery instead. A folder that can't be read gives `FlightError::Liveries(String)`.
+- `Flight::to_json` stays pure: it doesn't touch the disk. So the check sits in `init_flight`, and `init_flight_json` (raw JSON) passes the index through unchecked.
+- **The order:** the probe saw alphabetical order (`full_white` 1, `old_style` 2, `waves` 4). Upper case, digits, and folders without textures are still to check in-sim (step 1 below). The sorting rule is a pure function, unit-tested with made-up names.
+
+**Weather** (not breaking):
+
+```rust
+pub enum FlightWeather {
+    Real,
+    /// Real weather, for the sim's clock or the real world's time.
+    RealAt(RealWeatherClock),            // new
+    Scenario(WeatherScenario),
+}
+pub enum RealWeatherClock { SimClock, RealWorld }
+```
+
+`RealAt` sends `{"use_real_weather": true, "time_source": "sim_clock" | "real_world"}`, the object form the probe confirmed. `Real` keeps sending the string.
+
+**Weight** (not breaking; `FlightWeight` is `#[non_exhaustive]`):
+
+```rust
+pub payload_total_kg: Option<f64>,       // legacy_payload_weight_in_kilograms
+pub payload_cg_offset_m: Option<f64>,    // legacy_cg_offset_in_meters; positive moves the CG aft
+pub slung_weight_kg: Option<f64>,        // slung_weight_in_kilograms
+```
+
+- **`payload_total_kg`:** X-Plane spreads it over the stations, and it overrides `payload_kg`. When it's set and `payload_kg` is empty, no payload array is sent.
+- **`payload_cg_offset_m`:** sent only with `payload_total_kg`. On its own it's refused (`FlightError`), because the probe only tried it with a total.
+- **`slung_weight_kg`:** X-Plane draws its own red and white checkered cube, sized from the weight. If it's set together with `slung_load`, it's refused: which one wins hasn't been tested.
+- **Docs:** for both slung fields, the aircraft needs a slung load set up in Plane Maker, and X-Plane caps the weight at the aircraft's maximum without an error.
+- **Checks:** finite, and not negative for the weights.
+
+**Engines** (not breaking; `Flight` is `#[non_exhaustive]`):
+
+```rust
+pub start_with_running_engines: Option<bool>,   // top level of an init only; not on FlightUpdate
+```
+
+Its docs say how it differs from `engines_running` (`engine_status`), once step 4 below has compared them.
+
+### Chunks
+
+| Chunk | What | Tests |
+|---|---|---|
+| 2a (**done**) | `Livery`, `liveries`, the check in `init_flight` and `update_flight` (AI and incursion aircraft too), the two new `FlightError` variants, `AircraftSpec` `#[non_exhaustive]` | Unit: livery sorting and index bounds with made-up names; the JSON for `Name` and `Index`. |
+| 2b | `RealAt`, the three weight fields, `start_with_running_engines` | Unit: each key's JSON, the refusals (CG without a total, both slung forms, negative or non-finite numbers). |
+| 2c | Docs: `SlungLoad` (aircraft setup, the weight cap), discrepancy 21 row by row, `PROGRESS.md`, CHANGELOG (Unreleased, with the breaking change). ex15: replace the probe menu with items for the typed keys. The TODO item for the AI aircraft crash. The in-sim checklist below. | The full check suite. |
+
+### In-sim checklist (part 2, run after chunk 2c)
+
+1. **Livery order:** on a scratch copy of the C172 with extra livery folders (`Alpha`, `beta`, `10_test`, and one empty folder), list them with `liveries` and start each index. Does the listed order match what X-Plane loads?
+2. **The check:** delete a livery folder after listing, then start the last index. It's refused with `LiveryIndex`, and the flight carries on.
+   - Does an AI aircraft take `livery_index` too? The probe only tried the user's aircraft.
+3. **`RealAt`:** `rwx_time_source` follows `SimClock` and `RealWorld`.
+4. **`start_with_running_engines` against `engines_running`:** on a runway start and a ground start, compare the two keys, each `true` and `false`.
+5. **The payload total and CG offset:** total only; total with −0.3 and +0.3 (as W4 and W5).
+6. **The slung weight:** on the prepared S-76, `slung_weight_kg` alone gives the cube. Both slung forms together are refused before reaching X-Plane.
+
+### Then
+
+Remove the probe, archive this plan, and merge `research/flight-json-keys` into `dev`. Release 0.2.0 by `RELEASING.md`.
 
 ## Not in this plan
 

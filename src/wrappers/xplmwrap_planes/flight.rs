@@ -24,18 +24,24 @@
 
 use serde::Serialize;
 
+use super::livery::{Livery, LiveryError};
+
 // ==============================================================
 // Public types
 
 /// An aircraft for a flight: its `.acf` file, and optionally a livery.
+///
+/// Build it with [`AircraftSpec::new`], then [`with_livery`](AircraftSpec::with_livery) or
+/// [`with_livery_index`](AircraftSpec::with_livery_index).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AircraftSpec {
     /// The `.acf` file, **relative to the X-Plane folder**, with `/` separators, e.g.
     /// `"Aircraft/Laminar Research/Cessna 172SP/Cessna_172SP.acf"`. (Unlike `set_users_aircraft`,
     /// which takes a full path.)
     pub path: String,
-    /// A folder name in the aircraft's `liveries` folder; `None` for the default.
-    pub livery: Option<String>,
+    /// The livery, by name or number; `None` for the default.
+    pub livery: Option<Livery>,
 }
 
 impl AircraftSpec {
@@ -48,10 +54,23 @@ impl AircraftSpec {
         }
     }
 
-    /// The same aircraft with a livery.
+    /// The same aircraft with a livery, by its folder name in the aircraft's `liveries` folder.
     #[must_use]
-    pub fn with_livery(mut self, livery: impl Into<String>) -> Self {
-        self.livery = Some(livery.into());
+    pub fn with_livery(mut self, name: impl Into<String>) -> Self {
+        self.livery = Some(Livery::Name(name.into()));
+        self
+    }
+
+    /// The same aircraft with a livery by number: 0 is the default, 1 onwards the folders in the
+    /// order [`liveries`](super::liveries) lists them.
+    ///
+    /// `init_flight` and `update_flight` check the number against the aircraft's livery folders
+    /// when the flight is sent, and refuse one that doesn't exist
+    /// ([`FlightError::LiveryIndex`]); X-Plane itself would quietly use the default livery.
+    /// `livery_index` is a key Laminar's format page doesn't list; X-Plane 12.4.4 reads it.
+    #[must_use]
+    pub fn with_livery_index(mut self, index: u32) -> Self {
+        self.livery = Some(Livery::Index(index));
         self
     }
 }
@@ -824,6 +843,14 @@ impl Flight {
         validate_shared(&self.shared())
     }
 
+    /// Every aircraft in the flight: the user's, then the AI and incursion aircraft. For the
+    /// livery check when the flight is sent.
+    pub(crate) fn aircraft_specs(&self) -> Vec<&AircraftSpec> {
+        let mut specs = vec![&self.aircraft];
+        specs.extend(self.shared().aircraft_specs());
+        specs
+    }
+
     fn shared(&self) -> Shared<'_> {
         Shared {
             weight: self.weight.as_ref(),
@@ -887,6 +914,11 @@ impl FlightUpdate {
         to_json_string(&wire)
     }
 
+    /// The AI and incursion aircraft in the update. For the livery check when it's sent.
+    pub(crate) fn aircraft_specs(&self) -> Vec<&AircraftSpec> {
+        self.shared().aircraft_specs()
+    }
+
     fn shared(&self) -> Shared<'_> {
         Shared {
             weight: self.weight.as_ref(),
@@ -912,6 +944,20 @@ struct Shared<'a> {
     weapons: &'a [Weapon],
     ai_aircraft: &'a [AiAircraft],
     incursion: Option<&'a Incursion>,
+}
+
+impl<'a> Shared<'a> {
+    /// The AI aircraft, then the incursion's aircraft (`Clear` has none).
+    fn aircraft_specs(&self) -> Vec<&'a AircraftSpec> {
+        let ai = self.ai_aircraft.iter().map(|ai| &ai.aircraft);
+        let incursion = self.incursion.and_then(|incursion| match incursion {
+            Incursion::Flight(spec)
+            | Incursion::RunwayArm(spec)
+            | Incursion::RunwayExecute(spec) => Some(spec),
+            Incursion::Clear => None,
+        });
+        ai.chain(incursion).collect()
+    }
 }
 
 /// Why a [`Flight`] or [`FlightUpdate`] was refused before reaching X-Plane.
@@ -944,6 +990,16 @@ pub enum FlightError {
         /// The field, e.g. `"start.airport_id"`.
         field: &'static str,
     },
+    /// A livery number is past the aircraft's last livery folder, checked when the flight is
+    /// sent (`init_flight`, `update_flight`).
+    LiveryIndex {
+        /// The number given.
+        index: u32,
+        /// How many livery folders the aircraft has now (the highest valid number).
+        count: usize,
+    },
+    /// An aircraft's `liveries` folder couldn't be read, to check a livery number.
+    Liveries(LiveryError),
     /// The JSON couldn't be written (shouldn't happen once the checks pass), or JSON given to
     /// `init_flight_json` / `update_flight_json` contains a NUL byte.
     Json(String),
@@ -968,6 +1024,11 @@ impl std::fmt::Display for FlightError {
                 "{field} has {count} entries; it must have {min} to {max}"
             ),
             Self::Empty { field } => write!(f, "{field} is empty"),
+            Self::LiveryIndex { index, count } => write!(
+                f,
+                "livery {index} doesn't exist; the aircraft has liveries 0 to {count}"
+            ),
+            Self::Liveries(err) => write!(f, "{err}"),
             Self::Json(err) => write!(f, "could not write the flight JSON: {err}"),
         }
     }
@@ -1483,13 +1544,22 @@ struct WireAircraft {
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     livery: Option<String>,
+    /// Not on Laminar's page; X-Plane 12.4.4 reads it (plan 36).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    livery_index: Option<u32>,
 }
 
 impl From<&AircraftSpec> for WireAircraft {
     fn from(aircraft: &AircraftSpec) -> Self {
+        let (livery, livery_index) = match &aircraft.livery {
+            None => (None, None),
+            Some(Livery::Name(name)) => (Some(name.clone()), None),
+            Some(Livery::Index(index)) => (None, Some(*index)),
+        };
         Self {
             path: aircraft.path.clone(),
-            livery: aircraft.livery.clone(),
+            livery,
+            livery_index,
         }
     }
 }
@@ -2032,6 +2102,40 @@ mod tests {
                 "ramp_start": { "airport_id": "KPDX", "ramp": "A1" }
             }))
         );
+    }
+
+    #[test]
+    fn livery_by_number_is_written_as_livery_index() {
+        let flight = Flight::new(
+            c172().with_livery_index(2),
+            kbos_22l(RunwayApproach::Threshold),
+        );
+        let json = flight.to_json().map(|json| parsed(&json));
+        assert_eq!(
+            json.map(|json| json["aircraft"].clone()),
+            Ok(json!({
+                "path": "Aircraft/Laminar Research/Cessna 172SP/Cessna_172SP.acf",
+                "livery_index": 2,
+            }))
+        );
+    }
+
+    #[test]
+    fn aircraft_specs_lists_the_user_ai_and_incursion_aircraft() {
+        let ai = AircraftSpec::new("ai.acf").with_livery_index(1);
+        let crossing = AircraftSpec::new("crossing.acf");
+        let mut flight = Flight::new(c172(), kbos_22l(RunwayApproach::Threshold));
+        flight
+            .ai_aircraft
+            .push(AiAircraft::new(ai.clone(), AiMission::Atc));
+        flight.incursion = Some(Incursion::RunwayArm(crossing.clone()));
+        assert_eq!(flight.aircraft_specs(), [&c172(), &ai, &crossing]);
+
+        let update = FlightUpdate {
+            incursion: Some(Incursion::Clear),
+            ..FlightUpdate::default()
+        };
+        assert!(update.aircraft_specs().is_empty());
     }
 
     /// The spec's fuller example: a C172 on KBOS 22L, with weight, engines, local time and a
