@@ -191,15 +191,39 @@ The crash before this run didn't come back with AI aircraft off, which supports 
 
 | Done | Step | Action | Expected result |
 |---|---|---|---|
-| [ ] | 1 | **S: S5**, wait for the S-76 to load, **Log state again** | `jett_len` about 6.1 (20 ft). Note `m_jettison`: 0, or the aircraft's 200 lb already loaded? |
-| [ ] | 2 | **S: S0**, look from outside, **Log state again** | A chock on a cable under the helicopter, or on the ground below it. `m_jettison` 200, or about 90.7 if capped. |
-| [ ] | 3 | Hover until the chock is off the ground, **Log state again** | `sling_hook_force` about 1,960 N (200 kg), or about 890 N if capped. Skip if awkward; say so. |
-| [ ] | 4 | **S: S4**, look, **Log state again** | Is the chock still there? Does `m_jettison` or the hook force change to 50 kg's worth (about 490 N)? |
-| [ ] | 5 | Land, **S: S1**, look, **Log state again** | Does a chock appear from the flat keys in `weight` (`slung_load_obj_path`, `slung_weight_in_kilograms`)? |
-| [ ] | 6 | **S: S3**, look, **Log state again** | The same, from the flat keys at the top level. |
-| [ ] | 7 | Only if S0 showed nothing: open **Flight Configuration**, set a slung load in X-Plane's own weight screen, look, **Log state again** | The control: what a load set X-Plane's own way looks like in the state line. |
+| [x] | 1 | **S: S5**, wait for the S-76 to load, **Log state again** | `jett_len` about 6.1 (20 ft). Note `m_jettison`: 0, or the aircraft's 200 lb already loaded? |
+| [x] | 2 | **S: S0**, look from outside, **Log state again** | A chock on a cable under the helicopter, or on the ground below it. `m_jettison` 200, or about 90.7 if capped. |
+| [x] | 3 | Hover until the chock is off the ground, **Log state again** | `sling_hook_force` about 1,960 N (200 kg), or about 890 N if capped. Skip if awkward; say so. |
+| [x] | 4 | **S: S4**, look, **Log state again** | Is the chock still there? Does `m_jettison` or the hook force change to 50 kg's worth (about 490 N)? |
+| [x] | 5 | Land, **S: S1**, look, **Log state again** | Does a chock appear from the flat keys in `weight` (`slung_load_obj_path`, `slung_weight_in_kilograms`)? |
+| [x] | 6 | **S: S3**, look, **Log state again** | The same, from the flat keys at the top level. |
+| [x] | 7 | Only if S0 showed nothing: open **Flight Configuration**, set a slung load in X-Plane's own weight screen, look, **Log state again** | The control: what a load set X-Plane's own way looks like in the state line. |
 
 4. **If it fails, capture:** `Log.txt`, a screenshot from outside showing what's under the helicopter (or isn't), and which step first looked wrong.
+
+**Run 4 (2026-12-17): the slung load works.** All seven steps run; step 7 too, though S0 had worked.
+
+| Step | State line | Seen |
+|---|---|---|
+| S5 | `jett_len` 6.096 (20 ft, from Plane Maker), `m_jettison` 0 | |
+| S0 | `m_jettison` **90.7185** (exactly 200 lb, the aircraft's maximum, not the 200 kg asked for); `slung_load_max_xyz` the chock's size | **The chock, hanging on its cable.** |
+| S4 | `m_jettison` **50.0**; size a 0.294 m cube | A red and white checkered cube replaced the chock. |
+| S1 | `m_jettison` 90.7185 (200 kg, capped); size a 0.358 m cube | The cube, not the chock. |
+| S3 (twice) | no change | The cube. |
+| 7 (X-Plane's own screen, a cargo box) | size [0.77, 1.622, 0.78] | The cargo box. |
+
+`sling_hook_force` varied from 745 to 2,178 N with the weight unchanged (the load swinging, or resting on the ground), so it can't measure the weight.
+
+| Key | Result |
+|---|---|
+| `slung_load` (documented) | **Works,** on an aircraft set up for it in Plane Maker: jettisonable load SLUNG (`_jett_is_slung`), a non-zero maximum (`_m_jett`), and an attach point and cable length (`_jett_xyz`, `_slung_len`). The weight is **capped at the aircraft's maximum,** with no error. On an aircraft without a slung load point (the C172) it's accepted and nothing hangs. |
+| `slung_weight_in_kilograms` (in `weight`) | **Works:** it sets the load's weight on its own (S4: 50 kg), capped like the documented one. It replaces the object with X-Plane's own red and white checkered cube, sized from the weight at a constant density: 0.294 m at 50 kg and 0.358 m at 90.7 kg, a ratio equal to the cube root of the weight ratio. |
+| `slung_load_obj_path` (in `weight`) | **No visible effect:** S1 kept the cube, sized from the weight, with the same path that works in S0. |
+| Both, at the top level (S3) | **No visible effect.** It's inconclusive for the weight, because S1 had already set the same capped value. |
+
+**This explains rounds 2 and 3:** on the C172 and the unprepared S-76 the aircraft's maximum was 0. The weight was capped to 0, so the S4 cube had size 0, which looked as if the load had been "removed".
+
+**Follow-up for `SlungLoad`** (on `dev`, to decide in chunk 2): its docs should say the aircraft needs a slung load set up in Plane Maker, and that X-Plane caps the weight at the aircraft's maximum without an error. Plan 28's in-sim step only checked the size; this run is the first to see a load hang.
 
 **Then:** the results go into discrepancy 21, row by row.
 
