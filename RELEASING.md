@@ -52,15 +52,7 @@ On `dev`:
 2. **Versions:** as chosen in step 1. Run `cargo build` once, so `Cargo.lock` picks up the new versions.
 3. **The latest plan's in-sim checklist has passed** (see [docs/TODO.md](docs/TODO.md)). Plans that are still open don't block a release, as long as what they changed has been checked in X-Plane.
 4. **All the checks pass** (the list in [AGENTS.md](AGENTS.md#before-saying-a-task-is-done)), plus `cargo deny check`.
-5. **The packages build on their own:**
-
-   ```sh
-   cargo package --workspace --exclude xtask
-   ```
-
-   This builds each crate from the files that would be uploaded, using the local copies of the others, so it works before anything is published. It prints one "ignoring example" warning per example. That's expected: the examples stay in the repository. It changes nothing but `target/package/`.
-
-6. **Commit, push, and merge into `master`:** commit the version and changelog changes on `dev`, push, then open a pull request from `dev` into `master` and merge it. Then switch to `master` and update it:
+5. **Commit, push, and merge into `master`:** commit the version and changelog changes on `dev`, push, then open a pull request from `dev` into `master` and merge it. Then switch to `master` and update it:
 
    ```sh
    git switch master
@@ -69,6 +61,14 @@ On `dev`:
    ```
 
    `git switch` changes the files in your working folder to `master`'s, and `git pull` downloads the merge. Neither changes anything on GitHub. Go back with `git switch dev`.
+
+6. **The packages build on their own,** on `master`:
+
+   ```sh
+   cargo package --workspace --exclude xtask
+   ```
+
+   This builds each crate from the files that would be uploaded, using the local copies of the others, so it works before anything is published. It prints one "ignoring example" warning per example. That's expected: the examples stay in the repository. It changes nothing but `target/package/`. It comes after the commit because cargo refuses uncommitted changes (don't get around that with `--allow-dirty`). If it fails, fix the problem on `dev` and go through step 5 again.
 
 ## 3. Publish
 

@@ -4,6 +4,12 @@ Changes to `xplm-oxide` and `xplm-oxide-macro`, which are released together with
 
 The crates are pre-1.0: a breaking change raises the minor version (0.1 → 0.2), and anything else raises the patch version. How a release is made: [RELEASING.md](RELEASING.md).
 
+## Unreleased
+
+### Fixed
+
+- **Docs:** `Flight::start_with_running_engines` said its difference from `engines_running` was still to be checked; in X-Plane 12.4.4 they behaved the same. `liveries` says exactly which names X-Plane's order was checked for (capitals weren't).
+
 ## 0.2.0 - 2026-12-17
 
 ### Breaking

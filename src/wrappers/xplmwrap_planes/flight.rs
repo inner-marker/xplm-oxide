@@ -851,8 +851,9 @@ pub struct Flight {
     ///
     /// Sends `start_with_running_engines`, a key Laminar's format page doesn't list. X-Plane
     /// 12.4.4 reads it at the top level of a new flight (`false` gave cold engines on a runway
-    /// and a ground start), but ignores it in an update. How it differs from
-    /// [`engines_running`](Self::engines_running) is still to be checked in-sim (plan 36).
+    /// and a ground start), but ignores it in an update. In every case tried (runway and ground
+    /// starts, on and off) it did the same as [`engines_running`](Self::engines_running), in the
+    /// engine datarefs and in what could be seen (plan 36); no reason to prefer it was found.
     pub start_with_running_engines: Option<bool>,
     /// When; `None` for X-Plane's default.
     pub time: Option<FlightTime>,

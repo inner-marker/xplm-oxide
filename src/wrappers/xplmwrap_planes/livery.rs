@@ -51,8 +51,10 @@ impl std::error::Error for LiveryError {}
 /// `aircraft_path` is the `.acf` file relative to the X-Plane folder, as in [`AircraftSpec`].
 /// An aircraft without a `liveries` folder has none (only the default, index 0).
 ///
-/// The order is the folder names sorted alphabetically, which is what X-Plane 12.4.4 was seen to
-/// use; names with capitals or digits are still to be checked in-sim (plan 36).
+/// The order is the folder names sorted by byte value: digits, then capitals, then lower case.
+/// X-Plane 12.4.4 matched it for lower-case names, a name starting with a digit (before the
+/// letters), and an empty folder (which counts). Names with capitals haven't been checked yet: if
+/// X-Plane ignores case when it sorts, their indexes would differ (plan 36).
 ///
 /// # Errors
 ///
