@@ -229,7 +229,7 @@ The crash before this run didn't come back with AI aircraft off, which supports 
 
 ## Part 2: types (decided 2026-12-17)
 
-**Status:** approved 2026-12-17. Chunk 2a done (2026-12-17); 2b and 2c to do.
+**Status:** approved 2026-12-17. Chunks 2a and 2b done (2026-12-17); 2c to do. `FlightError` is `#[non_exhaustive]` too (decided 2026-12-17), so later variants aren't breaking.
 
 ### Decisions
 
@@ -315,7 +315,7 @@ Its docs say how it differs from `engines_running` (`engine_status`), once step 
 | Chunk | What | Tests |
 |---|---|---|
 | 2a (**done**) | `Livery`, `liveries`, the check in `init_flight` and `update_flight` (AI and incursion aircraft too), the two new `FlightError` variants, `AircraftSpec` `#[non_exhaustive]` | Unit: livery sorting and index bounds with made-up names; the JSON for `Name` and `Index`. |
-| 2b | `RealAt`, the three weight fields, `start_with_running_engines` | Unit: each key's JSON, the refusals (CG without a total, both slung forms, negative or non-finite numbers). |
+| 2b (**done**) | `RealAt`, the three weight fields, `start_with_running_engines`; the refusals are two new `FlightError` variants, `NeedsField` and `ConflictingFields`. `SlungLoad`'s docs (moved up from 2c) | Unit: each key's JSON, the refusals (CG without a total, both slung forms, negative or non-finite numbers). |
 | 2c | Docs: `SlungLoad` (aircraft setup, the weight cap), discrepancy 21 row by row, `PROGRESS.md`, CHANGELOG (Unreleased, with the breaking change). ex15: replace the probe menu with items for the typed keys. The TODO item for the AI aircraft crash. The in-sim checklist below. | The full check suite. |
 
 ### In-sim checklist (part 2, run after chunk 2c)
