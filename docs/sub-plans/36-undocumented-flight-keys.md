@@ -337,26 +337,26 @@ Its docs say how it differs from `engines_running` (`engine_status`), once step 
 
 | Done | Step | Action | Expected result |
 |---|---|---|---|
-| [ ] | L1 | **Liveries → List this aircraft's liveries** | The log lists `1: 10_test`, `2: Alpha`, … with every folder, including `empty`. |
-| [ ] | L2 | **New flight: the next livery index**, repeatedly, until it comes back to 0. After each, **Log the datarefs again** | Each flight shows the livery listed for its index (`livery_path` in the state line). Note any index where X-Plane loads a different livery, and what it does with `empty`. |
-| [ ] | L3 | Delete the `beta` folder in Finder, then **New flight: the last listed livery index** | Refused: `planes: failed: livery 4 doesn't exist; the aircraft has liveries 0 to 3` (or the numbers for this copy; `LiveryIndex`). No new flight; the current one carries on. |
-| [ ] | L4 | **List this aircraft's liveries** again, then **New flight: the last listed livery index** | The list no longer has `beta`; the flight starts with the last folder's livery. |
-| [ ] | L5 | Put `beta` back (so the copy matches L1 again) | — |
-| [ ] | L6 | Set AI aircraft to 1, then **AI aircraft: add this aircraft, livery index 1**, and look at the AI aircraft | Accepted. Note whether the AI aircraft wears livery 1 (`10_test`) or the default. Set AI aircraft back to 0. |
-| [ ] | T1 | **Real weather and engines → Real weather: real world** | Accepted; `rwx_time_source 0`. |
-| [ ] | T2 | **Real weather: sim clock** | Accepted; `rwx_time_source 1`. |
-| [ ] | E1 | **Runway: start_with_running_engines on**; after a few seconds, **Log the datarefs again** | Engines running (`ENGN_running [1, …]`). |
-| [ ] | E2 | **Runway: start_with_running_engines off**, then log again | Engines off. |
-| [ ] | E3 | **Runway: engines_running on**, then log again | Engines running. Note any difference from E1 (e.g. avionics, fuel pump, mixture). |
-| [ ] | E4 | **Runway: engines_running off**, then log again | Engines off. Note any difference from E2. |
-| [ ] | E5 | **Ground: start_with_running_engines on**, then log again | Engines running. |
-| [ ] | E6 | **Ground: start_with_running_engines off**, then log again | Engines off. |
-| [ ] | E7 | **Ground: engines_running on**, then log again | Engines running? Note any difference from E5. |
-| [ ] | E8 | **Ground: engines_running off**, then log again | Engines off. Note any difference from E6. |
-| [ ] | W1 | **Weight → Payload: 150 kg total** | Accepted; the JSON has no `payload_weight_in_kilograms`; the stations add up to about 150 kg. Note `cgz_ref_to_default`. |
-| [ ] | W2 | **Payload: 150 kg total, CG 0.3 m forward** | `cgz_ref_to_default` lower than W1 (the probe saw 0.111). |
-| [ ] | W3 | **Payload: 150 kg total, CG 0.3 m aft** | Higher than W1 (the probe saw 0.185). |
-| [ ] | S1 | Fly the prepared S-76. **Slung load: 50 kg, weight only**, then look under it from outside | Accepted; a red and white checkered cube hangs on the cable; `m_jettison` 50. |
+| [x] | L1 | **Liveries → List this aircraft's liveries** | The log lists `1: 10_test`, `2: Alpha`, … with every folder, including `empty`. |
+| [x] | L2 | **New flight: the next livery index**, repeatedly, until it comes back to 0. After each, **Log the datarefs again** | Each flight shows the livery listed for its index (`livery_path` in the state line). Note any index where X-Plane loads a different livery, and what it does with `empty`. |
+| [x] | L3 | Delete the `beta` folder in Finder, then **New flight: the last listed livery index** | Refused: `planes: failed: livery 4 doesn't exist; the aircraft has liveries 0 to 3` (or the numbers for this copy; `LiveryIndex`). No new flight; the current one carries on. |
+| [x] | L4 | **List this aircraft's liveries** again, then **New flight: the last listed livery index** | The list no longer has `beta`; the flight starts with the last folder's livery. |
+| [x] | L5 | Put `beta` back (so the copy matches L1 again) | — |
+| [x] | L6 | Set AI aircraft to 1, then **AI aircraft: add this aircraft, livery index 1**, and look at the AI aircraft | Accepted. Note whether the AI aircraft wears livery 1 (`10_test`) or the default. Set AI aircraft back to 0. |
+| [x] | T1 | **Real weather and engines → Real weather: real world** | Accepted; `rwx_time_source 0`. |
+| [x] | T2 | **Real weather: sim clock** | Accepted; `rwx_time_source 1`. |
+| [x] | E1 | **Runway: start_with_running_engines on**; after a few seconds, **Log the datarefs again** | Engines running (`ENGN_running [1, …]`). |
+| [x] | E2 | **Runway: start_with_running_engines off**, then log again | Engines off. |
+| [x] | E3 | **Runway: engines_running on**, then log again | Engines running. Note any difference from E1 (e.g. avionics, fuel pump, mixture). |
+| [x] | E4 | **Runway: engines_running off**, then log again | Engines off. Note any difference from E2. |
+| [x] | E5 | **Ground: start_with_running_engines on**, then log again | Engines running. |
+| [x] | E6 | **Ground: start_with_running_engines off**, then log again | Engines off. |
+| [x] | E7 | **Ground: engines_running on**, then log again | Engines running? Note any difference from E5. |
+| [x] | E8 | **Ground: engines_running off**, then log again | Engines off. Note any difference from E6. |
+| [x] | W1 | **Weight → Payload: 150 kg total** | Accepted; the JSON has no `payload_weight_in_kilograms`; the stations add up to about 150 kg. Note `cgz_ref_to_default`. |
+| [x] | W2 | **Payload: 150 kg total, CG 0.3 m forward** | `cgz_ref_to_default` lower than W1 (the probe saw 0.111). |
+| [x] | W3 | **Payload: 150 kg total, CG 0.3 m aft** | Higher than W1 (the probe saw 0.185). |
+| [x] | S1 | Fly the prepared S-76. **Slung load: 50 kg, weight only**, then look under it from outside | Accepted; a red and white checkered cube hangs on the cable; `m_jettison` 50. |
 | [ ] | S2 | **Slung load: weight and object (refused)** | Refused before X-Plane sees it: `planes: invalid update: weight.slung_weight_kg can't be used with weight.slung_load` (`ConflictingFields`). The cube from S1 stays. |
 
 **If it fails, capture:** `Log.txt` (the `planes:` lines, and X-Plane's own lines just after a refused flight), a screenshot of the aircraft or the cube, and for L2 a listing of the `liveries` folder (`ls -la`).
@@ -369,3 +369,9 @@ Archive this plan (the probe is already gone, replaced in chunk 2c), and merge `
 
 - Keys that are on the page (plan 28 covered them).
 - The incursion retry (its own TODO item).
+
+
+## Human Notes
+
+- for the last run, I will note that the flight started with the previous baggage container still slung. When I ran S1, the baggage container stayed there and the red and white cube showed up. It looks like the slung objects are persistant. That would be a good thing to note for the docs and especially the book. Note that to pass to the book agents.
+- 
