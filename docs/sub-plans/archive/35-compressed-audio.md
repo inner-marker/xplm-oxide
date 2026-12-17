@@ -1,14 +1,14 @@
 # Compressed audio for `PcmSound`
 
-Load MP3, Ogg Vorbis and FLAC files into a `PcmSound`, next to `PcmSound::from_wav`, each behind its own Cargo feature. Decoding uses [symphonia](https://crates.io/crates/symphonia) 0.6.1. TODO item: "Compressed audio formats for `PcmSound`" (first noted in [plan 16](archive/16-sound.md)).
+Load MP3, Ogg Vorbis and FLAC files into a `PcmSound`, next to `PcmSound::from_wav`, each behind its own Cargo feature. Decoding uses [symphonia](https://crates.io/crates/symphonia) 0.6.1. TODO item: "Compressed audio formats for `PcmSound`" (first noted in [plan 16](16-sound.md)).
 
-**Status: approved 2026-12-16; chunks 1 and 2 done; chunk 3 waits for its in-sim run.**
+**Status: done 2026-12-16. In-sim checklist passed (X-Plane 12.4.4-r2, Mac).**
 
 | Chunk | Status |
 |---|---|
 | 1. Dependency, features and test files | Done 2026-12-16: `symphonia` 0.6.1 (optional, default features off) and the `mp3`, `ogg` and `flac` features; MPL-2.0 allowed in `deny.toml`. New in `Cargo.lock`: the symphonia crates (MPL-2.0), and `bytemuck`, `lazy_static`, `num-complex` and `regex-lite` (all MIT or Apache-2.0); `cargo deny check` passes. The test tones come from `scripts/make_sounds.py` (extended rather than a second script; `thud.wav` and `beep.wav` come out unchanged). `tests/fixtures/sound/` has `tone_mono.wav`, `tone_stereo.wav` (440/660 Hz), `tone_mono.flac` and `tone_6ch.flac` (afconvert). `tone_mono.mp3` (libmp3lame, 64 kbit/s) and `tone_stereo.ogg` came from ffmpeg 9.1 (Homebrew). Homebrew's ffmpeg has no libvorbis, so the Ogg uses ffmpeg's own Vorbis encoder (`-strict experimental`, stereo only); the script says so, and prints an encoder's error instead of a traceback. `ffprobe`: all four are 44.1 kHz, 0.25 s, with the right codec and channel count. The fixtures aren't packaged. All AGENTS.md checks pass, plus clippy with each new feature on its own. |
 | 2. `from_mp3`, `from_ogg`, `from_flac` | Done 2026-12-16: the decoder is a private child module, `src/wrappers/xplmwrap_sound/compressed.rs` (as `xplmwrap_planes/` does), with a local probe and codec registry per format; the three functions call one shared `from_compressed`. Module docs have a "Formats" table and the memory note. 11 unit tests: decoding each format (all three tones come out at exactly 11,025 frames, so MP3 and Ogg padding is trimmed exactly), FLAC equal to its WAV sample for sample, the Ogg channels not swapped, 6 channels refused, wrong formats refused (`from_ogg` also refuses a WAV), a truncated FLAC ("can't read FLAC file (unexpected end of file)") and empty bytes. Clippy and tests pass with each feature alone, with SDK levels off plus `flac`, and plus `mp3,ogg`. |
-| 3. Test bench, example, docs; in-sim checklist | Code and docs done 2026-12-16; **the in-sim checklist is waiting for a run.** Test bench: `load` and `play_to_end` helpers shared with the beep test (renamed `Beep` to `PlaysToEnd`), and 3 new `sound` tests that check each tone's rate, channels and length, then play it audibly. Its `required-features` are now `imgui`, `mp3`, `ogg`, `flac`. `make_sounds.py` copies the three tones into `examples/ex0_testbench_assets/`, and ffmpeg runs bit-exact (`-fflags +bitexact` after `-i`), so re-running doesn't change the committed files: Ogg streams had a random serial number. README feature table and example notes, `PROGRESS.md` note, `docs/testbench.md` sound row, CHANGELOG "Unreleased". `ex17` unchanged. |
+| 3. Test bench, example, docs; in-sim checklist | Done 2026-12-16; in-sim checklist passed the same day. Test bench: `load` and `play_to_end` helpers shared with the beep test (renamed `Beep` to `PlaysToEnd`), and 3 new `sound` tests that check each tone's rate, channels and length, then play it audibly. Its `required-features` are now `imgui`, `mp3`, `ogg`, `flac`. `make_sounds.py` copies the three tones into `examples/ex0_testbench_assets/`, and ffmpeg runs bit-exact (`-fflags +bitexact` after `-i`), so re-running doesn't change the committed files: Ogg streams had a random serial number. README feature table and example notes, `PROGRESS.md` note, `docs/testbench.md` sound row, CHANGELOG "Unreleased". `ex17` unchanged. |
 
 ## Decisions (2026-12-16)
 
@@ -109,16 +109,31 @@ The shared steps live in one private helper, so each `from_*` function only says
 
 | Done | Step | Action | Expected result |
 |---|---|---|---|
-| [ ] | 1 | Start X-Plane and load a flight; run the test bench (as usual) | The run ends with `[testbench] OK: 217 passed, 0 failed` (3 more than plan 32's 214). |
-| [ ] | 2 | Listen during the `sound` group | The beep, then three short tones one after another. Each is clean, with no click at the start or end. |
-| [ ] | 3 | Listen to the second tone (Ogg) with headphones | Lower in the left ear, higher in the right. |
-| [ ] | 4 | Search `Log.txt` for `playing the` | Four lines: the beep, then `the MP3 tone (0.25 s, 1 channel(s), 44100 Hz)`, `the Ogg Vorbis tone … (0.25 s, 2 channel(s), 44100 Hz)` and `the FLAC tone (0.25 s, 1 channel(s), 44100 Hz)`. |
-| [ ] | 5 | Search `Log.txt` for `sound::` | `mp3_sound_plays_to_the_end`, `ogg_sound_plays_to_the_end` and `flac_sound_plays_to_the_end` all passed. |
+| [x] | 1 | Start X-Plane and load a flight; run the test bench (as usual) | The run ends with `[testbench] OK: 217 passed, 0 failed` (3 more than plan 32's 214). |
+| [x] | 2 | Listen during the `sound` group | The beep, then three short tones one after another. Each is clean, with no click at the start or end. |
+| [x] | 3 | Listen to the second tone (Ogg) with headphones | Lower in the left ear, higher in the right. |
+| [x] | 4 | Search `Log.txt` for `playing the` | Four lines: the beep, then `the MP3 tone (0.25 s, 1 channel(s), 44100 Hz)`, `the Ogg Vorbis tone … (0.25 s, 2 channel(s), 44100 Hz)` and `the FLAC tone (0.25 s, 1 channel(s), 44100 Hz)`. |
+| [x] | 5 | Search `Log.txt` for `sound::` | `mp3_sound_plays_to_the_end`, `ogg_sound_plays_to_the_end` and `flac_sound_plays_to_the_end` all passed. |
 
 4. **If it fails, capture:**
    - `Log.txt`, especially the `[testbench]` lines of the `sound` group;
    - the test bench result file;
    - for a sound problem (a click, a wrong pitch, a missing tone), which tone it was, and whether the beep sounded right.
+
+## In-sim results (2026-12-16)
+
+- `[testbench] OK: 217 passed, 0 failed (9.31 s)`.
+- The three tones logged 0.25 s, 44100 Hz, 1 channel (MP3, FLAC) and 2 channels (Ogg), and their tests passed in about 271 ms each. That's the tone's 250 ms plus a frame, so X-Plane played each to the end. Single-test reruns of each passed too.
+- **By ear (the user):** three clean tones after the beep, no clicks; the Ogg tone lower on the left, higher on the right.
+- **Error lines during the run:** only the deliberate missing-file tests, and DataRefTool (a third-party plugin) looking for the test bench's temporary datarefs after they were gone. Nothing from FMOD.
+
+## Notes for the book
+
+- New optional features `mp3`, `ogg` and `flac` add `PcmSound::from_mp3`, `from_ogg` and `from_flac`, next to `from_wav`. They're pure Rust (symphonia 0.6, MPL-2.0), each feature builds only its own decoder, and they need no particular X-Plane version.
+- Each reads one format only, mono or stereo, and returns `SoundError::BadFormat` with a reason for anything else (wrong format, more than two channels, a damaged or cut-off file). Damaged packets inside an otherwise good file are skipped silently.
+- MP3 and Ogg encoder padding is trimmed, so sounds start on time.
+- Files are decoded whole when loaded: about 10 MB of memory a minute of stereo at 44.1 kHz. Load once, at start-up, and use mono for sounds placed in 3-D.
+- Not released yet: it's under "Unreleased" in the CHANGELOG until the next xplm-oxide release.
 
 ## Not in this plan
 

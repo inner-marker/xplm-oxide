@@ -924,7 +924,7 @@ Here is the API for working with features.
 | ✅ | XPLMSetAudioPitch | `PlayingSound::set_pitch` |
 | ✅ | XPLMSetAudioCone | `PlayingSound::set_cone` |
 
-Sound files, not SDK symbols: `PcmSound::from_wav` (always), and `from_mp3`, `from_ogg` and `from_flac` behind the `mp3`, `ogg` and `flac` features ([plan 35](docs/sub-plans/35-compressed-audio.md)).
+Sound files, not SDK symbols: `PcmSound::from_wav` (always), and `from_mp3`, `from_ogg` and `from_flac` behind the `mp3`, `ogg` and `flac` features ([plan 35](docs/sub-plans/archive/35-compressed-audio.md)).
 
 ---
 
