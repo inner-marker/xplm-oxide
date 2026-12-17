@@ -276,7 +276,7 @@ The executable (found with `strings`) also reads keys the page doesn't list. [Pl
 | real weather `time_source` | **Works**, in the object form `{"use_real_weather": true, "time_source": …}`: `sim_clock` and `real_world` set `rwx_time_source` (1 and 0). Any other value is refused. |
 | `start_with_running_engines` | **Works at the top level of a new flight** (runway and ground starts). Ignored inside `runway_start` or `lle_ground_start`, and in an update. |
 | `weight.legacy_payload_weight_in_kilograms` | **Works**, spread over the stations, and overrides `payload_weight_in_kilograms`. **It works without the payload array**, although X-Plane's own error message for a missing array says the array is required. |
-| `weight.legacy_cg_offset_in_meters` | **Works** with a payload total: −0.3 moved `cgz_ref_to_default` to 0.111 m, +0.3 to 0.185 m (positive is aft, but the CG moves less than the offset). |
+| `weight.legacy_cg_offset_in_meters` | **Works** with a payload total, aft only in the test: in a C172 with 150 kg, +0.3 moved `cgz_ref_to_default` from 0.111 m to 0.185 m (positive is aft; the CG moves less than the offset). −0.3 gave the same stations and CG as no offset. |
 | `weight.slung_weight_in_kilograms` | **Works**, but only on an aircraft with a slung load set up in Plane Maker: X-Plane hangs its own red and white checkered cube of that weight, sized from it (0.29 m at 50 kg). |
 | `slung_load_obj_path` (in `weight` or at the top level) | **No visible effect.** |
 

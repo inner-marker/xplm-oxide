@@ -354,12 +354,35 @@ Its docs say how it differs from `engines_running` (`engine_status`), once step 
 | [x] | E7 | **Ground: engines_running on**, then log again | Engines running? Note any difference from E5. |
 | [x] | E8 | **Ground: engines_running off**, then log again | Engines off. Note any difference from E6. |
 | [x] | W1 | **Weight → Payload: 150 kg total** | Accepted; the JSON has no `payload_weight_in_kilograms`; the stations add up to about 150 kg. Note `cgz_ref_to_default`. |
-| [x] | W2 | **Payload: 150 kg total, CG 0.3 m forward** | `cgz_ref_to_default` lower than W1 (the probe saw 0.111). |
+| [ ] | W2 | **Payload: 150 kg total, CG 0.3 m forward** | `cgz_ref_to_default` lower than W1 (the probe saw 0.111). |
 | [x] | W3 | **Payload: 150 kg total, CG 0.3 m aft** | Higher than W1 (the probe saw 0.185). |
 | [x] | S1 | Fly the prepared S-76. **Slung load: 50 kg, weight only**, then look under it from outside | Accepted; a red and white checkered cube hangs on the cable; `m_jettison` 50. |
-| [ ] | S2 | **Slung load: weight and object (refused)** | Refused before X-Plane sees it: `planes: invalid update: weight.slung_weight_kg can't be used with weight.slung_load` (`ConflictingFields`). The cube from S1 stays. |
+| [x] | S2 | **Slung load: weight and object (refused)** | Refused before X-Plane sees it: `planes: invalid update: weight.slung_weight_kg can't be used with weight.slung_load` (`ConflictingFields`). The cube from S1 stays. |
 
 **If it fails, capture:** `Log.txt` (the `planes:` lines, and X-Plane's own lines just after a refused flight), a screenshot of the aircraft or the cube, and for L2 a listing of the `liveries` folder (`ls -la`).
+
+### Part 2 run results (2026-12-17)
+
+From `Log.txt` (X-Plane 12.4.4-r2, a C172 G1000 copy with livery folders `10_test`, `alpha`, `beta` and `empty`; then the prepared S-76). No crash. The human's own notes are still to come (L6 and the engine comparisons need them).
+
+| Step | Result |
+|---|---|
+| L1 | **Passed.** `1: 10_test`, `2: alpha`, `3: beta`, `4: empty`. The folder was `alpha`, not `Alpha`, so capitals weren't tested. |
+| L2 | **Partly run:** only index 0 was started (the default livery, `livery_path ""`). The flight X-Plane started with had index 2, `alpha`, matching the listing. |
+| L3 | **Passed.** After deleting `beta`, index 4 was refused: `livery 4 doesn't exist; the aircraft has liveries 0 to 3`. No new flight. |
+| L4 | **Passed.** The new listing had 3 folders; index 3 loaded `liveries/empty/`. **X-Plane counts an empty folder**, as `liveries` does. |
+| L6 | Accepted; AI aircraft 1 loaded the C172 copy. Which livery it wore is in the human's notes. |
+| T1, T2 | **Passed.** `rwx_time_source` 0 for `real_world`, 1 for `sim_clock`. |
+| E1–E4 | Runway: `start_with_running_engines` and `engines_running` gave the same `ENGN_running` (`[1, 0]` on, `[0, 0]` off), in the first state line and after **Log the datarefs again**. |
+| E5 | **Not in the log** (the ground runs were E6, E7, E8). |
+| E6–E8 | Ground: the same as the runway; both keys agree. |
+| W1 | **Passed.** No payload array in the JSON; `m_fixed` 150; stations [37.9, 34.0, 27.8, 31.7]; CG 0.111. |
+| W2 | **Not as expected:** −0.3 m gave exactly W1's stations and CG. So in round 2, W4's 0.111 was simply the no-offset value. Maybe the payload is already as far forward as the stations allow. Docs corrected (`payload_cg_offset_m`, discrepancy 21). |
+| W3 | **Passed.** +0.3 m: stations [16.7, 34.0, 27.8, 11.1], CG 0.185. |
+| S1 | **Passed.** `m_jettison` 50, `slung_load_max_xyz` 0.294 m. |
+| S2 | **Passed.** Refused before X-Plane saw it (`ConflictingFields`); the cube's datarefs didn't change. |
+
+Also from the log: X-Plane warns that `sim/flightmodel/misc/cgz_ref_to_default` "has been replaced". `ex15` now logs `sim/flightmodel2/misc/cg_offset_z` (which includes the fuel, so its numbers differ from the ones above).
 
 ### Then
 

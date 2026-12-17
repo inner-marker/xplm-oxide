@@ -1132,7 +1132,7 @@ mod keys {
         log!(
             "planes: state: livery_index {:?}, livery_path {:?}, rwx_time_source {:?} \
              (0 real world, 1 sim clock), ENGN_running[0..2] {:?}, m_fixed {:?}, \
-             m_stations[0..4] {:?}, cgz_ref_to_default {:?}, m_jettison {:?}, \
+             m_stations[0..4] {:?}, cg_offset_z {:?}, m_jettison {:?}, \
              slung_load_max_xyz {:?}\n",
             int("sim/aircraft/view/acf_livery_index"),
             text("sim/aircraft/view/acf_livery_path"),
@@ -1142,7 +1142,9 @@ mod keys {
                 .map(|dataref| dataref.get(0, 2)),
             float("sim/flightmodel/weight/m_fixed"),
             floats("sim/flightmodel/weight/m_stations", 4),
-            float("sim/flightmodel/misc/cgz_ref_to_default"),
+            // X-Plane 12 replaced `misc/cgz_ref_to_default` (the zero-fuel CG) with this one,
+            // which includes the fuel. Only its changes matter here.
+            float("sim/flightmodel2/misc/cg_offset_z"),
             float("sim/flightmodel/weight/m_jettison"),
             floats("sim/flightmodel/misc/slung_load_max_xyz", 3),
         );

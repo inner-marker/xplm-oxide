@@ -251,8 +251,9 @@ pub struct FlightWeight {
     /// Moves the centre of gravity by shifting [`payload_total_kg`](Self::payload_total_kg)
     /// between the stations, metres; positive moves it aft. Only with `payload_total_kg`.
     ///
-    /// X-Plane 12.4.4 moved the centre of gravity much less than the offset (0.074 m for an
-    /// offset change of 0.6 m in a C172), since it can only move the payload. Sends
+    /// X-Plane 12.4.4 moves it much less than the offset, since it can only move the payload. In
+    /// a C172 with 150 kg, +0.3 m moved it 0.074 m aft, but −0.3 m gave the same stations as no
+    /// offset (maybe the payload was already as far forward as the stations allow). Sends
     /// `legacy_cg_offset_in_meters`, a key Laminar's format page doesn't list.
     pub payload_cg_offset_m: Option<f64>,
     /// A load hanging under the aircraft. See [`SlungLoad`] for what the aircraft needs.
