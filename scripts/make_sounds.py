@@ -18,7 +18,8 @@ library only; the noise uses a fixed seed, so the WAVs come out the same every t
 
 Encoders (only for the compressed test tones; anything missing is skipped with a message):
     FLAC         afconvert (comes with macOS)
-    MP3, Ogg     ffmpeg (`brew install ffmpeg`), with its libmp3lame and libvorbis encoders
+    MP3, Ogg     ffmpeg (`brew install ffmpeg`): libmp3lame for MP3, and ffmpeg's own Vorbis
+                 encoder for Ogg (Homebrew's ffmpeg has no libvorbis)
 """
 
 import math
@@ -113,16 +114,22 @@ def write_wav_channels(path: Path, channels: list[list[float]]) -> None:
     print(f"wrote {shown}: {len(channels)} channel(s), {seconds:.2f} s")
 
 
-def encode(command: list[str], output: Path) -> None:
-    """Run an encoder, if it's installed, and report what happened."""
+def encode(command: list[str], output: Path) -> bool:
+    """Run an encoder, if it's installed, and report what happened. Returns whether it worked."""
+    shown = output.relative_to(REPO_ROOT)
     if shutil.which(command[0]) is None:
-        print(f"skipped {output.relative_to(REPO_ROOT)}: `{command[0]}` isn't installed")
-        return
-    subprocess.run(command, check=True, capture_output=True)
-    print(f"wrote {output.relative_to(REPO_ROOT)}: {output.stat().st_size} bytes")
+        print(f"skipped {shown}: `{command[0]}` isn't installed")
+        return True
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"FAILED {shown}: `{command[0]}` exited with {result.returncode}:")
+        print((result.stderr or result.stdout).strip())
+        return False
+    print(f"wrote {shown}: {output.stat().st_size} bytes")
+    return True
 
 
-def make_fixtures() -> None:
+def make_fixtures() -> bool:
     """The compressed-format test tones (plan 35): an MP3 and a FLAC in mono, an Ogg in stereo
     (a different pitch on each side, so a swapped or merged channel shows), and a 6-channel FLAC
     that `PcmSound` must refuse (it takes mono or stereo only)."""
@@ -139,27 +146,32 @@ def make_fixtures() -> None:
     def path(name: str) -> str:
         return str(folder / name)
 
+    ok = True
     # afconvert: `-f flac` is the file type and `-d flac` the data format.
     for source, name in [(mono, "tone_mono.flac"), (six, "tone_6ch.flac")]:
-        encode(["afconvert", "-f", "flac", "-d", "flac", str(source), path(name)], folder / name)
-    # ffmpeg: `-y` overwrites; low bit rates keep the files small (a tone doesn't need more).
-    encode(
+        command = ["afconvert", "-f", "flac", "-d", "flac", str(source), path(name)]
+        ok &= encode(command, folder / name)
+    # ffmpeg: `-y` overwrites; a low bit rate keeps the file small (a tone doesn't need more).
+    ok &= encode(
         ["ffmpeg", "-y", "-loglevel", "error", "-i", str(mono),
          "-codec:a", "libmp3lame", "-b:a", "64k", path("tone_mono.mp3")],
         folder / "tone_mono.mp3",
     )
-    encode(
+    # ffmpeg's own Vorbis encoder, since Homebrew's ffmpeg is built without libvorbis. It's
+    # marked experimental (hence `-strict experimental`) and only takes stereo, but it writes
+    # standard Ogg Vorbis, which is all a test tone needs.
+    ok &= encode(
         ["ffmpeg", "-y", "-loglevel", "error", "-i", str(stereo),
-         "-codec:a", "libvorbis", "-q:a", "2", path("tone_stereo.ogg")],
+         "-codec:a", "vorbis", "-strict", "experimental", path("tone_stereo.ogg")],
         folder / "tone_stereo.ogg",
     )
+    return ok
 
 
 def main() -> int:
     write_wav(REPO_ROOT / "examples" / "ex17_jumping_giant_assets" / "thud.wav", thud())
     write_wav(REPO_ROOT / "examples" / "ex0_testbench_assets" / "beep.wav", beep())
-    make_fixtures()
-    return 0
+    return 0 if make_fixtures() else 1
 
 
 if __name__ == "__main__":
