@@ -49,6 +49,24 @@ END_GROUP
   - An array is stored as `key/0`, `key/1`, …, plus `key/count`.
 - **After the properties:** blocks with their own syntax (`POS`, `DATAREF`, `KEY_FRAME`, `LIGHT_MODE` and similar). They look like panel and attached-object data.
 
+## First findings: the slung load (2026-12-17)
+
+The human set up a slung load on the S-76 in Plane Maker (**Weight & Balance → Weight/Bal**). Plane Maker keeps the previous save as `<name>.acf~`, so `diff` gave the keys directly.
+
+| Plane Maker field | Value set | `.acf` key | Dataref |
+|---|---|---|---|
+| jettisonable load | 200 lb | `acf/_m_jett` (200) | `sim/aircraft/weight/acf_m_jettison` |
+| jett load is SLUNG | on | `acf/_jett_is_slung` (1); PIPE, WATER and FIRE RETARDANT are `_jett_is_pipe`, `_jett_is_water`, `_jett_is_ret` | `sim/aircraft/overflow/acf_jett_is_slung` |
+| long slung load attach | 15.00 ft | `acf/_jett_xyz/2` (15) | `sim/aircraft/overflow/jett_Z` |
+| lat slung load attach | 0.00 ft | `acf/_jett_xyz/0` (0) | `sim/aircraft/overflow/jett_X` |
+| vert slung load attach | −2.50 ft | `acf/_jett_xyz/1` (−2.5) | `sim/aircraft/overflow/jett_Y` |
+| slung load cable length | 20.00 ft | `acf/_slung_len` (20) | `sim/flightmodel/misc/jett_len` (metres) |
+
+- **Units:** the file stores the values as Plane Maker shows them, in feet and pounds. The datarefs use metres and kilograms (`jett_len` says metres). Whether the `acf_*` and `overflow` datarefs convert is still to check.
+- **Arrays:** `_jett_xyz` is ordered x (lateral), y (vertical), z (longitudinal), while Plane Maker lists the fields long, lat, vert.
+- **A duplicate:** `acf/_slung_len` appears twice in the file, with the same value. Which one X-Plane reads is unknown.
+- The dataref column is matched by name only. An in-sim check is still to come.
+
 ## Method (proposed)
 
 For each area (weights and the slung load first, then engines, then the rest):
