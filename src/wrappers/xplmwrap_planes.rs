@@ -42,6 +42,10 @@ use crate::wrappers::xplmwrap_defs::{XPLM_NO_PLUGIN_ID, XPLMPluginID};
 mod flight;
 #[cfg(feature = "xplm430")]
 pub use flight::*;
+#[cfg(feature = "xplm430")]
+mod livery;
+#[cfg(feature = "xplm430")]
+pub use livery::{Livery, LiveryError, liveries};
 
 /// Why a planes call was refused before reaching X-Plane.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,6 +164,10 @@ impl From<FlightError> for InitFlightError {
 ///
 /// - [`InitFlightError::Flight`] if `flight` fails its checks (see [`Flight::to_json`]); X-Plane
 ///   isn't called.
+/// - [`InitFlightError::Flight`] with [`FlightError::LiveryIndex`] if a [`Livery::Index`] (the
+///   user's aircraft, an AI or an incursion aircraft) is past that aircraft's livery folders as
+///   they are now, or [`FlightError::Liveries`] if a `liveries` folder can't be read; X-Plane
+///   isn't called.
 /// - [`InitFlightError::XPlane`] if X-Plane refuses it, e.g. `MissingAirport`. The current flight
 ///   carries on.
 /// - [`InitFlightError::Unknown`] for a result code this crate doesn't know.
@@ -167,7 +175,9 @@ impl From<FlightError> for InitFlightError {
 /// Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
 #[cfg(feature = "xplm430")]
 pub fn init_flight(flight: &Flight) -> Result<(), InitFlightError> {
-    init_flight_json(&flight.to_json()?)
+    let json = flight.to_json()?;
+    livery::check_livery_indexes(flight.aircraft_specs())?;
+    init_flight_json(&json)
 }
 
 /// Change the current flight: weight, engines, time or weather (`XPLMUpdateFlight`).
@@ -181,7 +191,9 @@ pub fn init_flight(flight: &Flight) -> Result<(), InitFlightError> {
 /// Requires X-Plane 12.4.0 (XPLM 4.3, feature `xplm430`).
 #[cfg(feature = "xplm430")]
 pub fn update_flight(update: &FlightUpdate) -> Result<(), InitFlightError> {
-    update_flight_json(&update.to_json()?)
+    let json = update.to_json()?;
+    livery::check_livery_indexes(update.aircraft_specs())?;
+    update_flight_json(&json)
 }
 
 /// Start a new flight from Laminar's JSON, passed to X-Plane as it is (`XPLMInitFlight`).

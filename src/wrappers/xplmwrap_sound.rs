@@ -1,9 +1,26 @@
 //! Wrapper for the `XPLMSound` C header: play sounds through X-Plane's FMOD audio system.
 //!
-//! [`PcmSound`] holds 16-bit PCM samples (load a WAV file with [`PcmSound::from_wav`]). Playing
+//! [`PcmSound`] holds 16-bit PCM samples (load a file with [`PcmSound::from_wav`], or the
+//! compressed formats below). Playing
 //! it on an [`AudioBus`] returns a [`PlayingSound`], to place it in 3-D, fade it with distance,
 //! change its volume or pitch, point it, or stop it. X-Plane starts the sound at the next refresh
 //! of its sound system (usually the next frame), so it can be placed first.
+//!
+//! # Formats
+//!
+//! | Format | Function | Cargo feature |
+//! |---|---|---|
+//! | WAV (PCM or float) | [`PcmSound::from_wav`] | always |
+//! | MP3 | `PcmSound::from_mp3` | `mp3` |
+//! | Ogg Vorbis | `PcmSound::from_ogg` | `ogg` |
+//! | FLAC | `PcmSound::from_flac` | `flac` |
+//!
+//! The compressed formats are decoded with [symphonia](https://crates.io/crates/symphonia), and
+//! each feature builds only its own decoder. Every function reads one format only, and gives
+//! [`SoundError::BadFormat`] for anything else. A file is decoded whole when it's loaded, so a
+//! long music file costs its full size in memory as 16-bit samples (about 10 MB a minute in
+//! stereo at 44.1 kHz). Load such files once, at start-up. They need no particular X-Plane
+//! version.
 //!
 //! # Lifetimes
 //!
@@ -29,6 +46,11 @@ use std::time::Duration;
 use xplm_oxide_sys::xplm_sound as xplmsound;
 
 use crate::utils::catch_panic;
+
+#[cfg(any(feature = "mp3", feature = "ogg", feature = "flac"))]
+mod compressed;
+#[cfg(any(feature = "mp3", feature = "ogg", feature = "flac"))]
+use compressed::CompressedFormat;
 
 raw_enum! {
     /// Where a sound plays (`XPLMAudioBus`): the part of the simulated world it belongs to.
@@ -253,6 +275,99 @@ impl PcmSound {
         let wav = parse_wav(bytes)?;
         let samples = to_pcm16(&wav);
         Self::new(samples, wav.sample_rate_hz, wav.channels)
+    }
+
+    /// Read an MP3 file, mono or stereo. The encoder's added silence at the start and end is
+    /// trimmed when the file records it (as LAME and most encoders do), so a sound starts on time.
+    ///
+    /// Requires the `mp3` Cargo feature.
+    ///
+    /// # Errors
+    ///
+    /// [`SoundError::BadFormat`] if the bytes aren't an MP3 file, have more than two channels,
+    /// change sample rate partway, or have no audio that decodes; [`SoundError::TooLong`] as for
+    /// [`new`](Self::new). Damaged frames are skipped, not reported.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use xplm_oxide::prelude::*;
+    ///
+    /// // In `plugin_start`: load the sound once, from the plugin's assets folder.
+    /// let sound = plugin_folder()
+    ///     .and_then(|folder| std::fs::read(folder.join("assets").join("chime.mp3")).ok())
+    ///     .map(|bytes| PcmSound::from_mp3(&bytes));
+    /// match sound {
+    ///     Some(Ok(sound)) => log!("chime: {:.2} s", sound.duration().as_secs_f32()),
+    ///     Some(Err(error)) => log!("chime.mp3: {error}"),
+    ///     None => log!("chime.mp3 not found"),
+    /// }
+    /// ```
+    #[cfg(feature = "mp3")]
+    pub fn from_mp3(bytes: &[u8]) -> Result<Self, SoundError> {
+        Self::from_compressed(bytes, CompressedFormat::Mp3)
+    }
+
+    /// Read an Ogg Vorbis file, mono or stereo.
+    ///
+    /// Requires the `ogg` Cargo feature.
+    ///
+    /// # Errors
+    ///
+    /// [`SoundError::BadFormat`] if the bytes aren't an Ogg Vorbis file (Opus in Ogg isn't read),
+    /// have more than two channels, change sample rate or channel count partway (a chained
+    /// stream), or have no audio that decodes; [`SoundError::TooLong`] as for [`new`](Self::new).
+    /// Damaged packets are skipped, not reported.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use xplm_oxide::prelude::*;
+    ///
+    /// # fn load(bytes: &[u8]) -> Result<(), SoundError> {
+    /// let wind = PcmSound::from_ogg(bytes)?;
+    /// let _playing = wind.play(AudioBus::ExteriorEnvironment, true)?; // loops until stopped
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "ogg")]
+    pub fn from_ogg(bytes: &[u8]) -> Result<Self, SoundError> {
+        Self::from_compressed(bytes, CompressedFormat::Ogg)
+    }
+
+    /// Read a FLAC file, mono or stereo. FLAC is lossless: the samples are the ones that were
+    /// encoded (as 16-bit; other sample sizes are converted).
+    ///
+    /// Requires the `flac` Cargo feature.
+    ///
+    /// # Errors
+    ///
+    /// [`SoundError::BadFormat`] if the bytes aren't a FLAC file, have more than two channels,
+    /// or have no audio that decodes; [`SoundError::TooLong`] as for [`new`](Self::new). Damaged
+    /// frames are skipped, not reported.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use xplm_oxide::prelude::*;
+    ///
+    /// # fn load(bytes: &[u8]) -> Result<(), SoundError> {
+    /// let click = PcmSound::from_flac(bytes)?;
+    /// let _playing = click.play(AudioBus::Interior, false)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[cfg(feature = "flac")]
+    pub fn from_flac(bytes: &[u8]) -> Result<Self, SoundError> {
+        Self::from_compressed(bytes, CompressedFormat::Flac)
+    }
+
+    /// Decodes a compressed file of `format` (the shared part of `from_mp3`, `from_ogg` and
+    /// `from_flac`).
+    #[cfg(any(feature = "mp3", feature = "ogg", feature = "flac"))]
+    fn from_compressed(bytes: &[u8], format: CompressedFormat) -> Result<Self, SoundError> {
+        let decoded = compressed::decode(bytes, format)?;
+        Self::new(decoded.samples, decoded.sample_rate_hz, decoded.channels)
     }
 }
 

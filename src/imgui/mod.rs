@@ -11,7 +11,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! xplm-oxide = { version = "0.1", features = ["imgui"] }
+//! xplm-oxide = { version = "0.2", features = ["imgui"] }
 //! ```
 //!
 //! The feature builds Dear `ImGui`'s C++ source (with the [`cc`](https://crates.io/crates/cc)

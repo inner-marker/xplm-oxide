@@ -19,7 +19,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! xplm-oxide = { version = "0.1", features = ["imgui"] }
+//! xplm-oxide = { version = "0.2", features = ["imgui"] }
 //! ```
 //!
 //! # X-Plane versions
@@ -35,7 +35,7 @@
 //! ```toml
 //! [dependencies]
 //! # Runs on X-Plane 12.3.0 or newer. With no level at all, X-Plane 12.04.
-//! xplm-oxide = { version = "0.1", default-features = false, features = ["xplm420"] }
+//! xplm-oxide = { version = "0.2", default-features = false, features = ["xplm420"] }
 //! ```
 //!
 //! Then set [`Plugin::MINIMUM_SDK`] to the same level, so the plugin logs why and refuses to

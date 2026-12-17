@@ -24,18 +24,24 @@
 
 use serde::Serialize;
 
+use super::livery::{Livery, LiveryError};
+
 // ==============================================================
 // Public types
 
 /// An aircraft for a flight: its `.acf` file, and optionally a livery.
+///
+/// Build it with [`AircraftSpec::new`], then [`with_livery`](AircraftSpec::with_livery) or
+/// [`with_livery_index`](AircraftSpec::with_livery_index).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AircraftSpec {
     /// The `.acf` file, **relative to the X-Plane folder**, with `/` separators, e.g.
     /// `"Aircraft/Laminar Research/Cessna 172SP/Cessna_172SP.acf"`. (Unlike `set_users_aircraft`,
     /// which takes a full path.)
     pub path: String,
-    /// A folder name in the aircraft's `liveries` folder; `None` for the default.
-    pub livery: Option<String>,
+    /// The livery, by name or number; `None` for the default.
+    pub livery: Option<Livery>,
 }
 
 impl AircraftSpec {
@@ -48,10 +54,23 @@ impl AircraftSpec {
         }
     }
 
-    /// The same aircraft with a livery.
+    /// The same aircraft with a livery, by its folder name in the aircraft's `liveries` folder.
     #[must_use]
-    pub fn with_livery(mut self, livery: impl Into<String>) -> Self {
-        self.livery = Some(livery.into());
+    pub fn with_livery(mut self, name: impl Into<String>) -> Self {
+        self.livery = Some(Livery::Name(name.into()));
+        self
+    }
+
+    /// The same aircraft with a livery by number: 0 is the default, 1 onwards the folders in the
+    /// order [`liveries`](super::liveries) lists them.
+    ///
+    /// `init_flight` and `update_flight` check the number against the aircraft's livery folders
+    /// when the flight is sent, and refuse one that doesn't exist
+    /// ([`FlightError::LiveryIndex`]); X-Plane itself would quietly use the default livery.
+    /// `livery_index` is a key Laminar's format page doesn't list; X-Plane 12.4.4 reads it.
+    #[must_use]
+    pub fn with_livery_index(mut self, index: u32) -> Self {
+        self.livery = Some(Livery::Index(index));
         self
     }
 }
@@ -194,7 +213,8 @@ pub enum BoatPosition {
 /// Payload, fuel and the other loads an aircraft carries.
 ///
 /// X-Plane needs the payload and fuel tank lists every time, **in an update too**, even to change
-/// only another field (SDK discrepancy 21), so [`FlightWeight::new`] takes them. The other fields
+/// only another field (SDK discrepancy 21), so [`FlightWeight::new`] takes them. (The payload list
+/// may be empty when [`payload_total_kg`](Self::payload_total_kg) is set; then it isn't sent.) The other fields
 /// are optional: `None` (or an empty list) leaves them to X-Plane.
 ///
 /// # Examples
@@ -221,8 +241,31 @@ pub struct FlightWeight {
     pub jettisonable_kg: Option<f64>,
     /// Weight that can be shifted for control (e.g. on a hang glider), kilograms.
     pub shiftable_kg: Option<f64>,
-    /// A load hanging under the aircraft.
+    /// The whole payload as one weight, kilograms, which X-Plane spreads over the payload
+    /// stations itself; it overrides [`payload_kg`](Self::payload_kg). With it set and
+    /// `payload_kg` empty, no payload list is sent: X-Plane doesn't need one then.
+    ///
+    /// Sends `legacy_payload_weight_in_kilograms`, a key Laminar's format page doesn't list;
+    /// X-Plane 12.4.4 reads it.
+    pub payload_total_kg: Option<f64>,
+    /// Moves the centre of gravity by shifting [`payload_total_kg`](Self::payload_total_kg)
+    /// between the stations, metres; positive moves it aft. Only with `payload_total_kg`.
+    ///
+    /// X-Plane 12.4.4 moves it much less than the offset, since it can only move the payload. In
+    /// a C172 with 150 kg, +0.3 m moved it 0.074 m aft, but −0.3 m gave the same stations as no
+    /// offset (maybe the payload was already as far forward as the stations allow). Sends
+    /// `legacy_cg_offset_in_meters`, a key Laminar's format page doesn't list.
+    pub payload_cg_offset_m: Option<f64>,
+    /// A load hanging under the aircraft. See [`SlungLoad`] for what the aircraft needs.
     pub slung_load: Option<SlungLoad>,
+    /// A slung load by weight only, kilograms: X-Plane hangs its own red and white checkered
+    /// cube, sized from the weight. Not with [`slung_load`](Self::slung_load).
+    ///
+    /// The aircraft needs a slung load set up, X-Plane caps the weight, and a load already
+    /// hanging stays, as for [`SlungLoad`].
+    /// Sends `slung_weight_in_kilograms`, a key Laminar's format page doesn't list; X-Plane
+    /// 12.4.4 reads it.
+    pub slung_weight_kg: Option<f64>,
     /// How long the de-ice fluid protects the aircraft, minutes.
     pub deice_holdover_minutes: Option<f64>,
     /// De-ice fluid on board, litres.
@@ -243,7 +286,10 @@ impl FlightWeight {
             jato_kg: None,
             jettisonable_kg: None,
             shiftable_kg: None,
+            payload_total_kg: None,
+            payload_cg_offset_m: None,
             slung_load: None,
+            slung_weight_kg: None,
             deice_holdover_minutes: None,
             deice_fluid_liters: None,
             oxygen_pressure_mbar: None,
@@ -252,6 +298,16 @@ impl FlightWeight {
 }
 
 /// A load hanging under the aircraft: an object and its weight. X-Plane needs both.
+///
+/// **The aircraft must be set up for a slung load** in Plane Maker (Weight & Balance: the
+/// jettisonable load marked SLUNG, a maximum jettisonable load, an attach point and a cable
+/// length). Otherwise X-Plane accepts the load and nothing hangs. **X-Plane caps the weight at the
+/// aircraft's maximum jettisonable load, without an error:** in X-Plane 12.4.4, a 200 kg load on
+/// an aircraft with a 200 lb maximum weighed 90.7 kg (plan 36).
+///
+/// **A slung load stays.** In X-Plane 12.4.4 a new flight started with the previous flight's
+/// load still hanging, and a later [`slung_weight_kg`](FlightWeight::slung_weight_kg) hung X-Plane's
+/// cube while that load stayed as well. Taking a load off hasn't been tried yet.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SlungLoad {
@@ -316,8 +372,22 @@ pub enum TimePreset {
 pub enum FlightWeather {
     /// Download and use real weather.
     Real,
+    /// Download and use real weather, for the sim's own date and time or for the real world's.
+    ///
+    /// Sends `time_source`, a key Laminar's format page doesn't list; X-Plane 12.4.4 reads it
+    /// (`sim/weather/region/rwx_time_source` follows it).
+    RealAt(RealWeatherClock),
     /// A weather scenario.
     Scenario(WeatherScenario),
+}
+
+/// Whose clock real weather follows: the weather for the sim's date and time, or for now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RealWeatherClock {
+    /// The weather at the sim's date and time (`"sim_clock"`).
+    SimClock,
+    /// The weather now, in the real world (`"real_world"`).
+    RealWorld,
 }
 
 /// A weather scenario: a preset or custom definition, plus the conditions X-Plane needs with
@@ -776,6 +846,14 @@ pub struct Flight {
     pub weight: Option<FlightWeight>,
     /// Whether every engine starts running; `None` for X-Plane's default (off).
     pub engines_running: Option<bool>,
+    /// Whether the flight starts with the engines running, for a new flight only; `None` for
+    /// X-Plane's default.
+    ///
+    /// Sends `start_with_running_engines`, a key Laminar's format page doesn't list. X-Plane
+    /// 12.4.4 reads it at the top level of a new flight (`false` gave cold engines on a runway
+    /// and a ground start), but ignores it in an update. How it differs from
+    /// [`engines_running`](Self::engines_running) is still to be checked in-sim (plan 36).
+    pub start_with_running_engines: Option<bool>,
     /// When; `None` for X-Plane's default.
     pub time: Option<FlightTime>,
     /// The weather; `None` for X-Plane's default.
@@ -799,6 +877,7 @@ impl Flight {
             start,
             weight: None,
             engines_running: None,
+            start_with_running_engines: None,
             time: None,
             weather: None,
             failures: None,
@@ -824,6 +903,14 @@ impl Flight {
         validate_shared(&self.shared())
     }
 
+    /// Every aircraft in the flight: the user's, then the AI and incursion aircraft. For the
+    /// livery check when the flight is sent.
+    pub(crate) fn aircraft_specs(&self) -> Vec<&AircraftSpec> {
+        let mut specs = vec![&self.aircraft];
+        specs.extend(self.shared().aircraft_specs());
+        specs
+    }
+
     fn shared(&self) -> Shared<'_> {
         Shared {
             weight: self.weight.as_ref(),
@@ -840,6 +927,7 @@ impl Flight {
     fn to_wire(&self) -> WireFlight {
         let mut wire = WireFlight {
             aircraft: Some(WireAircraft::from(&self.aircraft)),
+            start_with_running_engines: self.start_with_running_engines,
             ..WireFlight::default()
         };
         wire.set_start(&self.start);
@@ -887,6 +975,11 @@ impl FlightUpdate {
         to_json_string(&wire)
     }
 
+    /// The AI and incursion aircraft in the update. For the livery check when it's sent.
+    pub(crate) fn aircraft_specs(&self) -> Vec<&AircraftSpec> {
+        self.shared().aircraft_specs()
+    }
+
     fn shared(&self) -> Shared<'_> {
         Shared {
             weight: self.weight.as_ref(),
@@ -914,8 +1007,25 @@ struct Shared<'a> {
     incursion: Option<&'a Incursion>,
 }
 
+impl<'a> Shared<'a> {
+    /// The AI aircraft, then the incursion's aircraft (`Clear` has none).
+    fn aircraft_specs(&self) -> Vec<&'a AircraftSpec> {
+        let ai = self.ai_aircraft.iter().map(|ai| &ai.aircraft);
+        let incursion = self.incursion.and_then(|incursion| match incursion {
+            Incursion::Flight(spec)
+            | Incursion::RunwayArm(spec)
+            | Incursion::RunwayExecute(spec) => Some(spec),
+            Incursion::Clear => None,
+        });
+        ai.chain(incursion).collect()
+    }
+}
+
 /// Why a [`Flight`] or [`FlightUpdate`] was refused before reaching X-Plane.
+///
+/// More reasons may be added in minor releases, so a `match` on it needs a `_` arm.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum FlightError {
     /// A number is outside its allowed range, or isn't finite.
     OutOfRange {
@@ -944,6 +1054,30 @@ pub enum FlightError {
         /// The field, e.g. `"start.airport_id"`.
         field: &'static str,
     },
+    /// A field was set without another one it needs.
+    NeedsField {
+        /// The field set, e.g. `"weight.payload_cg_offset_m"`.
+        field: &'static str,
+        /// The field it needs, e.g. `"weight.payload_total_kg"`.
+        needs: &'static str,
+    },
+    /// Two fields were set that can't be used together.
+    ConflictingFields {
+        /// One field, e.g. `"weight.slung_weight_kg"`.
+        field: &'static str,
+        /// The other, e.g. `"weight.slung_load"`.
+        other: &'static str,
+    },
+    /// A livery number is past the aircraft's last livery folder, checked when the flight is
+    /// sent (`init_flight`, `update_flight`).
+    LiveryIndex {
+        /// The number given.
+        index: u32,
+        /// How many livery folders the aircraft has now (the highest valid number).
+        count: usize,
+    },
+    /// An aircraft's `liveries` folder couldn't be read, to check a livery number.
+    Liveries(LiveryError),
     /// The JSON couldn't be written (shouldn't happen once the checks pass), or JSON given to
     /// `init_flight_json` / `update_flight_json` contains a NUL byte.
     Json(String),
@@ -968,6 +1102,15 @@ impl std::fmt::Display for FlightError {
                 "{field} has {count} entries; it must have {min} to {max}"
             ),
             Self::Empty { field } => write!(f, "{field} is empty"),
+            Self::NeedsField { field, needs } => write!(f, "{field} needs {needs} too"),
+            Self::ConflictingFields { field, other } => {
+                write!(f, "{field} can't be used with {other}")
+            }
+            Self::LiveryIndex { index, count } => write!(
+                f,
+                "livery {index} doesn't exist; the aircraft has liveries 0 to {count}"
+            ),
+            Self::Liveries(err) => write!(f, "{err}"),
             Self::Json(err) => write!(f, "could not write the flight JSON: {err}"),
         }
     }
@@ -1181,6 +1324,8 @@ fn validate_weight(weight: &FlightWeight) -> Result<(), FlightError> {
         }
     }
     let optional = [
+        ("weight.payload_total_kg", weight.payload_total_kg),
+        ("weight.slung_weight_kg", weight.slung_weight_kg),
         ("weight.jato_kg", weight.jato_kg),
         ("weight.jettisonable_kg", weight.jettisonable_kg),
         ("weight.shiftable_kg", weight.shiftable_kg),
@@ -1199,6 +1344,28 @@ fn validate_weight(weight: &FlightWeight) -> Result<(), FlightError> {
     if let Some(load) = &weight.slung_load {
         check_not_empty("weight.slung_load.obj_path", &load.obj_path)?;
         check_range("weight.slung_load.weight_kg", load.weight_kg, NON_NEGATIVE)?;
+    }
+    validate_weight_pairs(weight)
+}
+
+/// The weight fields that only make sense with, or without, another one.
+fn validate_weight_pairs(weight: &FlightWeight) -> Result<(), FlightError> {
+    if let Some(offset) = weight.payload_cg_offset_m {
+        // Only tried with a payload total (plan 36), so it isn't sent without one.
+        if weight.payload_total_kg.is_none() {
+            return Err(FlightError::NeedsField {
+                field: "weight.payload_cg_offset_m",
+                needs: "weight.payload_total_kg",
+            });
+        }
+        check_range("weight.payload_cg_offset_m", offset, ANY)?;
+    }
+    // Which of the two X-Plane uses isn't known, so both together are refused.
+    if weight.slung_weight_kg.is_some() && weight.slung_load.is_some() {
+        return Err(FlightError::ConflictingFields {
+            field: "weight.slung_weight_kg",
+            other: "weight.slung_load",
+        });
     }
     Ok(())
 }
@@ -1348,6 +1515,9 @@ struct WireFlight {
     weight: Option<WireWeight>,
     #[serde(skip_serializing_if = "Option::is_none")]
     engine_status: Option<WireEngineStatus>,
+    /// Not on Laminar's page; X-Plane 12.4.4 reads it in a new flight (plan 36).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_with_running_engines: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     use_system_time: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1483,13 +1653,22 @@ struct WireAircraft {
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     livery: Option<String>,
+    /// Not on Laminar's page; X-Plane 12.4.4 reads it (plan 36).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    livery_index: Option<u32>,
 }
 
 impl From<&AircraftSpec> for WireAircraft {
     fn from(aircraft: &AircraftSpec) -> Self {
+        let (livery, livery_index) = match &aircraft.livery {
+            None => (None, None),
+            Some(Livery::Name(name)) => (Some(name.clone()), None),
+            Some(Livery::Index(index)) => (None, Some(*index)),
+        };
         Self {
             path: aircraft.path.clone(),
-            livery: aircraft.livery.clone(),
+            livery,
+            livery_index,
         }
     }
 }
@@ -1554,7 +1733,8 @@ struct WireLatLon {
 
 #[derive(Debug, Serialize)]
 struct WireWeight {
-    payload_weight_in_kilograms: Vec<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payload_weight_in_kilograms: Option<Vec<f64>>,
     fueltank_weight_in_kilograms: Vec<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     external_fueltank_weight_in_kilograms: Vec<f64>,
@@ -1565,7 +1745,13 @@ struct WireWeight {
     #[serde(skip_serializing_if = "Option::is_none")]
     shiftable_weight_in_kilograms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    legacy_payload_weight_in_kilograms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legacy_cg_offset_in_meters: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     slung_load: Option<WireSlungLoad>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slung_weight_in_kilograms: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     deice_holdover_time_in_minutes: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1576,17 +1762,22 @@ struct WireWeight {
 
 impl From<&FlightWeight> for WireWeight {
     fn from(weight: &FlightWeight) -> Self {
+        // X-Plane needs the payload list unless the payload is given as one total (plan 36).
+        let total_only = weight.payload_total_kg.is_some() && weight.payload_kg.is_empty();
         Self {
-            payload_weight_in_kilograms: weight.payload_kg.clone(),
+            payload_weight_in_kilograms: (!total_only).then(|| weight.payload_kg.clone()),
             fueltank_weight_in_kilograms: weight.fuel_tank_kg.clone(),
             external_fueltank_weight_in_kilograms: weight.external_fuel_tank_kg.clone(),
             jato_weight_in_kilograms: weight.jato_kg,
             jettisonable_weight_in_kilograms: weight.jettisonable_kg,
             shiftable_weight_in_kilograms: weight.shiftable_kg,
+            legacy_payload_weight_in_kilograms: weight.payload_total_kg,
+            legacy_cg_offset_in_meters: weight.payload_cg_offset_m,
             slung_load: weight.slung_load.as_ref().map(|load| WireSlungLoad {
                 path_to_obj: load.obj_path.clone(),
                 weight_in_kilograms: load.weight_kg,
             }),
+            slung_weight_in_kilograms: weight.slung_weight_kg,
             deice_holdover_time_in_minutes: weight.deice_holdover_minutes,
             deice_fluid_in_liters: weight.deice_fluid_liters,
             oxygen_pressure_in_millibars: weight.oxygen_pressure_mbar,
@@ -1616,12 +1807,20 @@ struct WireTime {
     time_in_24_hours: f64,
 }
 
-/// `"use_real_weather"`, or a scenario object.
+/// `"use_real_weather"`, real weather with a time source, or a scenario object.
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 enum WireWeather {
     Real(&'static str),
+    RealAt(WireRealWeather),
     Scenario(WireScenario),
+}
+
+/// Real weather in the object form, the only one that takes a time source (plan 36).
+#[derive(Debug, Serialize)]
+struct WireRealWeather {
+    use_real_weather: bool,
+    time_source: &'static str,
 }
 
 #[derive(Debug, Serialize)]
@@ -1874,6 +2073,10 @@ fn wire_boat_start(
 fn wire_weather(weather: &FlightWeather) -> WireWeather {
     match weather {
         FlightWeather::Real => WireWeather::Real("use_real_weather"),
+        FlightWeather::RealAt(clock) => WireWeather::RealAt(WireRealWeather {
+            use_real_weather: true,
+            time_source: clock.json_name(),
+        }),
         FlightWeather::Scenario(scenario) => WireWeather::Scenario(WireScenario {
             definition: match &scenario.definition {
                 WeatherDefinition::Preset(preset) => WireDefinition::Preset(preset.json_name()),
@@ -1937,6 +2140,15 @@ impl TimePreset {
             Self::Sunset => "sunset",
             Self::Evening => "evening",
             Self::Night => "night",
+        }
+    }
+}
+
+impl RealWeatherClock {
+    fn json_name(self) -> &'static str {
+        match self {
+            Self::SimClock => "sim_clock",
+            Self::RealWorld => "real_world",
         }
     }
 }
@@ -2031,6 +2243,205 @@ mod tests {
                 "aircraft": { "path": "Aircraft/Laminar Research/Boeing 737-800/b738.acf" },
                 "ramp_start": { "airport_id": "KPDX", "ramp": "A1" }
             }))
+        );
+    }
+
+    #[test]
+    fn livery_by_number_is_written_as_livery_index() {
+        let flight = Flight::new(
+            c172().with_livery_index(2),
+            kbos_22l(RunwayApproach::Threshold),
+        );
+        let json = flight.to_json().map(|json| parsed(&json));
+        assert_eq!(
+            json.map(|json| json["aircraft"].clone()),
+            Ok(json!({
+                "path": "Aircraft/Laminar Research/Cessna 172SP/Cessna_172SP.acf",
+                "livery_index": 2,
+            }))
+        );
+    }
+
+    #[test]
+    fn aircraft_specs_lists_the_user_ai_and_incursion_aircraft() {
+        let ai = AircraftSpec::new("ai.acf").with_livery_index(1);
+        let crossing = AircraftSpec::new("crossing.acf");
+        let mut flight = Flight::new(c172(), kbos_22l(RunwayApproach::Threshold));
+        flight
+            .ai_aircraft
+            .push(AiAircraft::new(ai.clone(), AiMission::Atc));
+        flight.incursion = Some(Incursion::RunwayArm(crossing.clone()));
+        assert_eq!(flight.aircraft_specs(), [&c172(), &ai, &crossing]);
+
+        let update = FlightUpdate {
+            incursion: Some(Incursion::Clear),
+            ..FlightUpdate::default()
+        };
+        assert!(update.aircraft_specs().is_empty());
+    }
+
+    /// An update's JSON, parsed, or its error.
+    fn update_json(update: &FlightUpdate) -> Result<Value, FlightError> {
+        update.to_json().map(|json| parsed(&json))
+    }
+
+    /// An update setting only `weight`.
+    fn weight_update(weight: FlightWeight) -> FlightUpdate {
+        FlightUpdate {
+            weight: Some(weight),
+            ..FlightUpdate::default()
+        }
+    }
+
+    #[test]
+    fn real_weather_with_a_clock_is_written_as_an_object() {
+        let update = FlightUpdate {
+            weather: Some(FlightWeather::RealAt(RealWeatherClock::SimClock)),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update_json(&update).map(|json| json["weather"].clone()),
+            Ok(json!({"use_real_weather": true, "time_source": "sim_clock"}))
+        );
+        let update = FlightUpdate {
+            weather: Some(FlightWeather::RealAt(RealWeatherClock::RealWorld)),
+            ..FlightUpdate::default()
+        };
+        assert_eq!(
+            update_json(&update).map(|json| json["weather"]["time_source"].clone()),
+            Ok(json!("real_world"))
+        );
+    }
+
+    #[test]
+    fn payload_total_without_stations_sends_no_payload_list() {
+        let mut weight = FlightWeight::new(Vec::new(), vec![40.0, 40.0]);
+        weight.payload_total_kg = Some(150.0);
+        weight.payload_cg_offset_m = Some(-0.3);
+        assert_eq!(
+            update_json(&weight_update(weight)).map(|json| json["weight"].clone()),
+            Ok(json!({
+                "fueltank_weight_in_kilograms": [40.0, 40.0],
+                "legacy_payload_weight_in_kilograms": 150.0,
+                "legacy_cg_offset_in_meters": -0.3,
+            }))
+        );
+    }
+
+    #[test]
+    fn payload_total_with_stations_sends_both() {
+        let mut weight = FlightWeight::new(vec![80.0], vec![40.0]);
+        weight.payload_total_kg = Some(150.0);
+        let json = update_json(&weight_update(weight));
+        assert_eq!(
+            json.as_ref()
+                .map(|json| json["weight"]["payload_weight_in_kilograms"].clone()),
+            Ok(json!([80.0]))
+        );
+        assert_eq!(
+            json.map(|json| json["weight"]["legacy_payload_weight_in_kilograms"].clone()),
+            Ok(json!(150.0))
+        );
+    }
+
+    #[test]
+    fn empty_payload_list_is_still_sent_without_a_total() {
+        let weight = FlightWeight::new(Vec::new(), vec![40.0]);
+        assert_eq!(
+            update_json(&weight_update(weight))
+                .map(|json| json["weight"]["payload_weight_in_kilograms"].clone()),
+            Ok(json!([]))
+        );
+    }
+
+    #[test]
+    fn cg_offset_without_payload_total_is_refused() {
+        let mut weight = FlightWeight::new(Vec::new(), vec![40.0]);
+        weight.payload_cg_offset_m = Some(0.3);
+        assert_eq!(
+            update_json(&weight_update(weight)),
+            Err(FlightError::NeedsField {
+                field: "weight.payload_cg_offset_m",
+                needs: "weight.payload_total_kg",
+            })
+        );
+    }
+
+    #[test]
+    fn non_finite_cg_offset_is_refused() {
+        let mut weight = FlightWeight::new(Vec::new(), vec![40.0]);
+        weight.payload_total_kg = Some(150.0);
+        weight.payload_cg_offset_m = Some(f64::NAN);
+        assert!(matches!(
+            update_json(&weight_update(weight)),
+            Err(FlightError::OutOfRange {
+                field: "weight.payload_cg_offset_m",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn negative_payload_total_and_slung_weight_are_refused() {
+        let mut weight = FlightWeight::new(Vec::new(), vec![40.0]);
+        weight.payload_total_kg = Some(-1.0);
+        assert!(matches!(
+            update_json(&weight_update(weight)),
+            Err(FlightError::OutOfRange {
+                field: "weight.payload_total_kg",
+                ..
+            })
+        ));
+        let mut weight = FlightWeight::new(Vec::new(), vec![40.0]);
+        weight.slung_weight_kg = Some(-1.0);
+        assert!(matches!(
+            update_json(&weight_update(weight)),
+            Err(FlightError::OutOfRange {
+                field: "weight.slung_weight_kg",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn slung_weight_is_written_on_its_own() {
+        let mut weight = FlightWeight::new(vec![80.0], vec![40.0]);
+        weight.slung_weight_kg = Some(50.0);
+        assert_eq!(
+            update_json(&weight_update(weight))
+                .map(|json| json["weight"]["slung_weight_in_kilograms"].clone()),
+            Ok(json!(50.0))
+        );
+    }
+
+    #[test]
+    fn slung_weight_with_a_slung_load_is_refused() {
+        let mut weight = FlightWeight::new(vec![80.0], vec![40.0]);
+        weight.slung_weight_kg = Some(50.0);
+        weight.slung_load = Some(SlungLoad::new("load.obj", 200.0));
+        assert_eq!(
+            update_json(&weight_update(weight)),
+            Err(FlightError::ConflictingFields {
+                field: "weight.slung_weight_kg",
+                other: "weight.slung_load",
+            })
+        );
+    }
+
+    #[test]
+    fn start_with_running_engines_is_a_top_level_key_of_a_new_flight() {
+        let mut flight = Flight::new(c172(), kbos_22l(RunwayApproach::Threshold));
+        flight.start_with_running_engines = Some(false);
+        let json = flight.to_json().map(|json| parsed(&json));
+        assert_eq!(
+            json.as_ref()
+                .map(|json| json["start_with_running_engines"].clone()),
+            Ok(json!(false))
+        );
+        // Not engine_status: that's engines_running, a separate field.
+        assert_eq!(
+            json.map(|json| json.get("engine_status").is_none()),
+            Ok(true)
         );
     }
 

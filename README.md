@@ -29,7 +29,7 @@ Create a library crate and make it build a dynamic library:
 crate-type = ["cdylib"]
 
 [dependencies]
-xplm-oxide = "0.1"
+xplm-oxide = "0.2"
 ```
 
 To try changes that haven't been released yet, depend on the repository instead: `xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }`. What has changed since the last release is under "Unreleased" in the [CHANGELOG](CHANGELOG.md).
@@ -83,12 +83,15 @@ The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `L
 | `xplm430` | on | XPLM 4.3: `init_flight` / `update_flight` from a typed `Flight` description, or from raw JSON (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. | X-Plane 12.4.0 |
 | `xplm440` | on | XPLM 4.4: Panel Graphics, `Window`, multi-object instances and coordinate spaces, `get_modifier_keys`, `reload_this_plugin`. Turns on `xplm430`. | X-Plane 12.4.4 |
 | `imgui` | off | [Dear ImGui](https://github.com/ocornut/imgui) windows in X-Plane: `ImguiWindow` in the `xplm_oxide::imgui` module. Drawing, mouse and keyboard input (with X-Plane's keyboard-focus conventions), fonts and style; see `examples/ex11_imgui.rs`. Background: [Phase 4 of the test bench plan](docs/sub-plans/archive/01-testbench.md#phase-4--dear-imgui-ui-). Turns on `xplm440`. | X-Plane 12.4.4, and a C++ compiler: the feature builds Dear ImGui from source. |
+| `mp3` | off | `PcmSound::from_mp3`: MP3 sounds, decoded with [symphonia](https://crates.io/crates/symphonia) (pure Rust, MPL-2.0). | any X-Plane 12 |
+| `ogg` | off | `PcmSound::from_ogg`: Ogg Vorbis sounds (symphonia). | any X-Plane 12 |
+| `flac` | off | `PcmSound::from_flac`: FLAC sounds (symphonia). | any X-Plane 12 |
 
 Enable a feature in your plugin's `Cargo.toml`:
 
 ```toml
 [dependencies]
-xplm-oxide = { version = "0.1", features = ["imgui"] }
+xplm-oxide = { version = "0.2", features = ["imgui"] }
 ```
 
 With `imgui`, use the Dear ImGui bindings through `xplm_oxide::imgui::dear_imgui` rather than adding `dear-imgui-rs` yourself. xplm-oxide pins one exact version, and your plugin must use the same one.
@@ -104,7 +107,7 @@ To support an older X-Plane, turn the default features off and pick a level:
 ```toml
 [dependencies]
 # Runs on X-Plane 12.3.0 or newer. Using a 4.4 wrapper is now a compile error.
-xplm-oxide = { version = "0.1", default-features = false, features = ["xplm420"] }
+xplm-oxide = { version = "0.2", default-features = false, features = ["xplm420"] }
 ```
 
 With `default-features = false` and no level at all, a plugin runs on X-Plane 12.04 (XPLM 4.0). Note that `Window` needs 12.4.4: it draws with Panel Graphics, and xplm-oxide doesn't wrap the old OpenGL drawing, so a plugin for an older X-Plane can't draw windows with this crate.
@@ -180,7 +183,7 @@ Each example is a complete plugin in [`examples/`](examples):
 
 | Example | Demonstrates |
 | --- | --- |
-| `ex0_testbench` | In-sim test bench: runs xplm-oxide's runtime tests inside X-Plane (results in `Log.txt`). Needs the `imgui` feature. |
+| `ex0_testbench` | In-sim test bench: runs xplm-oxide's runtime tests inside X-Plane (results in `Log.txt`). Needs the `imgui`, `mp3`, `ogg` and `flac` features. |
 | `ex1_bare_bones` | The minimum plugin: lifecycle callbacks and logging |
 | `ex2_flight_loop` | Registering a flight loop callback |
 | `ex3_flight_loop_with_datarefs` | Flight loops plus dataref creation, lookup, read, and write |
@@ -195,7 +198,7 @@ Each example is a complete plugin in [`examples/`](examples):
 | `ex12_panel_graphics` | An airspeed gauge in a window: polygons, lines, text, a rotated needle, a scissor and a touch button |
 | `ex13_instances` | Animated 30 m giants drawn with the instance API: per-instance dataref values, a multi-object instance and one in aircraft space. A terrain probe stands each giant on the ground. Uses the generated object in `examples/ex13_instances_assets/` (copied by `cargo xtask install`). |
 | `ex14_shared_data` | Sharing a counter with other plugins: change notifications, a menu item to increment it, and a plugin message that asks it to (used by the test bench) |
-| `ex15_planes` | Starting a flight from a typed description, updating it, moving the user's aircraft, and taking the AI aircraft (load a model, disable its AI). A **Flight description** submenu sets failures, weapons, an AI aircraft, a runway incursion, custom weather and a slung load. Needs `xplm430`. |
+| `ex15_planes` | Starting a flight from a typed description, updating it, moving the user's aircraft, and taking the AI aircraft (load a model, disable its AI). A **Flight description** submenu sets failures, weapons, an AI aircraft, a runway incursion, custom weather and a slung load; **Undocumented flight keys** tries the keys Laminar's page doesn't list (livery index, real weather's clock, the engine and payload keys, the slung weight). Needs `xplm430`. |
 | `ex16_weather` | Reading the weather and the nearest METAR, and setting then erasing weather (fog at an airport, a storm at the aircraft), from a before-flight-model flight loop. Needs `xplm420`. |
 | `ex17_jumping_giant` | The sound API: a giant squats, jumps and lands with a 3-D thud from its feet (`PcmSound::from_wav`, `set_position`, `set_fade_distance`). Uses the giant and `thud.wav` from `examples/ex17_jumping_giant_assets/` (copied by `cargo xtask install`). Needs `xplm420`. |
 | `ex18_map_trail` | The map API: a breadcrumb trail of the aircraft's path in the map window and the IOS, with icons from a generated sheet (`examples/ex18_map_trail_assets/`), an arrow turned to the aircraft's track, two labels, and a layer checkbox. |
@@ -213,9 +216,9 @@ cargo xtask install ex1_bare_bones --global          # into Resources/plugins/
 cargo xtask install ex0_testbench --global --release # the in-sim test bench, optimized
 ```
 
-It takes the same destination options as `cargo xplm install` (`--global`, `--aircraft`, `--scenery`, `--xplane`, `--out-dir`, `--universal`), and turns on the cargo features each example needs (its `required-features` in `Cargo.toml`, e.g. `imgui` for `ex0_testbench`). An example's assets in `examples/<name>_assets/` are installed as its `assets/` folder. Building by hand, add the features yourself: `cargo build --example ex0_testbench --features imgui`. Plain `cargo build --examples` skips examples whose features aren't enabled.
+It takes the same destination options as `cargo xplm install` (`--global`, `--aircraft`, `--scenery`, `--xplane`, `--out-dir`, `--universal`), and turns on the cargo features each example needs (its `required-features` in `Cargo.toml`, e.g. `imgui`, `mp3`, `ogg` and `flac` for `ex0_testbench`). An example's assets in `examples/<name>_assets/` are installed as its `assets/` folder. Building by hand, add the features yourself: `cargo build --example ex0_testbench --features imgui,mp3,ogg,flac`. Plain `cargo build --examples` skips examples whose features aren't enabled.
 
-With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances`, `ex19_widgets`, `ex21_windows` and `ex22_avionics` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
+With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances`, `ex19_widgets`, `ex21_windows` and `ex22_avionics` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` needs `imgui`, `mp3`, `ogg` and `flac`, and `ex11_imgui` needs `imgui`.
 
 **Run the examples on the newest X-Plane.** They're weak-linked to the X-Plane libraries (macOS), or delay-load them (Windows), because they're built in the same package as the crate's unit tests, which need that to start outside X-Plane (see `build.rs`). So on an X-Plane older than an example needs, the example loads, and then crashes X-Plane when it calls a function that X-Plane doesn't have, instead of X-Plane refusing to load it. **Your own plugin isn't affected:** in its own crate, it links normally, and X-Plane refuses to load it if a function it uses is missing (or, with `Plugin::MINIMUM_SDK`, it refuses to start and says why).
 

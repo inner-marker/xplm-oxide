@@ -3,7 +3,7 @@ members = [".", "crates/cargo-xplm", "crates/xplm-oxide-macro", "crates/xplm-oxi
 
 [package]
 name = "xplm-oxide"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -35,7 +35,7 @@ targets = []
 
 [dependencies]
 xplm-oxide-sys = { path = "./crates/xplm-oxide-sys", version = "0.1.0" }
-xplm-oxide-macro = { path = "./crates/xplm-oxide-macro", version = "0.1.0" }
+xplm-oxide-macro = { path = "./crates/xplm-oxide-macro", version = "0.2.0" }
 bitflags = "2.13.2"
 jiff = "1.1.1"
 uom = "0.38.0"
@@ -46,6 +46,10 @@ dear-imgui-rs = { version = "=0.23.0", features = ["build-from-source"], optiona
 # format. Optional: only the `xplm430` feature (and above) uses them.
 serde = { version = "1.0.229", features = ["derive"], optional = true }
 serde_json = { version = "1.0.154", optional = true }
+# Compressed audio for `PcmSound` (`mp3`, `ogg` and `flac` features): pure Rust decoders. Default
+# features off, so each of our features builds only the format it needs. MPL-2.0 (file-level
+# copyleft): fine for closed-source plugins, since symphonia's own files are used unchanged.
+symphonia = { version = "0.6.1", default-features = false, optional = true }
 
 [features]
 # SDK levels: each turns on the wrappers new in that XPLM version, and the levels below it. A plugin
@@ -56,6 +60,10 @@ xplm410 = []                    # XPLM 4.1, X-Plane 12.1.0
 xplm420 = ["xplm410"]           # XPLM 4.2, X-Plane 12.3.0
 xplm430 = ["xplm420", "dep:serde", "dep:serde_json"]  # XPLM 4.3, X-Plane 12.4.0 (flights from JSON)
 xplm440 = ["xplm430"]           # XPLM 4.4, X-Plane 12.4.4
+# Compressed audio: `PcmSound::from_mp3`, `from_ogg` and `from_flac`. Not SDK levels; any X-Plane.
+mp3 = ["dep:symphonia", "symphonia/mp3"]
+ogg = ["dep:symphonia", "symphonia/ogg", "symphonia/vorbis"]
+flac = ["dep:symphonia", "symphonia/flac"]
 # Dear ImGui windows (`xplm_oxide::imgui`), drawn with the SDK's IMGUI helpers (XPLM 4.4).
 imgui = ["dep:dear-imgui-rs", "xplm440"]
 
@@ -119,9 +127,9 @@ broken_intra_doc_links = "deny"
 name = "ex0_testbench"
 path = "examples/ex0_testbench/main.rs"
 crate-type = ["cdylib"]
-# The test bench tests and uses the Dear ImGui windows. Build it with `--features imgui`
-# (`cargo xtask install` does this automatically).
-required-features = ["imgui"]
+# The test bench tests and uses the Dear ImGui windows, and plays MP3, Ogg and FLAC sounds. Build
+# it with `--features imgui,mp3,ogg,flac` (`cargo xtask install` does this automatically).
+required-features = ["imgui", "mp3", "ogg", "flac"]
 
 [[example]]
 name = "ex1_bare_bones"
