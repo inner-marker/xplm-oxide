@@ -6,6 +6,10 @@ The crates are pre-1.0: a breaking change raises the minor version (0.1 → 0.2)
 
 ## Unreleased
 
+### Added
+
+- **Compressed sounds:** `PcmSound::from_mp3`, `from_ogg` (Ogg Vorbis) and `from_flac`, behind the new `mp3`, `ogg` and `flac` features (off by default). They decode with [symphonia](https://crates.io/crates/symphonia) 0.6, pure Rust under MPL-2.0, and each feature builds only its own decoder. Each function reads one format only, mono or stereo; anything else is `SoundError::BadFormat`. MP3 and Ogg encoder padding is trimmed, so sounds start on time.
+
 ## 0.1.0 - 2026-12-15
 
 The first release on crates.io. It wraps the X-Plane 12 plugin SDK, XPLM 4.4.0 (SDK 4.4.0-r2). [PROGRESS.md](PROGRESS.md) lists every SDK symbol and whether it's wrapped.

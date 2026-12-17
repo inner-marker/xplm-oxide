@@ -127,9 +127,9 @@ broken_intra_doc_links = "deny"
 name = "ex0_testbench"
 path = "examples/ex0_testbench/main.rs"
 crate-type = ["cdylib"]
-# The test bench tests and uses the Dear ImGui windows. Build it with `--features imgui`
-# (`cargo xtask install` does this automatically).
-required-features = ["imgui"]
+# The test bench tests and uses the Dear ImGui windows, and plays MP3, Ogg and FLAC sounds. Build
+# it with `--features imgui,mp3,ogg,flac` (`cargo xtask install` does this automatically).
+required-features = ["imgui", "mp3", "ogg", "flac"]
 
 [[example]]
 name = "ex1_bare_bones"

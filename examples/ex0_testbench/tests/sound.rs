@@ -1,8 +1,10 @@
 //! Tests for `xplmwrap_sound`.
 //!
-//! They play `beep.wav` from the test bench's `assets/` folder (written by
-//! `scripts/make_sounds.py`, copied by `cargo xtask install`). The first is meant to be heard; the
-//! second plays it silently.
+//! They play sounds from the test bench's `assets/` folder (written by `scripts/make_sounds.py`,
+//! copied by `cargo xtask install`): `beep.wav`, then the same 440 Hz test tone as MP3, Ogg Vorbis
+//! and FLAC (`PcmSound::from_mp3`, `from_ogg`, `from_flac`; the test bench turns on the `mp3`,
+//! `ogg` and `flac` features). Each is meant to be heard, one after another; the stopped loop is
+//! silent.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,22 +19,30 @@ pub fn cases() -> Vec<TestCase> {
     cases!("sound":
         beep_plays_and_completes async(3),
         stopped_sound_completes async(3),
+        mp3_sound_plays_to_the_end async(3),
+        ogg_sound_plays_to_the_end async(3),
+        flac_sound_plays_to_the_end async(3),
     )
 }
 
 /// The beep, read from `<this plugin's folder>/assets/beep.wav`.
 fn beep() -> Result<PcmSound, String> {
-    let folder = plugin_folder()
+    load("beep.wav", PcmSound::from_wav)
+}
+
+/// Reads `<this plugin's folder>/assets/<file>` and decodes it with `decode`.
+fn load(file: &str, decode: fn(&[u8]) -> Result<PcmSound, SoundError>) -> Result<PcmSound, String> {
+    let path = plugin_folder()
         .ok_or("X-Plane has no path for this plugin")?
         .join("assets")
-        .join("beep.wav");
-    let bytes = std::fs::read(&folder).map_err(|err| {
+        .join(file);
+    let bytes = std::fs::read(&path).map_err(|err| {
         format!(
             "{}: {err} (install with `cargo xtask install`, which copies the assets)",
-            folder.display()
+            path.display()
         )
     })?;
-    PcmSound::from_wav(&bytes).map_err(|err| format!("{}: {err}", folder.display()))
+    decode(&bytes).map_err(|err| format!("{}: {err}", path.display()))
 }
 
 /// How a sound ended, and how many times the completion closure ran.
@@ -64,24 +74,38 @@ fn check_ended(ending: &Ending, sound: Option<&PlayingSound>) -> TestResult {
 }
 
 // ----------------------------------------------------------------------------
-// An audible beep, played to the end
+// Audible sounds, played to the end
 
-struct Beep {
+/// A sound played once, audibly, until its completion callback runs.
+struct PlaysToEnd {
+    /// What it is, for the progress message ("the beep", "the MP3 tone").
+    what: &'static str,
     sound: PlayingSound,
     ending: Rc<RefCell<Ending>>,
 }
 
-fn beep_plays_and_completes() -> Result<Box<dyn AsyncTest>, String> {
-    let beep = beep()?;
+/// Plays `sound` once on the UI bus, logging a line so whoever runs the test bench knows what
+/// they should hear.
+fn play_to_end(sound: &PcmSound, what: &'static str) -> Result<Box<dyn AsyncTest>, String> {
     let ending = Rc::new(RefCell::new(Ending::default()));
-    log!("[testbench] playing a short beep on the UI bus; you should hear it\n");
-    let sound = beep
+    log!(
+        "[testbench] playing {what} ({:.2} s, {} channel(s), {} Hz) on the UI bus; you should \
+         hear it\n",
+        sound.duration().as_secs_f32(),
+        sound.channels(),
+        sound.sample_rate_hz()
+    );
+    let sound = sound
         .play_then(AudioBus::Ui, false, record_into(&ending))
-        .map_err(|err| format!("could not play the beep: {err}"))?;
-    Ok(Box::new(Beep { sound, ending }))
+        .map_err(|err| format!("could not play {what}: {err}"))?;
+    Ok(Box::new(PlaysToEnd {
+        what,
+        sound,
+        ending,
+    }))
 }
 
-impl AsyncTest for Beep {
+impl AsyncTest for PlaysToEnd {
     fn poll(&mut self) -> Poll<TestResult> {
         let ending = self.ending.borrow();
         if ending.calls == 0 {
@@ -91,8 +115,60 @@ impl AsyncTest for Beep {
     }
 
     fn progress(&self) -> Option<String> {
-        Some("the beep's completion callback hasn't run".to_owned())
+        Some(format!("{}'s completion callback hasn't run", self.what))
     }
+}
+
+fn beep_plays_and_completes() -> Result<Box<dyn AsyncTest>, String> {
+    play_to_end(&beep()?, "the beep")
+}
+
+/// The test tones (`scripts/make_sounds.py`): 0.25 s at 44.1 kHz, so 11,025 frames. They decode
+/// to exactly that in the unit tests; this allows 5 ms either way for a differently built decoder.
+const TONE_SECONDS: f32 = 0.25;
+const TONE_TOLERANCE_SECONDS: f32 = 0.005;
+
+/// Loads a test tone and checks it decoded as made: 44.1 kHz, `channels`, 0.25 s.
+fn tone(
+    file: &str,
+    decode: fn(&[u8]) -> Result<PcmSound, SoundError>,
+    channels: u16,
+) -> Result<PcmSound, String> {
+    let sound = load(file, decode)?;
+    let seconds = sound.duration().as_secs_f32();
+    if sound.sample_rate_hz() != 44_100
+        || sound.channels() != channels
+        || (seconds - TONE_SECONDS).abs() > TONE_TOLERANCE_SECONDS
+    {
+        return Err(format!(
+            "{file} decoded as {} Hz, {} channel(s), {seconds:.3} s; expected 44100 Hz, \
+             {channels} channel(s), {TONE_SECONDS} s",
+            sound.sample_rate_hz(),
+            sound.channels()
+        ));
+    }
+    Ok(sound)
+}
+
+fn mp3_sound_plays_to_the_end() -> Result<Box<dyn AsyncTest>, String> {
+    play_to_end(
+        &tone("tone_mono.mp3", PcmSound::from_mp3, 1)?,
+        "the MP3 tone",
+    )
+}
+
+fn ogg_sound_plays_to_the_end() -> Result<Box<dyn AsyncTest>, String> {
+    play_to_end(
+        &tone("tone_stereo.ogg", PcmSound::from_ogg, 2)?,
+        "the Ogg Vorbis tone (440 Hz left, 660 Hz right)",
+    )
+}
+
+fn flac_sound_plays_to_the_end() -> Result<Box<dyn AsyncTest>, String> {
+    play_to_end(
+        &tone("tone_mono.flac", PcmSound::from_flac, 1)?,
+        "the FLAC tone",
+    )
 }
 
 // ----------------------------------------------------------------------------

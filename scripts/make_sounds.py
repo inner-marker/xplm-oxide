@@ -10,7 +10,9 @@ Writes:
     examples/ex0_testbench_assets/beep.wav        the test bench's audible check
     tests/fixtures/sound/tone_*.wav               test tones for the compressed formats (the
                                                   lossless FLAC must decode to the same samples)
-    tests/fixtures/sound/tone_*.{mp3,ogg,flac}    the same tones encoded (plan 35)
+    tests/fixtures/sound/tone_*.{mp3,ogg,flac}    the same tones encoded (plan 35), also copied
+                                                  to examples/ex0_testbench_assets/ for the
+                                                  test bench's sound tests
 
 The WAVs are 16-bit PCM, 44.1 kHz. The output is checked in, so building and testing don't need
 Python or the encoders. Re-run this script after changing it, and commit the new files. Standard
@@ -151,9 +153,14 @@ def make_fixtures() -> bool:
     for source, name in [(mono, "tone_mono.flac"), (six, "tone_6ch.flac")]:
         command = ["afconvert", "-f", "flac", "-d", "flac", str(source), path(name)]
         ok &= encode(command, folder / name)
-    # ffmpeg: `-y` overwrites; a low bit rate keeps the file small (a tone doesn't need more).
+    # ffmpeg: `-y` overwrites. `bitexact`, given after `-i` so it applies to the output, leaves
+    # out what changes from run to run (the encoder's version string, the Ogg stream's random
+    # serial number), so re-running doesn't change committed files. A low bit rate keeps the MP3
+    # small (a tone doesn't need more).
+    ffmpeg = ["ffmpeg", "-y", "-loglevel", "error"]
+    bitexact = ["-fflags", "+bitexact", "-flags:a", "+bitexact"]
     ok &= encode(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(mono),
+        [*ffmpeg, "-i", str(mono), *bitexact,
          "-codec:a", "libmp3lame", "-b:a", "64k", path("tone_mono.mp3")],
         folder / "tone_mono.mp3",
     )
@@ -161,10 +168,17 @@ def make_fixtures() -> bool:
     # marked experimental (hence `-strict experimental`) and only takes stereo, but it writes
     # standard Ogg Vorbis, which is all a test tone needs.
     ok &= encode(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(stereo),
+        [*ffmpeg, "-i", str(stereo), *bitexact,
          "-codec:a", "vorbis", "-strict", "experimental", path("tone_stereo.ogg")],
         folder / "tone_stereo.ogg",
     )
+
+    # The test bench plays the encoded tones in X-Plane (its `sound` tests).
+    assets = REPO_ROOT / "examples" / "ex0_testbench_assets"
+    for name in ["tone_mono.mp3", "tone_stereo.ogg", "tone_mono.flac"]:
+        if (folder / name).exists():
+            shutil.copyfile(folder / name, assets / name)
+            print(f"copied {name} to {assets.relative_to(REPO_ROOT)}")
     return ok
 
 

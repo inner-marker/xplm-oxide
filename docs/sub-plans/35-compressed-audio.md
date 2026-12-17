@@ -2,13 +2,13 @@
 
 Load MP3, Ogg Vorbis and FLAC files into a `PcmSound`, next to `PcmSound::from_wav`, each behind its own Cargo feature. Decoding uses [symphonia](https://crates.io/crates/symphonia) 0.6.1. TODO item: "Compressed audio formats for `PcmSound`" (first noted in [plan 16](archive/16-sound.md)).
 
-**Status: approved 2026-12-16; chunks 1 and 2 done.**
+**Status: approved 2026-12-16; chunks 1 and 2 done; chunk 3 waits for its in-sim run.**
 
 | Chunk | Status |
 |---|---|
 | 1. Dependency, features and test files | Done 2026-12-16: `symphonia` 0.6.1 (optional, default features off) and the `mp3`, `ogg` and `flac` features; MPL-2.0 allowed in `deny.toml`. New in `Cargo.lock`: the symphonia crates (MPL-2.0), and `bytemuck`, `lazy_static`, `num-complex` and `regex-lite` (all MIT or Apache-2.0); `cargo deny check` passes. The test tones come from `scripts/make_sounds.py` (extended rather than a second script; `thud.wav` and `beep.wav` come out unchanged). `tests/fixtures/sound/` has `tone_mono.wav`, `tone_stereo.wav` (440/660 Hz), `tone_mono.flac` and `tone_6ch.flac` (afconvert). `tone_mono.mp3` (libmp3lame, 64 kbit/s) and `tone_stereo.ogg` came from ffmpeg 9.1 (Homebrew). Homebrew's ffmpeg has no libvorbis, so the Ogg uses ffmpeg's own Vorbis encoder (`-strict experimental`, stereo only); the script says so, and prints an encoder's error instead of a traceback. `ffprobe`: all four are 44.1 kHz, 0.25 s, with the right codec and channel count. The fixtures aren't packaged. All AGENTS.md checks pass, plus clippy with each new feature on its own. |
 | 2. `from_mp3`, `from_ogg`, `from_flac` | Done 2026-12-16: the decoder is a private child module, `src/wrappers/xplmwrap_sound/compressed.rs` (as `xplmwrap_planes/` does), with a local probe and codec registry per format; the three functions call one shared `from_compressed`. Module docs have a "Formats" table and the memory note. 11 unit tests: decoding each format (all three tones come out at exactly 11,025 frames, so MP3 and Ogg padding is trimmed exactly), FLAC equal to its WAV sample for sample, the Ogg channels not swapped, 6 channels refused, wrong formats refused (`from_ogg` also refuses a WAV), a truncated FLAC ("can't read FLAC file (unexpected end of file)") and empty bytes. Clippy and tests pass with each feature alone, with SDK levels off plus `flac`, and plus `mp3,ogg`. |
-| 3. Test bench, example, docs; in-sim checklist | Not started |
+| 3. Test bench, example, docs; in-sim checklist | Code and docs done 2026-12-16; **the in-sim checklist is waiting for a run.** Test bench: `load` and `play_to_end` helpers shared with the beep test (renamed `Beep` to `PlaysToEnd`), and 3 new `sound` tests that check each tone's rate, channels and length, then play it audibly. Its `required-features` are now `imgui`, `mp3`, `ogg`, `flac`. `make_sounds.py` copies the three tones into `examples/ex0_testbench_assets/`, and ffmpeg runs bit-exact (`-fflags +bitexact` after `-i`), so re-running doesn't change the committed files: Ogg streams had a random serial number. README feature table and example notes, `PROGRESS.md` note, `docs/testbench.md` sound row, CHANGELOG "Unreleased". `ex17` unchanged. |
 
 ## Decisions (2026-12-16)
 
@@ -92,11 +92,33 @@ The shared steps live in one private helper, so each `from_*` function only says
   - `CHANGELOG.md` "Unreleased": "Added".
   - `docs/TODO.md`: tick the item.
   - A note for the book.
-- **In-sim checklist (Mac), for the user:**
-  1. **Intended behaviour:** each format plays to the end through X-Plane's sound system, sounding the same as the WAV tone; a refused file is logged, never a crash.
-  2. **Setup:** X-Plane 12.4.4, any aircraft, sound on; the test bench installed with `cargo xtask install ex0_testbench --global`.
-  3. **Steps:** run the test bench. The three new tests pass, and the summary line shows them. Then listen: each tone is heard once, short and clean, with no clicks at the start or end (a click would mean MP3 padding wasn't trimmed).
-  4. **If it fails, capture:** `Log.txt` and the test bench result file.
+- **In-sim checklist (Mac):** see [In-sim checklist](#in-sim-checklist-mac) below.
+
+## In-sim checklist (Mac)
+
+1. **Intended behaviour:**
+   - The test bench's `sound` group now has 5 tests. After the beep, the same short 440 Hz tone plays three times: as MP3, as Ogg Vorbis and as FLAC.
+   - Each tone decodes as 44.1 kHz, 0.25 s, with the right channel count (MP3 and FLAC mono, Ogg stereo), and plays to the end. Its completion callback runs once, with success.
+   - The Ogg tone is stereo: 440 Hz on the left, a higher 660 Hz on the right.
+   - A tone that decodes wrongly fails its test with the rate, channels and length found. It never crashes X-Plane.
+2. **Setup:**
+   - X-Plane 12.4.4 on the Mac, any aircraft, with sound on and the UI volume up.
+   - Headphones help for the Ogg tone's left and right.
+   - Install the test bench: `cargo xtask install ex0_testbench --global`. This turns on `imgui`, `mp3`, `ogg` and `flac`, and copies `tone_mono.mp3`, `tone_stereo.ogg` and `tone_mono.flac` into its `assets/`.
+3. **Steps:**
+
+| Done | Step | Action | Expected result |
+|---|---|---|---|
+| [ ] | 1 | Start X-Plane and load a flight; run the test bench (as usual) | The run ends with `[testbench] OK: 217 passed, 0 failed` (3 more than plan 32's 214). |
+| [ ] | 2 | Listen during the `sound` group | The beep, then three short tones one after another. Each is clean, with no click at the start or end. |
+| [ ] | 3 | Listen to the second tone (Ogg) with headphones | Lower in the left ear, higher in the right. |
+| [ ] | 4 | Search `Log.txt` for `playing the` | Four lines: the beep, then `the MP3 tone (0.25 s, 1 channel(s), 44100 Hz)`, `the Ogg Vorbis tone … (0.25 s, 2 channel(s), 44100 Hz)` and `the FLAC tone (0.25 s, 1 channel(s), 44100 Hz)`. |
+| [ ] | 5 | Search `Log.txt` for `sound::` | `mp3_sound_plays_to_the_end`, `ogg_sound_plays_to_the_end` and `flac_sound_plays_to_the_end` all passed. |
+
+4. **If it fails, capture:**
+   - `Log.txt`, especially the `[testbench]` lines of the `sound` group;
+   - the test bench result file;
+   - for a sound problem (a click, a wrong pitch, a missing tone), which tone it was, and whether the beep sounded right.
 
 ## Not in this plan
 

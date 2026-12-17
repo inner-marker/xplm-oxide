@@ -83,6 +83,9 @@ The logging macros are `log!` (default destination), `log_xplane!` (X-Plane's `L
 | `xplm430` | on | XPLM 4.3: `init_flight` / `update_flight` from a typed `Flight` description, or from raw JSON (adds the `serde` and `serde_json` dependencies). Turns on `xplm420`. | X-Plane 12.4.0 |
 | `xplm440` | on | XPLM 4.4: Panel Graphics, `Window`, multi-object instances and coordinate spaces, `get_modifier_keys`, `reload_this_plugin`. Turns on `xplm430`. | X-Plane 12.4.4 |
 | `imgui` | off | [Dear ImGui](https://github.com/ocornut/imgui) windows in X-Plane: `ImguiWindow` in the `xplm_oxide::imgui` module. Drawing, mouse and keyboard input (with X-Plane's keyboard-focus conventions), fonts and style; see `examples/ex11_imgui.rs`. Background: [Phase 4 of the test bench plan](docs/sub-plans/archive/01-testbench.md#phase-4--dear-imgui-ui-). Turns on `xplm440`. | X-Plane 12.4.4, and a C++ compiler: the feature builds Dear ImGui from source. |
+| `mp3` | off | `PcmSound::from_mp3`: MP3 sounds, decoded with [symphonia](https://crates.io/crates/symphonia) (pure Rust, MPL-2.0). | any X-Plane 12 |
+| `ogg` | off | `PcmSound::from_ogg`: Ogg Vorbis sounds (symphonia). | any X-Plane 12 |
+| `flac` | off | `PcmSound::from_flac`: FLAC sounds (symphonia). | any X-Plane 12 |
 
 Enable a feature in your plugin's `Cargo.toml`:
 
@@ -180,7 +183,7 @@ Each example is a complete plugin in [`examples/`](examples):
 
 | Example | Demonstrates |
 | --- | --- |
-| `ex0_testbench` | In-sim test bench: runs xplm-oxide's runtime tests inside X-Plane (results in `Log.txt`). Needs the `imgui` feature. |
+| `ex0_testbench` | In-sim test bench: runs xplm-oxide's runtime tests inside X-Plane (results in `Log.txt`). Needs the `imgui`, `mp3`, `ogg` and `flac` features. |
 | `ex1_bare_bones` | The minimum plugin: lifecycle callbacks and logging |
 | `ex2_flight_loop` | Registering a flight loop callback |
 | `ex3_flight_loop_with_datarefs` | Flight loops plus dataref creation, lookup, read, and write |
@@ -213,9 +216,9 @@ cargo xtask install ex1_bare_bones --global          # into Resources/plugins/
 cargo xtask install ex0_testbench --global --release # the in-sim test bench, optimized
 ```
 
-It takes the same destination options as `cargo xplm install` (`--global`, `--aircraft`, `--scenery`, `--xplane`, `--out-dir`, `--universal`), and turns on the cargo features each example needs (its `required-features` in `Cargo.toml`, e.g. `imgui` for `ex0_testbench`). An example's assets in `examples/<name>_assets/` are installed as its `assets/` folder. Building by hand, add the features yourself: `cargo build --example ex0_testbench --features imgui`. Plain `cargo build --examples` skips examples whose features aren't enabled.
+It takes the same destination options as `cargo xplm install` (`--global`, `--aircraft`, `--scenery`, `--xplane`, `--out-dir`, `--universal`), and turns on the cargo features each example needs (its `required-features` in `Cargo.toml`, e.g. `imgui`, `mp3`, `ogg` and `flac` for `ex0_testbench`). An example's assets in `examples/<name>_assets/` are installed as its `assets/` folder. Building by hand, add the features yourself: `cargo build --example ex0_testbench --features imgui,mp3,ogg,flac`. Plain `cargo build --examples` skips examples whose features aren't enabled.
 
-With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances`, `ex19_widgets`, `ex21_windows` and `ex22_avionics` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` and `ex11_imgui` need `imgui`.
+With the default features every example builds. Some need a feature: `ex10_navigation` needs `xplm410`; `ex16_weather` and `ex17_jumping_giant` need `xplm420` (X-Plane 12.3.0); `ex15_planes` needs `xplm430` (X-Plane 12.4.0); `ex7_menus`, `ex12_panel_graphics`, `ex13_instances`, `ex19_widgets`, `ex21_windows` and `ex22_avionics` need `xplm440` (so X-Plane 12.4.4); `ex0_testbench` needs `imgui`, `mp3`, `ogg` and `flac`, and `ex11_imgui` needs `imgui`.
 
 **Run the examples on the newest X-Plane.** They're weak-linked to the X-Plane libraries (macOS), or delay-load them (Windows), because they're built in the same package as the crate's unit tests, which need that to start outside X-Plane (see `build.rs`). So on an X-Plane older than an example needs, the example loads, and then crashes X-Plane when it calls a function that X-Plane doesn't have, instead of X-Plane refusing to load it. **Your own plugin isn't affected:** in its own crate, it links normally, and X-Plane refuses to load it if a function it uses is missing (or, with `Plugin::MINIMUM_SDK`, it refuses to start and says why).
 
