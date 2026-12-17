@@ -2,12 +2,12 @@
 
 Load MP3, Ogg Vorbis and FLAC files into a `PcmSound`, next to `PcmSound::from_wav`, each behind its own Cargo feature. Decoding uses [symphonia](https://crates.io/crates/symphonia) 0.6.1. TODO item: "Compressed audio formats for `PcmSound`" (first noted in [plan 16](archive/16-sound.md)).
 
-**Status: approved 2026-12-16; chunk 1 done.**
+**Status: approved 2026-12-16; chunks 1 and 2 done.**
 
 | Chunk | Status |
 |---|---|
 | 1. Dependency, features and test files | Done 2026-12-16: `symphonia` 0.6.1 (optional, default features off) and the `mp3`, `ogg` and `flac` features; MPL-2.0 allowed in `deny.toml`. New in `Cargo.lock`: the symphonia crates (MPL-2.0), and `bytemuck`, `lazy_static`, `num-complex` and `regex-lite` (all MIT or Apache-2.0); `cargo deny check` passes. The test tones come from `scripts/make_sounds.py` (extended rather than a second script; `thud.wav` and `beep.wav` come out unchanged). `tests/fixtures/sound/` has `tone_mono.wav`, `tone_stereo.wav` (440/660 Hz), `tone_mono.flac` and `tone_6ch.flac` (afconvert). `tone_mono.mp3` (libmp3lame, 64 kbit/s) and `tone_stereo.ogg` came from ffmpeg 9.1 (Homebrew). Homebrew's ffmpeg has no libvorbis, so the Ogg uses ffmpeg's own Vorbis encoder (`-strict experimental`, stereo only); the script says so, and prints an encoder's error instead of a traceback. `ffprobe`: all four are 44.1 kHz, 0.25 s, with the right codec and channel count. The fixtures aren't packaged. All AGENTS.md checks pass, plus clippy with each new feature on its own. |
-| 2. `from_mp3`, `from_ogg`, `from_flac` | Not started |
+| 2. `from_mp3`, `from_ogg`, `from_flac` | Done 2026-12-16: the decoder is a private child module, `src/wrappers/xplmwrap_sound/compressed.rs` (as `xplmwrap_planes/` does), with a local probe and codec registry per format; the three functions call one shared `from_compressed`. Module docs have a "Formats" table and the memory note. 11 unit tests: decoding each format (all three tones come out at exactly 11,025 frames, so MP3 and Ogg padding is trimmed exactly), FLAC equal to its WAV sample for sample, the Ogg channels not swapped, 6 channels refused, wrong formats refused (`from_ogg` also refuses a WAV), a truncated FLAC ("can't read FLAC file (unexpected end of file)") and empty bytes. Clippy and tests pass with each feature alone, with SDK levels off plus `flac`, and plus `mp3,ogg`. |
 | 3. Test bench, example, docs; in-sim checklist | Not started |
 
 ## Decisions (2026-12-16)
