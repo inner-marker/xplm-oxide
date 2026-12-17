@@ -29,7 +29,7 @@ Create a library crate and make it build a dynamic library:
 crate-type = ["cdylib"]
 
 [dependencies]
-xplm-oxide = "0.1"
+xplm-oxide = "0.2"
 ```
 
 To try changes that haven't been released yet, depend on the repository instead: `xplm-oxide = { git = "https://github.com/inner-marker/xplm-oxide" }`. What has changed since the last release is under "Unreleased" in the [CHANGELOG](CHANGELOG.md).
@@ -91,7 +91,7 @@ Enable a feature in your plugin's `Cargo.toml`:
 
 ```toml
 [dependencies]
-xplm-oxide = { version = "0.1", features = ["imgui"] }
+xplm-oxide = { version = "0.2", features = ["imgui"] }
 ```
 
 With `imgui`, use the Dear ImGui bindings through `xplm_oxide::imgui::dear_imgui` rather than adding `dear-imgui-rs` yourself. xplm-oxide pins one exact version, and your plugin must use the same one.
@@ -107,7 +107,7 @@ To support an older X-Plane, turn the default features off and pick a level:
 ```toml
 [dependencies]
 # Runs on X-Plane 12.3.0 or newer. Using a 4.4 wrapper is now a compile error.
-xplm-oxide = { version = "0.1", default-features = false, features = ["xplm420"] }
+xplm-oxide = { version = "0.2", default-features = false, features = ["xplm420"] }
 ```
 
 With `default-features = false` and no level at all, a plugin runs on X-Plane 12.04 (XPLM 4.0). Note that `Window` needs 12.4.4: it draws with Panel Graphics, and xplm-oxide doesn't wrap the old OpenGL drawing, so a plugin for an older X-Plane can't draw windows with this crate.

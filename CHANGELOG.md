@@ -4,7 +4,7 @@ Changes to `xplm-oxide` and `xplm-oxide-macro`, which are released together with
 
 The crates are pre-1.0: a breaking change raises the minor version (0.1 → 0.2), and anything else raises the patch version. How a release is made: [RELEASING.md](RELEASING.md).
 
-## Unreleased
+## 0.2.0 - 2026-12-17
 
 ### Breaking
 
@@ -24,7 +24,7 @@ The crates are pre-1.0: a breaking change raises the minor version (0.1 → 0.2)
 
 ### Changed
 
-- **`SlungLoad`'s docs** say the aircraft needs a slung load set up in Plane Maker (otherwise nothing appears), and that X-Plane caps the weight at the aircraft's maximum without an error.
+- **`SlungLoad`'s docs** say the aircraft needs a slung load set up in Plane Maker (otherwise nothing appears), that X-Plane caps the weight at the aircraft's maximum without an error, and that a slung load stays after a new flight.
 
 ## 0.1.0 - 2026-12-15
 
